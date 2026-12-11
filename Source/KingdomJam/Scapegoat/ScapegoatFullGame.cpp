@@ -18,10 +18,10 @@ namespace
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
 	constexpr float ControlTravel = 19.f;
-	const FName Tint(TEXT("Color"));
+	const FName CatapultTintParameter(TEXT("Color"));
 	const FLinearColor Wood(0.39f, 0.19f, 0.061f);
 	const FLinearColor Hay(0.85f, 0.64f, 0.17f);
-	const FLinearColor Mint(0.22f, 0.92f, 0.52f);
+	const FLinearColor FinaleMint(0.22f, 0.92f, 0.52f);
 	const FLinearColor Red(1.f, 0.14f, 0.06f);
 	const TCHAR* AimNames[] = { TEXT("LEFT"), TEXT("CENTER"), TEXT("RIGHT") };
 }
@@ -173,7 +173,7 @@ void AScapegoatFullGame::SpawnArena()
 		const FVector Point = AtFloor(FindAnchor(Tag), 0.f);
 		const bool bHay = LandingAnchors.Num() == 1;
 		LandingAnchors.Add(Point);
-		LandingMarkers.Add(Piece(CylinderMesh, Point + FVector(0.f, 0.f, 3.f), FVector(3.2f, 3.2f, 0.06f), bHay ? Mint : Red));
+		LandingMarkers.Add(Piece(CylinderMesh, Point + FVector(0.f, 0.f, 3.f), FVector(3.2f, 3.2f, 0.06f), bHay ? FinaleMint : Red));
 		if (bHay)
 		{
 			for (const float X : { -91.f, 91.f })
@@ -342,7 +342,7 @@ bool AScapegoatFullGame::TryHeadbuttInteraction(AActor& Target)
 		Target.SetActorLocation(ControlRest[Index] - FVector(0.f, 0.f, ControlTravel));
 		RefreshAim();
 		ShowFeedback(FString::Printf(TEXT("AIM %s  /  %s"), AimNames[Aim], IsSafeLanding() ? TEXT("HAY") : TEXT("UNSAFE")),
-			IsSafeLanding() ? Mint : Red);
+			IsSafeLanding() ? FinaleMint : Red);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG08 %s lever selected %s"), AimNames[Index == 0 ? 0 : 2], AimNames[Aim]);
 		return true;
 	}
@@ -355,8 +355,8 @@ void AScapegoatFullGame::RefreshAim()
 	{
 		if (LandingMarkers[Index])
 		{
-			const FLinearColor Color = Index == 1 ? Mint : Red;
-			LandingMarkers[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(Tint,
+			const FLinearColor Color = Index == 1 ? FinaleMint : Red;
+			LandingMarkers[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(CatapultTintParameter,
 				FVector(Color * (Index == Aim ? 1.f : 0.28f)));
 		}
 	}
@@ -405,7 +405,7 @@ bool AScapegoatFullGame::GetCatapultBurst(FVector& Origin, float& Progress, FLin
 	}
 	Progress = static_cast<float>(Age / Duration);
 	Origin = bLandingBurst ? LandingAnchors[Aim] + FVector(0.f, 0.f, 12.f) : Pivot;
-	Color = bLandingBurst ? (IsSafeLanding() ? Mint : Red) : Hay;
+	Color = bLandingBurst ? (IsSafeLanding() ? FinaleMint : Red) : Hay;
 	return true;
 }
 
@@ -458,7 +458,7 @@ void AScapegoatFullGame::ResolveLanding()
 	{
 		RoundAudio->PlayFestivalEffect(EScapegoatCue::HayLanding, 0.88f);
 		RoundAudio->PlayCrowdReaction(1.f);
-		ShowFeedback(TEXT("SAFE IN THE HAY"), Mint);
+		ShowFeedback(TEXT("SAFE IN THE HAY"), FinaleMint);
 	}
 	else
 	{
@@ -485,7 +485,7 @@ void AScapegoatFullGame::OnKingHeadbutted(bool bLaunched)
 		bFinalHeadbutt = true;
 		RoundAudio->TryBleat(0.82f, true);
 		RoundAudio->PlayCrowdReaction(0.9f);
-		ShowFeedback(TEXT("ONE LAST HEADBUTT"), Mint);
+		ShowFeedback(TEXT("ONE LAST HEADBUTT"), FinaleMint);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG08 last headbutt %.2fs"), GetElapsed());
 	}
 }

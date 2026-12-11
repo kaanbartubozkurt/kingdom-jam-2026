@@ -18,7 +18,7 @@ namespace
 {
 	constexpr float GuardPostDistance = 174.f;
 	constexpr float GuardChestOffset = 38.f;
-	const FName Tint(TEXT("Color"));
+	const FName CourtyardTintParameter(TEXT("Color"));
 	const FLinearColor SignalGold(1.f, 0.67f, 0.06f);
 	const FLinearColor SignalFire(1.f, 0.12f, 0.015f);
 	const FLinearColor Cleared(0.35f, 0.87f, 0.78f);
@@ -529,19 +529,19 @@ void AScapegoatCourtyard::RefreshSignals()
 		const bool bActive = Index == ActiveHazard && Phase != ECourtyardPhase::Practice
 			&& (Index != 0 || bGuardWarningAtStation);
 		const FLinearColor Signal = bActive && bWarning ? SignalGold : bActive && bFired ? SignalFire : Idle;
-		Hazards[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(Tint, FVector(Signal));
+		Hazards[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(CourtyardTintParameter, FVector(Signal));
 	}
 	if (GuardArmor)
 	{
 		const FLinearColor Color = IsGuardWindingUp(*Guard)
 			? FLinearColor(0.72f, 0.29f, 1.f) : FLinearColor(0.3f, 0.11f, 0.67f);
-		GuardArmor->SetVectorParameterValueOnMaterials(Tint, FVector(Color));
+		GuardArmor->SetVectorParameterValueOnMaterials(CourtyardTintParameter, FVector(Color));
 	}
 	if (PatrolArmor)
 	{
 		const FLinearColor Color = IsGuardWindingUp(*PatrolGuard)
 			? FLinearColor(0.98f, 0.32f, 0.64f) : FLinearColor(0.63f, 0.14f, 0.46f);
-		PatrolArmor->SetVectorParameterValueOnMaterials(Tint, FVector(Color));
+		PatrolArmor->SetVectorParameterValueOnMaterials(CourtyardTintParameter, FVector(Color));
 	}
 	for (AStaticMeshActor* Flare : FireFlares)
 	{
