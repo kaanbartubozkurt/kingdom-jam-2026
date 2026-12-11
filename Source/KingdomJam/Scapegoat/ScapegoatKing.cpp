@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "KingdomJam.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ScapegoatGameMode.h"
 #include "UObject/ConstructorHelpers.h"
@@ -48,7 +49,7 @@ AScapegoatKing::AScapegoatKing()
 void AScapegoatKing::StartDemonstrating(AScapegoatGameMode& GameMode)
 {
 	Prototype = &GameMode;
-	StartingTransform = GetActorTransform();
+	LaneCenterX = GetActorLocation().X;
 	TInlineComponentArray<UStaticMeshComponent*> Shapes(this);
 	for (UStaticMeshComponent* Shape : Shapes)
 	{
@@ -75,16 +76,20 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 	{
 	case EScapegoatKingState::Approach:
 	{
-		const FVector ToHazard = Prototype->GetHazardLocation() - GetActorLocation();
+		const FVector Hazard = Prototype->GetHazardLocation();
+		const FVector ToHazard = Hazard - GetActorLocation();
 		if (ToHazard.SizeSquared2D() <= FMath::Square(45.f) && GetCharacterMovement()->IsMovingOnGround())
 		{
 			GetCharacterMovement()->StopMovementImmediately();
 			EnterState(EScapegoatKingState::Telegraph, TelegraphDuration);
 		}
-		else if (bStateElapsed)
+		else if (bStateElapsed || IsMovementBlocked(Hazard))
 		{
-			bResetPositionOnRecovery = true;
+			bAdvanceAfterRecovery = false;
 			EnterState(EScapegoatKingState::Recover, RecoveryDuration);
+			PlanDetour();
+			UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT approach blocked at %s; %d recovery waypoints toward %s"),
+				*GetActorLocation().ToCompactString(), Detour.Num(), Prototype->GetHazardName());
 		}
 		else
 		{
@@ -95,38 +100,48 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 	case EScapegoatKingState::Telegraph:
 		if (bStateElapsed)
 		{
-			bFiredHazard = false;
-			EnterState(EScapegoatKingState::Demonstrate, DemonstrationWindup);
+			EnterState(EScapegoatKingState::Demonstrate, DemonstrationFollowThrough);
+			Prototype->FireHazard(*this);
 		}
 		break;
 	case EScapegoatKingState::Demonstrate:
-		if (bStateElapsed && !bFiredHazard)
+		if (bStateElapsed)
 		{
-			bFiredHazard = true;
-			StateEndsAt = GetWorld()->GetTimeSeconds() + DemonstrationFollowThrough;
-			Prototype->FireHazard(*this);
-		}
-		else if (bStateElapsed)
-		{
+			bAdvanceAfterRecovery = true;
 			EnterState(EScapegoatKingState::Recover, RecoveryDuration);
 		}
 		break;
 	case EScapegoatKingState::Interrupted:
 		if (bStateElapsed)
 		{
+			bAdvanceAfterRecovery = true;
 			EnterState(EScapegoatKingState::Recover, RecoveryDuration);
 		}
 		break;
 	case EScapegoatKingState::Recover:
+		if (!Detour.IsEmpty())
+		{
+			if (FVector::DistSquared2D(Detour[0], GetActorLocation()) <= FMath::Square(18.f))
+			{
+				Detour.RemoveAt(0);
+				NextProgressCheck = 0.0;
+			}
+			if (!Detour.IsEmpty())
+			{
+				if (IsMovementBlocked(Detour[0]))
+				{
+					PlanDetour();
+				}
+				if (!Detour.IsEmpty())
+				{
+					AddMovementInput((Detour[0] - GetActorLocation()).GetSafeNormal2D());
+				}
+				break;
+			}
+		}
 		if (bStateElapsed)
 		{
-			if (bResetPositionOnRecovery)
-			{
-				bResetPositionOnRecovery = false;
-				GetCharacterMovement()->StopMovementImmediately();
-				SetActorTransform(StartingTransform, false, nullptr, ETeleportType::TeleportPhysics);
-			}
-			else
+			if (bAdvanceAfterRecovery)
 			{
 				Prototype->AdvanceHazard();
 			}
@@ -145,14 +160,34 @@ float AScapegoatKing::TakeDamage(float DamageAmount, const FDamageEvent& DamageE
 
 bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 {
-	LaunchCharacter(LaunchVelocity, true, true);
-	const bool bCanInterrupt = State == EScapegoatKingState::Telegraph
-		|| (State == EScapegoatKingState::Demonstrate && !bFiredHazard);
-	if (bCanInterrupt)
+	if (TryInterrupt(false))
 	{
-		EnterState(EScapegoatKingState::Interrupted, InterruptedDuration);
+		LaunchCharacter(LaunchVelocity, true, true);
+		return true;
 	}
-	return bCanInterrupt;
+
+	// Glancing hits keep their impact without relaunching the king or stopping his walk.
+	const float Bump = IsStaggerResistant() ? GlancingKnockback * 0.4f : GlancingKnockback;
+	GetCharacterMovement()->AddImpulse(LaunchVelocity.GetSafeNormal2D() * Bump, true);
+	return false;
+}
+
+bool AScapegoatKing::TryInterrupt(bool bHitGuard)
+{
+	if (State != EScapegoatKingState::Telegraph || IsStaggerResistant()
+		|| Prototype->IsGuardDemonstration() != bHitGuard)
+	{
+		return false;
+	}
+
+	StaggerResistanceEndsAt = GetWorld()->GetTimeSeconds() + StaggerResistanceDuration;
+	EnterState(EScapegoatKingState::Interrupted, InterruptedDuration);
+	return true;
+}
+
+bool AScapegoatKing::IsStaggerResistant() const
+{
+	return GetWorld()->GetTimeSeconds() < StaggerResistanceEndsAt;
 }
 
 float AScapegoatKing::GetStateTimeRemaining() const
@@ -160,8 +195,90 @@ float AScapegoatKing::GetStateTimeRemaining() const
 	return FMath::Max(0.f, static_cast<float>(StateEndsAt - GetWorld()->GetTimeSeconds()));
 }
 
+float AScapegoatKing::GetWarningFraction() const
+{
+	return State == EScapegoatKingState::Telegraph ? GetStateTimeRemaining() / TelegraphDuration : 0.f;
+}
+
 void AScapegoatKing::EnterState(EScapegoatKingState NewState, float Duration)
 {
 	State = NewState;
 	StateEndsAt = GetWorld()->GetTimeSeconds() + Duration;
+	NextProgressCheck = 0.0;
+	Prototype->UpdateHazardSignal();
+}
+
+bool AScapegoatKing::IsMovementBlocked(const FVector& Destination)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextProgressCheck)
+	{
+		return false;
+	}
+
+	const float Distance = FVector::Dist2D(GetActorLocation(), Destination);
+	const bool bBlocked = NextProgressCheck > 0.0 && DistanceAtLastCheck - Distance < 25.f;
+	DistanceAtLastCheck = Distance;
+	NextProgressCheck = Now + 0.5;
+	return bBlocked;
+}
+
+void AScapegoatKing::PlanDetour()
+{
+	Detour.Reset();
+	NextProgressCheck = 0.0;
+	const FVector Here = GetActorLocation();
+	const FVector Hazard = Prototype->GetHazardLocation();
+	const FVector Pad(Hazard.X, Hazard.Y, Here.Z);
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatRecoveryPath), false, this);
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const FCollisionShape Clearance = FCollisionShape::MakeCapsule(
+		Capsule->GetScaledCapsuleRadius() - 4.f, Capsule->GetScaledCapsuleHalfHeight() - 14.f);
+	const FCollisionResponseParams PawnResponses(Capsule->GetCollisionResponseToChannels());
+	const auto IsClear = [&](const FVector& From, const FVector& To)
+	{
+		// Query the same blocking responses as walking. The arena columns are over the template floor.
+		return From.Equals(To, 1.f) || !GetWorld()->SweepTestByChannel(From, To, FQuat::Identity,
+			Capsule->GetCollisionObjectType(), Clearance, Query, PawnResponses);
+	};
+
+	// Try complete routes around the obstruction before committing to a turn.
+	// The columns sit in and alongside the prototype's open east lane.
+	double BestScore = TNumericLimits<double>::Max();
+	for (const float Column : { 0.f, -220.f, 220.f, -320.f, 320.f, -420.f, 420.f })
+	{
+		const double SideX = LaneCenterX + Column;
+		const FVector Exit(SideX, Pad.Y, Here.Z);
+		if (!IsClear(Exit, Pad))
+		{
+			continue;
+		}
+		for (const float Retreat : { 0.f, -120.f, 120.f, -240.f, 240.f })
+		{
+			const FVector Back(Here.X, Here.Y + Retreat, Here.Z);
+			const FVector Entry(SideX, Back.Y, Here.Z);
+			const double Score = FMath::Abs(Retreat) + FVector::Dist2D(Back, Entry)
+				+ FVector::Dist2D(Entry, Exit) + FVector::Dist2D(Exit, Pad);
+			if (Score < BestScore && IsClear(Here, Back) && IsClear(Back, Entry) && IsClear(Entry, Exit))
+			{
+				BestScore = Score;
+				Detour = { Back, Entry, Exit, Pad };
+			}
+		}
+	}
+
+	if (Detour.IsEmpty())
+	{
+		// A corner can rule out both straight axes. Try a short diagonal exit and re-evaluate from there.
+		const FVector Away = (Here - Pad).GetSafeNormal2D();
+		for (const float Angle : { 0.f, 45.f, -45.f, 90.f, -90.f })
+		{
+			const FVector Exit = Here + Away.RotateAngleAxis(Angle, FVector::UpVector) * 175.f;
+			if (IsClear(Here, Exit))
+			{
+				Detour.Add(Exit);
+				break;
+			}
+		}
+	}
 }

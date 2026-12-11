@@ -5,10 +5,13 @@
 #include "ScapegoatGameMode.generated.h"
 
 class AKingdomJamCharacter;
+class ACharacter;
 class AScapegoatKing;
 class AStaticMeshActor;
 class UMaterialInterface;
+class UScapegoatImpactShake;
 class UStaticMesh;
+class UStaticMeshComponent;
 
 enum class EScapegoatRound : uint8
 {
@@ -37,6 +40,9 @@ public:
 	const FString& GetFeedback() const { return Feedback; }
 	FLinearColor GetFeedbackColor() const { return FeedbackColor; }
 	const AScapegoatKing* GetKing() const { return King; }
+	const ACharacter* GetGuard() const { return Guard; }
+	bool IsGuardDemonstration() const { return ActiveHazard == 1; }
+	float GetImpactFlash() const;
 	FVector GetHazardLocation() const;
 	const TCHAR* GetHazardName() const;
 
@@ -64,6 +70,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
 	float HeadbuttCooldown = 0.65f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="deg"))
+	float ImpactShakeDegrees = 1.15f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="s"))
+	float ImpactShakeDuration = 0.18f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hazard", meta=(ClampMin="1"))
 	float HazardDamage = 25.f;
 
@@ -78,6 +90,7 @@ private:
 		const FLinearColor& Color, bool bPhysics = false);
 	void FireHazard(AScapegoatKing& Target);
 	void AdvanceHazard();
+	void UpdateHazardSignal();
 	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
 	void FinishRound(EScapegoatRound Result);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
@@ -87,6 +100,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AScapegoatKing> King;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ACharacter> Guard;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> GuardArmor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UScapegoatImpactShake> ImpactShake;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AStaticMeshActor>> Hazards;
@@ -105,6 +127,7 @@ private:
 	float FinalTimeRemaining = 0.f;
 	double NextHeadbuttAt = 0.0;
 	double FeedbackEndsAt = 0.0;
+	double LastImpactAt = -1.0;
 	int32 ActiveHazard = 0;
 	FString Feedback;
 	FLinearColor FeedbackColor = FLinearColor::White;

@@ -1,11 +1,32 @@
 #include "ScapegoatHUD.h"
 
+#include "Camera/CameraTypes.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "KingdomJamCharacter.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatKing.h"
+
+void UScapegoatImpactShake::Play(float Degrees, float Seconds)
+{
+	Amplitude = Degrees;
+	Duration = Seconds;
+	Elapsed = 0.f;
+}
+
+bool UScapegoatImpactShake::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV)
+{
+	if (Elapsed < Duration)
+	{
+		const float Phase = Elapsed / Duration;
+		const float Strength = Amplitude * FMath::Square(1.f - Phase);
+		InOutPOV.Rotation.Pitch += FMath::Cos(Phase * 3.f * PI) * Strength;
+		InOutPOV.Rotation.Roll += FMath::Sin(Phase * 2.f * PI) * Strength * 0.6f;
+		Elapsed += DeltaTime;
+	}
+	return false;
+}
 
 void AScapegoatHUD::DrawHUD()
 {
@@ -23,6 +44,7 @@ void AScapegoatHUD::DrawHUD()
 	const FLinearColor Gold(1.f, 0.74f, 0.24f);
 	const FLinearColor Alert(1.f, 0.28f, 0.17f);
 	const FLinearColor Mint(0.38f, 0.97f, 0.77f);
+	const FLinearColor Violet(0.88f, 0.63f, 1.f);
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
 	const float S = FMath::Clamp(W / 1280.f, 0.64f, 1.5f);
@@ -80,9 +102,22 @@ void AScapegoatHUD::DrawHUD()
 	const FLinearColor Reticle = Prototype->CanHeadbutt() ? Cream : Muted.CopyWithNewOpacity(0.45f);
 	DrawRect(Reticle, CenterX - 1.f * S, CenterY - 5.f * S, 2.f * S, 10.f * S);
 	DrawRect(Reticle, CenterX - 5.f * S, CenterY - 1.f * S, 10.f * S, 2.f * S);
+	const float Impact = Prototype->GetImpactFlash();
+	if (Impact > 0.f)
+	{
+		const FLinearColor Spark = Mint.CopyWithNewOpacity(Impact);
+		for (float X : { -1.f, 1.f })
+		{
+			for (float Y : { -1.f, 1.f })
+			{
+				DrawLine(CenterX + X * 7.f * S, CenterY + Y * 7.f * S,
+					CenterX + X * 16.f * S, CenterY + Y * 16.f * S, Spark, 2.f * S);
+			}
+		}
+	}
 
 	DrawRect(Panel, CenterX - 224.f * S, H - 91.f * S, 448.f * S, 30.f * S);
-	CenterText(TEXT("The king's damage is yours. Headbutt him during the warning."),
+	CenterText(TEXT("The king's damage is yours. Headbutt the marked target."),
 		CenterX, H - 86.f * S, Cream, 0.9f);
 	if (!Prototype->GetFeedback().IsEmpty())
 	{
@@ -96,38 +131,66 @@ void AScapegoatHUD::DrawHUD()
 		return;
 	}
 
+	const bool bGuardDemo = Prototype->IsGuardDemonstration();
+	const EScapegoatKingState Phase = King->GetDemonstrationState();
+	const bool bWarning = Phase == EScapegoatKingState::Telegraph;
+	const float WarningFraction = King->GetWarningFraction();
 	FString Status;
 	FLinearColor StatusColor = Gold;
-	switch (King->GetDemonstrationState())
+	switch (Phase)
 	{
 	case EScapegoatKingState::Approach:
-		Status = FString::Printf(TEXT("KING  /  Heading to %s"), Prototype->GetHazardName());
+		Status = FString::Printf(TEXT("APPROACHING  /  %s"), Prototype->GetHazardName());
+		StatusColor = Muted;
 		break;
 	case EScapegoatKingState::Telegraph:
-		Status = FString::Printf(TEXT("HEADBUTT NOW  /  %s in %.1fs"),
-			Prototype->GetHazardName(), King->GetStateTimeRemaining());
-		StatusColor = Alert;
+		Status = FString::Printf(TEXT("WARNING  /  HEADBUTT %s  /  %.1fs"),
+			bGuardDemo ? TEXT("GUARD") : TEXT("KING"), King->GetStateTimeRemaining());
 		break;
 	case EScapegoatKingState::Demonstrate:
-		Status = TEXT("KING  /  Demonstrating");
+		Status = FString::Printf(TEXT("FIRED  /  %s"), Prototype->GetHazardName());
 		StatusColor = Alert;
 		break;
 	case EScapegoatKingState::Interrupted:
-		Status = TEXT("KING  /  Interrupted");
+		Status = bGuardDemo ? TEXT("GUARD INTERCEPTED") : TEXT("KING INTERRUPTED");
 		StatusColor = Mint;
 		break;
 	case EScapegoatKingState::Recover:
-		Status = TEXT("KING  /  Recovering");
+		Status = TEXT("KING RECOVERING");
+		StatusColor = Muted;
 		break;
 	}
 	DrawRect(Panel, CenterX - 209.f * S, Margin, 418.f * S, 33.f * S);
 	CenterText(Status, CenterX, Margin + 6.f * S, StatusColor, 1.06f);
-
-	const FVector KingScreen = Project(King->GetActorLocation() + FVector(0.f, 0.f, 124.f), false);
-	if (KingScreen.Z > 0.f && KingScreen.X > 40.f * S && KingScreen.X < W - 40.f * S
-		&& KingScreen.Y > 85.f * S && KingScreen.Y < H - 130.f * S)
+	if (bWarning)
 	{
-		DrawRect(Panel, KingScreen.X - 30.f * S, KingScreen.Y, 60.f * S, 23.f * S);
-		CenterText(TEXT("KING"), KingScreen.X, KingScreen.Y + 2.f * S, StatusColor, 0.91f);
+		DrawRect(Gold, CenterX - 209.f * S, Margin + 30.f * S, 418.f * S * WarningFraction, 3.f * S);
+	}
+
+	const auto DrawMarker = [&](const FVector& WorldLocation, const FString& Label, const FLinearColor& Color, float Width, bool bCountDown)
+	{
+		const FVector Screen = Project(WorldLocation, false);
+		const float HalfWidth = Width * 0.5f * S;
+		if (Screen.Z <= 0.f || Screen.X < HalfWidth || Screen.X > W - HalfWidth
+			|| Screen.Y < 65.f * S || Screen.Y > H - 130.f * S)
+		{
+			return;
+		}
+		DrawRect(Panel, Screen.X - HalfWidth, Screen.Y, 2.f * HalfWidth, 27.f * S);
+		CenterText(Label, Screen.X, Screen.Y + 3.f * S, Color, 0.95f);
+		if (bCountDown)
+		{
+			DrawRect(Color, Screen.X - HalfWidth, Screen.Y + 24.f * S, 2.f * HalfWidth * WarningFraction, 3.f * S);
+		}
+	};
+
+	const TCHAR* KingLabel = bWarning ? (bGuardDemo ? TEXT("! KING IN DANGER") : TEXT("! HIT KING"))
+		: King->IsStaggerResistant() ? TEXT("KING BRACED") : TEXT("KING");
+	DrawMarker(King->GetActorLocation() + FVector(0.f, 0.f, 121.f), KingLabel,
+		bWarning ? Gold : StatusColor, bWarning ? 146.f : 106.f, bWarning);
+	if (const ACharacter* Guard = Prototype->GetGuard(); IsValid(Guard) && bGuardDemo)
+	{
+		DrawMarker(Guard->GetActorLocation() + FVector(0.f, 0.f, 149.f),
+			bWarning ? TEXT("! HIT GUARD") : TEXT("GUARD"), Violet, bWarning ? 116.f : 78.f, bWarning);
 	}
 }

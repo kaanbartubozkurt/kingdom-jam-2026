@@ -30,7 +30,10 @@ public:
 
 	void StartDemonstrating(AScapegoatGameMode& GameMode);
 	bool ReceiveHeadbutt(const FVector& LaunchVelocity);
+	bool TryInterrupt(bool bHitGuard);
 	float GetStateTimeRemaining() const;
+	float GetWarningFraction() const;
+	bool IsStaggerResistant() const;
 
 	UFUNCTION(BlueprintPure, Category="Demonstration")
 	EScapegoatKingState GetDemonstrationState() const { return State; }
@@ -40,29 +43,37 @@ protected:
 	float ApproachTimeout = 5.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Demonstration", meta=(ClampMin="0.1"))
-	float TelegraphDuration = 2.4f;
+	float TelegraphDuration = 2.15f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
+	float StaggerResistanceDuration = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
+	float GlancingKnockback = 135.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Demonstration", meta=(ClampMin="0.1"))
-	float DemonstrationWindup = 0.35f;
+	float DemonstrationFollowThrough = 0.65f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Demonstration", meta=(ClampMin="0.1"))
-	float DemonstrationFollowThrough = 0.55f;
+	float InterruptedDuration = 0.65f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Demonstration", meta=(ClampMin="0.1"))
-	float InterruptedDuration = 1.15f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Demonstration", meta=(ClampMin="0.1"))
-	float RecoveryDuration = 2.25f;
+	float RecoveryDuration = 1.1f;
 
 private:
 	void EnterState(EScapegoatKingState NewState, float Duration);
+	bool IsMovementBlocked(const FVector& Destination);
+	void PlanDetour();
 
 	UPROPERTY(Transient)
 	TObjectPtr<AScapegoatGameMode> Prototype;
 
 	EScapegoatKingState State = EScapegoatKingState::Approach;
 	double StateEndsAt = 0.0;
-	bool bFiredHazard = false;
-	bool bResetPositionOnRecovery = false;
-	FTransform StartingTransform;
+	double StaggerResistanceEndsAt = 0.0;
+	double NextProgressCheck = 0.0;
+	float DistanceAtLastCheck = 0.f;
+	bool bAdvanceAfterRecovery = false;
+	float LaneCenterX = 0.f;
+	TArray<FVector, TInlineAllocator<4>> Detour;
 };
