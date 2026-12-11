@@ -48,6 +48,7 @@ public:
 	virtual const TCHAR* GetArenaPhaseName() const { return nullptr; }
 	virtual bool CanApproachStation() const { return true; }
 	virtual bool CanBeginWarning() const { return true; }
+	virtual bool DrivesKingForSequence() const { return false; }
 	virtual bool UsesSpatialDemonstrations() const { return false; }
 	float GetImpactFlash() const;
 	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
@@ -109,6 +110,8 @@ protected:
 	virtual void AdvanceHazard();
 	virtual void OnKingPhaseChanged();
 	virtual bool TryInterruptGuard(ACharacter& Attacker);
+	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
+	virtual void OnKingHeadbutted(bool bLaunched) {}
 	virtual FName GetArenaMap() const;
 	virtual const TCHAR* GetArenaOptions() const { return TEXT("game=Scapegoat"); }
 	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor);

@@ -39,18 +39,6 @@ namespace
 		Character.GetCharacterMovement()->bEnablePhysicsInteraction = false;
 	}
 
-	double PhaseEnd(ECourtyardPhase Phase)
-	{
-		switch (Phase)
-		{
-		case ECourtyardPhase::Practice: return 10.0;
-		case ECourtyardPhase::Guard: return 25.0;
-		case ECourtyardPhase::Fire: return 40.0;
-		case ECourtyardPhase::Patrol: return 55.0;
-		case ECourtyardPhase::Finale: return 75.0;
-		}
-		return 75.0;
-	}
 }
 
 AScapegoatCourtyard::AScapegoatCourtyard()
@@ -304,6 +292,19 @@ double AScapegoatCourtyard::GetElapsed() const
 	return RoundDuration - GetTimeRemaining();
 }
 
+double AScapegoatCourtyard::GetPhaseEnd() const
+{
+	switch (Phase)
+	{
+	case ECourtyardPhase::Practice: return PracticeEndsAt;
+	case ECourtyardPhase::Guard: return GuardEndsAt;
+	case ECourtyardPhase::Fire: return FireEndsAt;
+	case ECourtyardPhase::Patrol: return PatrolEndsAt;
+	case ECourtyardPhase::Finale: return GetCombinedEndTime();
+	}
+	return GetCombinedEndTime();
+}
+
 const TCHAR* AScapegoatCourtyard::GetArenaPhaseName() const
 {
 	switch (Phase)
@@ -325,7 +326,7 @@ const TCHAR* AScapegoatCourtyard::GetHazardName() const
 void AScapegoatCourtyard::UpdateGuards()
 {
 	const double Elapsed = GetElapsed();
-	if (Phase != ECourtyardPhase::Finale && Elapsed >= PhaseEnd(Phase))
+	while (Phase != ECourtyardPhase::Finale && Elapsed >= GetPhaseEnd())
 	{
 		Phase = static_cast<ECourtyardPhase>(static_cast<uint8>(Phase) + 1);
 		ActiveHazard = Phase == ECourtyardPhase::Fire || Phase == ECourtyardPhase::Finale ? 1 : 0;
@@ -399,7 +400,7 @@ bool AScapegoatCourtyard::GuardHasClearStrike(const ACharacter& Attacker, const 
 bool AScapegoatCourtyard::CanBeginWarning() const
 {
 	const double Elapsed = GetElapsed();
-	return Elapsed >= NextWarningAt && PhaseEnd(Phase) - Elapsed > King->GetWarningDuration() + 0.72
+	return Elapsed >= NextWarningAt && GetPhaseEnd() - Elapsed > King->GetWarningDuration() + 0.72
 		&& (!IsGuardDemonstration() || GuardInReach(Guard, *King) || GuardInReach(PatrolGuard, *King));
 }
 
@@ -561,7 +562,7 @@ void AScapegoatCourtyard::AdvanceHazard()
 		{
 			ActiveHazard = 1 - ActiveHazard;
 		}
-		NextWarningAt = GetElapsed() + (Phase == ECourtyardPhase::Finale ? 0.15 : 2.35);
+		NextWarningAt = GetElapsed() + (Phase == ECourtyardPhase::Finale ? 0.15f : DemonstrationRest);
 	}
 	RoundAudio->RequestVoice(EScapegoatCue::Recover);
 }

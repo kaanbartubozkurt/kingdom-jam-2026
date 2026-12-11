@@ -24,7 +24,10 @@ enum class EScapegoatCue : uint8
 	Headbutted,
 	Insult,
 	Recover,
-	Victory
+	Victory,
+	Catapult,
+	Launch,
+	FinalBeat
 };
 
 UCLASS()

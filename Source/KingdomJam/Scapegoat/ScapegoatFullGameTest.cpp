@@ -1,0 +1,443 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "KingdomJamCharacter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "ScapegoatAudio.h"
+#include "ScapegoatFullGame.h"
+#include "ScapegoatKing.h"
+#include "UnrealClient.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScapegoatFullGameTest, "Scapegoat.FullGame",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+namespace
+{
+	class FPlayFullGame final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FPlayFullGame(FAutomationTestBase& InTest) : Test(InTest) {}
+
+		bool Update() override
+		{
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(FString::Printf(TEXT("Full game automation timed out in run %d"), Run + 1));
+				return true;
+			}
+			UWorld* World = nullptr;
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				if (Context.WorldType == EWorldType::Game)
+				{
+					World = Context.World();
+					break;
+				}
+			}
+			AScapegoatFullGame* Mode = World ? World->GetAuthGameMode<AScapegoatFullGame>() : nullptr;
+			APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+			AKingdomJamCharacter* Goat = Controller ? Cast<AKingdomJamCharacter>(Controller->GetPawn()) : nullptr;
+			if (!Mode || !Goat || !Mode->GetKing())
+			{
+				return false;
+			}
+			if (!bReady)
+			{
+				Restart(*Mode, *Controller);
+				bReady = true;
+				return false;
+			}
+			if (bWaitingForRestart)
+			{
+				if (PreviousMode.Get() == Mode)
+				{
+					return false;
+				}
+				bWaitingForRestart = false;
+				Test.TestTrue(TEXT("Restart reopens the full round with fresh health, timing and catapult state"),
+					Mode->GetTimeRemaining() > 179.f && Goat->GetScapegoatHealth() == 100.f
+					&& Mode->GetFinaleStage() == EScapegoatFinaleStage::Dormant && Mode->GetSelectedLanding() == 0);
+				if (bCapture && Run == 1)
+				{
+					return true;
+				}
+				if (Run == 4)
+				{
+					bCheckingAbortedFlight = true;
+				}
+				ResetChecks();
+			}
+
+			AScapegoatKing& King = *const_cast<AScapegoatKing*>(Mode->GetKing());
+			const UScapegoatAudio& Audio = *Mode->FindComponentByClass<UScapegoatAudio>();
+			const EScapegoatFinaleStage Stage = Mode->GetFinaleStage();
+			if (bCheckingAbortedFlight)
+			{
+				if (World->GetTimeSeconds() > 4.0)
+				{
+					Test.TestTrue(TEXT("Restarting mid-flight leaves no delayed landing or damage"),
+						Stage == EScapegoatFinaleStage::Dormant && Goat->GetScapegoatHealth() == 100.f
+						&& Audio.GetEffectCount(EScapegoatCue::BondTransfer) == 0 && King.GetActorEnableCollision());
+					Test.AddInfo(TEXT("Restarted mid-flight and waited four game seconds in the fresh round"));
+					return true;
+				}
+				return false;
+			}
+			const double Elapsed = 180.0 - Mode->GetTimeRemaining();
+			const bool bFatalRun = Run == 2;
+			if (Stage == EScapegoatFinaleStage::Dormant && Mode->GetRoundState() == EScapegoatRound::Playing)
+			{
+				ExerciseDemonstrations(*Mode, *Goat, King, *Controller, Elapsed);
+			}
+			else
+			{
+				if (Stage != PreviousStage)
+				{
+					CheckStageChange(*Mode, *Goat, King, Audio, Elapsed);
+				}
+				if (Stage == EScapegoatFinaleStage::Approach && bFatalRun && !bDelayedBoarding)
+				{
+					// Force one stalled approach. Even with movement unavailable the timed recovery must board.
+					King.GetCharacterMovement()->DisableMovement();
+					bDelayedBoarding = true;
+				}
+				if (Stage == EScapegoatFinaleStage::Aiming)
+				{
+					OperateLevers(*Mode, *Goat, *Controller, Elapsed);
+				}
+				else if (Stage == EScapegoatFinaleStage::Flight)
+				{
+					SetWalking(*Controller, false);
+					HighestPoint = FMath::Max(HighestPoint, King.GetActorLocation().Z);
+					if (bCapture)
+					{
+						WatchFlight(*Controller, Goat->GetActorLocation(), King.GetActorLocation());
+					}
+					if (Run == 3 && Elapsed - LaunchAt > 0.9)
+					{
+						++Run;
+						Restart(*Mode, *Controller);
+						return false;
+					}
+					if (!bFlightCaptured && Elapsed - LaunchAt > 0.85)
+					{
+						bFlightCaptured = true;
+						Capture(TEXT("SG08-Flight.png"));
+					}
+				}
+				else if ((Stage == EScapegoatFinaleStage::Landed || Stage == EScapegoatFinaleStage::Ending)
+					&& Mode->GetRoundState() == EScapegoatRound::Playing)
+				{
+					if (!Mode->HasFinalHeadbutt()
+						&& WalkNear(*Controller, Goat->GetActorLocation(), King.GetActorLocation(), 160.f)
+						&& Stage == EScapegoatFinaleStage::Ending && Mode->CanHeadbutt())
+					{
+						Tap(*Controller, EKeys::LeftMouseButton);
+					}
+					if (Mode->HasFinalHeadbutt() && !bBonkCaptured)
+					{
+						bBonkCaptured = true;
+						Capture(TEXT("SG08-LastHeadbutt.png"));
+					}
+				}
+			}
+
+			if (Mode->GetRoundState() == EScapegoatRound::Victory || Mode->GetRoundState() == EScapegoatRound::Defeat)
+			{
+				if (!FinishedAt.IsSet())
+				{
+					FinishedAt = World->GetTimeSeconds();
+					CheckResult(*Mode, *Goat, King, Audio, Elapsed);
+					Capture(TEXT("SG08-Result.png"));
+				}
+				else if (World->GetTimeSeconds() - *FinishedAt > 0.4)
+				{
+					++Run;
+					Restart(*Mode, *Controller);
+				}
+			}
+			return false;
+		}
+
+	private:
+		void ExerciseDemonstrations(AScapegoatFullGame& Mode, AKingdomJamCharacter& Goat,
+			const AScapegoatKing& King, APlayerController& Controller, double Elapsed)
+		{
+			if (!VisitedPhases.Contains(Mode.GetPhase()))
+			{
+				static const double PhaseStarts[] = { 0.0, 15.0, 45.0, 75.0, 105.0 };
+				const double Expected = PhaseStarts[static_cast<uint8>(Mode.GetPhase())];
+				Test.TestTrue(TEXT("The next encounter starts at its scheduled time"), FMath::Abs(Expected - Elapsed) < 0.16);
+				VisitedPhases.Add(Mode.GetPhase());
+			}
+			if (King.GetDemonstrationState() != EScapegoatKingState::Telegraph)
+			{
+				bAttackedWarning = false;
+				return;
+			}
+			WarningPhases.Add(Mode.GetPhase());
+			// Give the fatal run low health through ordinary guard and fire damage.
+			if (bAttackedWarning || !Mode.CanHeadbutt() || (Run == 2 && Goat.GetScapegoatHealth() > 38.f))
+			{
+				return;
+			}
+			const FVector KingLocation = King.GetActorLocation();
+			FVector Direction = Mode.IsGuardDemonstration() ? FVector(1.f, -1.f, 0.f).GetSafeNormal2D()
+				: (KingLocation - Mode.GetHazardLocation()).GetSafeNormal2D();
+			if (Direction.IsNearlyZero())
+			{
+				Direction = FVector::ForwardVector;
+			}
+			// Line up repeatable encounters. The finale levers and final headbutt are reached with normal movement.
+			Goat.SetActorLocation(KingLocation - Direction * 149.f, false, nullptr, ETeleportType::TeleportPhysics);
+			Turn(Controller, Direction);
+			Tap(Controller, EKeys::LeftMouseButton);
+			bAttackedWarning = true;
+		}
+
+		void CheckStageChange(const AScapegoatFullGame& Mode, const AKingdomJamCharacter& Goat,
+			const AScapegoatKing& King, const UScapegoatAudio& Audio, double Elapsed)
+		{
+			PreviousStage = Mode.GetFinaleStage();
+			switch (PreviousStage)
+			{
+			case EScapegoatFinaleStage::Approach:
+				Test.TestTrue(TEXT("All main phases are reachable before the 135-second catapult handoff"),
+					VisitedPhases.Num() == 5 && WarningPhases.Num() == 4 && FMath::Abs(Elapsed - 135.0) < 0.16);
+				Test.TestTrue(TEXT("The catapult line plays during the approach"), Audio.GetActiveVoice() == EScapegoatCue::Catapult);
+				break;
+			case EScapegoatFinaleStage::Boarding:
+				if (Run == 2)
+				{
+					Test.TestTrue(TEXT("Stalled king boards at the recovery deadline"), bDelayedBoarding && Elapsed >= 142.9 && Elapsed < 143.2);
+				}
+				break;
+			case EScapegoatFinaleStage::Aiming:
+				AimStartedAt = Elapsed;
+				Test.TestTrue(TEXT("A boarded king starts with an unsafe left aim"), Mode.GetSelectedLanding() == 0);
+				Capture(TEXT("SG08-UnsafeAim.png"));
+				break;
+			case EScapegoatFinaleStage::Flight:
+				Test.TestTrue(TEXT("Launch gives at least twelve seconds of lever interaction"), Elapsed - AimStartedAt >= 11.9);
+				Test.TestTrue(TEXT("The launch line plays when the king is released"), Audio.GetActiveVoice() == EScapegoatCue::Launch);
+				Test.TestEqual(TEXT("The chosen marker stays selected at launch"), Mode.GetSelectedLanding(), Run == 0 ? 1 : Run == 1 ? 2 : 0);
+				LaunchAt = Elapsed;
+				LaunchHeight = HighestPoint = King.GetActorLocation().Z;
+				HealthBeforeLanding = Goat.GetScapegoatHealth();
+				BondsBeforeLanding = Audio.GetEffectCount(EScapegoatCue::BondTransfer);
+				break;
+			case EScapegoatFinaleStage::Landed:
+				bLanded = true;
+				Test.TestTrue(TEXT("The king follows a visible arc and contacts the selected landing point"),
+					HighestPoint - LaunchHeight > 350.f && FVector::Dist2D(King.GetActorLocation(),
+						Mode.GetLandingMarker(Mode.GetSelectedLanding())->GetActorLocation()) < 4.f);
+				Test.TestTrue(TEXT("King remains alive and physically interactive after landing"), IsValid(&King) && King.GetActorEnableCollision());
+				Test.TestEqual(TEXT("Safe hay transfers zero damage and unsafe ground transfers once"),
+					Goat.GetScapegoatHealth(), Run == 0 ? HealthBeforeLanding : FMath::Max(0.f, HealthBeforeLanding - 38.f));
+				Test.TestEqual(TEXT("Landing submits only the expected bond event"),
+					Audio.GetEffectCount(EScapegoatCue::BondTransfer), BondsBeforeLanding + (Run == 0 ? 0 : 1));
+				Test.AddInfo(FString::Printf(TEXT("Run %d landed at %.2fs with %.0f HP, change %.0f HP"), Run + 1,
+					Elapsed, Goat.GetScapegoatHealth(), Goat.GetScapegoatHealth() - HealthBeforeLanding));
+				Capture(TEXT("SG08-Landing.png"));
+				break;
+			case EScapegoatFinaleStage::Ending:
+				bReachedEnding = true;
+				Test.TestTrue(TEXT("The last comedy beat begins at 170 seconds"), FMath::Abs(Elapsed - 170.0) < 0.16);
+				Test.TestTrue(TEXT("The king's final line plays"), Audio.GetActiveVoice() == EScapegoatCue::FinalBeat);
+				break;
+			default:
+				break;
+			}
+		}
+
+		void OperateLevers(const AScapegoatFullGame& Mode, const AKingdomJamCharacter& Goat,
+			APlayerController& Controller, double Elapsed)
+		{
+			if (Run >= 2)
+			{
+				return;
+			}
+			static const int32 SafeLevers[] = { 0, 1, 1, 0 };
+			static const int32 SafeResults[] = { 0, 1, 2, 1 };
+			const int32 Steps = Run == 0 ? 4 : 2;
+			if (LeverStep >= Steps)
+			{
+				if (const AActor* Control = Mode.GetAimControl(0); bCapture && !bAtFlightView && Control)
+				{
+					const FVector View = Control->GetActorLocation() + FVector(265.f, -107.f, 0.f);
+					if (WalkNear(Controller, Goat.GetActorLocation(), View, 48.f))
+					{
+						bAtFlightView = true;
+						WatchFlight(Controller, Goat.GetActorLocation(), Mode.GetKing()->GetActorLocation());
+						Capture(TEXT("SG08-Catapult.png"));
+					}
+				}
+				return;
+			}
+			const int32 Lever = Run == 0 ? SafeLevers[LeverStep] : 1;
+			if (LeverHitAt.IsSet())
+			{
+				if (Elapsed - *LeverHitAt > 0.18)
+				{
+					const int32 Expected = Run == 0 ? SafeResults[LeverStep] : LeverStep + 1;
+					Test.TestEqual(TEXT("Lever hit moves exactly one position and clamps at the edge"), Mode.GetSelectedLanding(), Expected);
+					LeverHitAt.Reset();
+					++LeverStep;
+					if (LeverStep == Steps && Run == 0)
+					{
+						Capture(TEXT("SG08-SafeAim.png"));
+					}
+				}
+				return;
+			}
+			const AActor* Control = Mode.GetAimControl(Lever);
+			if (Test.TestNotNull(TEXT("Headbuttable lever"), Control)
+				&& WalkNear(Controller, Goat.GetActorLocation(), Control->GetActorLocation(), 151.f) && Mode.CanHeadbutt())
+			{
+				Tap(Controller, EKeys::LeftMouseButton);
+				LeverHitAt = Elapsed;
+			}
+		}
+
+		void CheckResult(const AScapegoatFullGame& Mode, const AKingdomJamCharacter& Goat, const AScapegoatKing& King,
+			const UScapegoatAudio& Audio, double Elapsed)
+		{
+			Test.TestTrue(TEXT("Outcome follows a resolved landing"), bLanded);
+			Test.TestEqual(TEXT("No second landing damage or stale bond event"), Audio.GetEffectCount(EScapegoatCue::BondTransfer),
+				BondsBeforeLanding + (Run == 0 ? 0 : 1));
+			if (Run == 2)
+			{
+				Test.TestTrue(TEXT("Unsafe landing at low health ends in defeat immediately"),
+					Mode.GetRoundState() == EScapegoatRound::Defeat && Goat.GetScapegoatHealth() == 0.f && !bReachedEnding);
+				Test.TestTrue(TEXT("The king survives a lethal bond landing"), IsValid(&King) && King.GetActorEnableCollision());
+			}
+			else
+			{
+				Test.TestTrue(TEXT("Surviving either landing can complete the ending and win at 180 seconds"),
+					Mode.GetRoundState() == EScapegoatRound::Victory && bReachedEnding && Elapsed == 180.0);
+				Test.TestTrue(TEXT("The goat can land the final comedic headbutt"), Mode.HasFinalHeadbutt());
+				Test.TestTrue(TEXT("Victory selects the victory dialogue"), Audio.GetActiveVoice() == EScapegoatCue::Victory);
+			}
+		}
+
+		void ResetChecks()
+		{
+			VisitedPhases.Reset();
+			WarningPhases.Reset();
+			PreviousStage = EScapegoatFinaleStage::Dormant;
+			LeverStep = 0;
+			LeverHitAt.Reset();
+			FinishedAt.Reset();
+			bAttackedWarning = false;
+			bLanded = false;
+			bReachedEnding = false;
+			bDelayedBoarding = false;
+			bFlightCaptured = false;
+			bBonkCaptured = false;
+			bAtFlightView = false;
+		}
+
+		void Restart(AScapegoatFullGame& Mode, APlayerController& Controller)
+		{
+			SetWalking(Controller, false);
+			PreviousMode = &Mode;
+			bWaitingForRestart = true;
+			Tap(Controller, EKeys::R);
+		}
+
+		static void Input(APlayerController& Controller, const FKey& Key, EInputEvent Event)
+		{
+			Controller.InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, Event,
+				Event == IE_Released ? 0.f : 1.f, false, FPlatformTime::Cycles64()));
+		}
+
+		static void Tap(APlayerController& Controller, const FKey& Key)
+		{
+			Input(Controller, Key, IE_Pressed);
+			Input(Controller, Key, IE_Released);
+		}
+
+		static void Turn(APlayerController& Controller, const FVector& Direction)
+		{
+			Controller.SetControlRotation(FRotator(-7.f, Direction.Rotation().Yaw, 0.f));
+		}
+
+		static void WatchFlight(APlayerController& Controller, const FVector& From, const FVector& To)
+		{
+			FRotator View = (To - From).Rotation();
+			View.Yaw += 17.f;
+			View.Pitch = FMath::Clamp(View.Pitch, -8.f, 18.f);
+			Controller.SetControlRotation(View);
+		}
+
+		void SetWalking(APlayerController& Controller, bool bWalk)
+		{
+			if (bWalk != bWalking)
+			{
+				bWalking = bWalk;
+				Input(Controller, EKeys::W, bWalk ? IE_Pressed : IE_Released);
+			}
+		}
+
+		bool WalkNear(APlayerController& Controller, const FVector& Position, const FVector& Target, float Radius)
+		{
+			const FVector Delta = Target - Position;
+			const bool bNear = Delta.SizeSquared2D() <= FMath::Square(Radius);
+			Turn(Controller, Delta);
+			SetWalking(Controller, !bNear);
+			return bNear;
+		}
+
+		void Capture(const TCHAR* Filename) const
+		{
+			if (bCapture)
+			{
+				FScreenshotRequest::RequestScreenshot(Filename, true, false);
+			}
+		}
+
+		FAutomationTestBase& Test;
+		const double Deadline = FPlatformTime::Seconds() + 230.0;
+		const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCaptureFull"));
+		TWeakObjectPtr<AScapegoatFullGame> PreviousMode;
+		TSet<ECourtyardPhase> VisitedPhases;
+		TSet<ECourtyardPhase> WarningPhases;
+		TOptional<double> FinishedAt;
+		TOptional<double> LeverHitAt;
+		EScapegoatFinaleStage PreviousStage = EScapegoatFinaleStage::Dormant;
+		int32 Run = 0;
+		int32 LeverStep = 0;
+		int32 BondsBeforeLanding = 0;
+		float HealthBeforeLanding = 0.f;
+		double AimStartedAt = 0.0;
+		double LaunchAt = 0.0;
+		double LaunchHeight = 0.0;
+		double HighestPoint = 0.0;
+		bool bReady = false;
+		bool bWaitingForRestart = false;
+		bool bCheckingAbortedFlight = false;
+		bool bWalking = false;
+		bool bAttackedWarning = false;
+		bool bLanded = false;
+		bool bReachedEnding = false;
+		bool bDelayedBoarding = false;
+		bool bFlightCaptured = false;
+		bool bBonkCaptured = false;
+		bool bAtFlightView = false;
+	};
+}
+
+bool FScapegoatFullGameTest::RunTest(const FString& Parameters)
+{
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FPlayFullGame>(*this));
+	return true;
+}
+
+#endif

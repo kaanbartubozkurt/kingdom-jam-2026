@@ -1,0 +1,389 @@
+#include "ScapegoatFullGame.h"
+
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "KingdomJam.h"
+#include "KingdomJamCharacter.h"
+#include "ScapegoatAudio.h"
+#include "ScapegoatKing.h"
+
+namespace
+{
+	constexpr float BoardSeconds = 1.15f;
+	constexpr float ArmLength = 226.f;
+	constexpr float ControlTravel = 19.f;
+	const FName Tint(TEXT("Color"));
+	const FLinearColor Wood(0.39f, 0.19f, 0.061f);
+	const FLinearColor Hay(0.85f, 0.64f, 0.17f);
+	const FLinearColor Mint(0.22f, 0.92f, 0.52f);
+	const FLinearColor Red(1.f, 0.14f, 0.06f);
+	const TCHAR* AimNames[] = { TEXT("LEFT"), TEXT("CENTER"), TEXT("RIGHT") };
+}
+
+AScapegoatFullGame::AScapegoatFullGame()
+{
+	RoundDuration = 180.f;
+	PracticeEndsAt = 15.f;
+	GuardEndsAt = 45.f;
+	FireEndsAt = 75.f;
+	PatrolEndsAt = 105.f;
+	DemonstrationRest = 3.2f;
+}
+
+bool AScapegoatFullGame::DrivesKingForSequence() const
+{
+	return GetElapsed() >= CatapultStartsAt;
+}
+
+void AScapegoatFullGame::SpawnArena()
+{
+	Super::SpawnArena();
+	if (!King)
+	{
+		return;
+	}
+
+	KingHalfHeight = King->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	BaseAnchor = AtFloor(FindAnchor(TEXT("CatapultBase")), 0.f);
+	Pivot = BaseAnchor + FVector(0.f, 0.f, 59.f);
+	Seat = BaseAnchor + FVector(0.f, 0.f, SeatHeight + KingHalfHeight);
+	const auto Piece = [&](UStaticMesh* Mesh, const FVector& Position, const FVector& Scale, const FLinearColor& Color)
+	{
+		AStaticMeshActor* Actor = SpawnShape(Mesh, Position, Scale, Color);
+		if (Actor)
+		{
+			Actor->SetActorHiddenInGame(true);
+			SetPieces.Add(Actor);
+		}
+		return Actor;
+	};
+
+	Piece(CubeMesh, BaseAnchor + FVector(0.f, 0.f, 18.f), FVector(2.42f, 1.95f, 0.36f), Wood);
+	for (const float X : { -82.f, 82.f })
+	{
+		Piece(CubeMesh, BaseAnchor + FVector(X, 0.f, 49.f), FVector(0.33f, 1.55f, 0.67f), Wood);
+	}
+	Piece(CubeMesh, BaseAnchor + FVector(0.f, 0.f, SeatHeight - 4.f), FVector(0.92f, 0.8f, 0.12f), Hay);
+	Arm = Piece(CubeMesh, Pivot, FVector(ArmLength / 100.f, 0.24f, 0.19f), FLinearColor(0.59f, 0.28f, 0.06f));
+
+	for (const FName Tag : { FName(TEXT("CatapultLeftControl")), FName(TEXT("CatapultRightControl")) })
+	{
+		const FVector Point = AtFloor(FindAnchor(Tag), 0.f);
+		Piece(CubeMesh, Point + FVector(0.f, 0.f, 27.f), FVector(0.91f, 0.83f, 0.54f), Wood);
+		const FVector Rest = Point + FVector(0.f, 0.f, 66.f);
+		Controls.Add(Piece(CubeMesh, Rest, FVector(0.77f, 0.66f, 0.29f), Hay));
+		ControlRest.Add(Rest);
+	}
+
+	for (const FName Tag : { FName(TEXT("CatapultLeftLanding")), FName(TEXT("CatapultSafeLanding")), FName(TEXT("CatapultRightLanding")) })
+	{
+		const FVector Point = AtFloor(FindAnchor(Tag), 0.f);
+		const bool bHay = LandingAnchors.Num() == 1;
+		LandingAnchors.Add(Point);
+		LandingMarkers.Add(Piece(CylinderMesh, Point + FVector(0.f, 0.f, 3.f), FVector(3.2f, 3.2f, 0.06f), bHay ? Mint : Red));
+		if (bHay)
+		{
+			for (const float X : { -91.f, 91.f })
+			{
+				Piece(CubeMesh, Point + FVector(X, 16.f, 22.f), FVector(0.53f, 1.8f, 0.44f), Hay);
+			}
+		}
+	}
+	RefreshAim();
+}
+
+void AScapegoatFullGame::UpdateGuards()
+{
+	const double Now = GetElapsed();
+	if (Now < CatapultStartsAt)
+	{
+		Super::UpdateGuards();
+		return;
+	}
+
+	if (Stage == EScapegoatFinaleStage::Dormant)
+	{
+		Stage = EScapegoatFinaleStage::Approach;
+		King->CancelWarning();
+		for (AStaticMeshActor* Piece : SetPieces)
+		{
+			Piece->SetActorHiddenInGame(false);
+		}
+		const double LastApproach = EndingStartsAt - FlightDuration - MinimumAimWindow - BoardSeconds - 0.3;
+		BoardingDeadline = FMath::Max(Now, FMath::Min(CatapultStartsAt + BoardingTimeout, LastApproach));
+		RoundAudio->RequestVoice(EScapegoatCue::Catapult);
+		UE_LOG(LogKingdomJam, Display, TEXT("SG08 phase %.2fs: CATAPULT FINALE"), Now);
+	}
+
+	// Absolute phase boundaries remain authoritative when an encounter was missed or delayed.
+	if (Now >= EndingStartsAt && Stage != EScapegoatFinaleStage::Ending)
+	{
+		if (Stage != EScapegoatFinaleStage::Landed)
+		{
+			if (Stage != EScapegoatFinaleStage::Flight)
+			{
+				BeginFlight(Now);
+			}
+			ResolveLanding();
+		}
+		if (GetRoundState() == EScapegoatRound::Playing)
+		{
+			BeginEnding();
+		}
+		return;
+	}
+
+	switch (Stage)
+	{
+	case EScapegoatFinaleStage::Approach:
+	{
+		const FVector Forward = (LandingAnchors[1] - BaseAnchor).GetSafeNormal2D();
+		const FVector Access = BaseAnchor - Forward * 108.f;
+		const FVector ToAccess = Access - King->GetActorLocation();
+		const bool bReached = ToAccess.SizeSquared2D() <= FMath::Square(52.f);
+		if (bReached || Now >= BoardingDeadline)
+		{
+			BeginBoarding(Now, !bReached);
+		}
+		else
+		{
+			King->AddMovementInput(ToAccess.GetSafeNormal2D());
+		}
+		break;
+	}
+	case EScapegoatFinaleStage::Boarding:
+	{
+		const double Alpha = FMath::Clamp((Now - StageStartedAt) / BoardSeconds, 0.0, 1.0);
+		FVector Position = FMath::Lerp(BoardFrom, Seat, FMath::SmoothStep(0.0, 1.0, Alpha));
+		Position.Z += 53.0 * FMath::Sin(Alpha * PI);
+		King->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+		if (Now >= StageEndsAt)
+		{
+			BeginAim(Now);
+		}
+		break;
+	}
+	case EScapegoatFinaleStage::Aiming:
+		for (int32 Index = 0; Index < Controls.Num(); ++Index)
+		{
+			if (Controls[Index])
+			{
+				const double Kick = FMath::Clamp((ControlReturnAt[Index] - Now) / 0.24, 0.0, 1.0);
+				Controls[Index]->SetActorLocation(ControlRest[Index] - FVector(0.f, 0.f, ControlTravel * Kick));
+			}
+		}
+		if (Now >= StageEndsAt)
+		{
+			BeginFlight(Now);
+		}
+		break;
+	case EScapegoatFinaleStage::Flight:
+	{
+		const double Alpha = FMath::Clamp((Now - StageStartedAt) / FlightDuration, 0.0, 1.0);
+		FVector Position = FMath::Lerp(Seat, FlightEnd, Alpha);
+		Position.Z += FlightArcHeight * 4.0 * Alpha * (1.0 - Alpha);
+		King->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+		if (Now >= StageEndsAt)
+		{
+			ResolveLanding();
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+void AScapegoatFullGame::BeginBoarding(double Now, bool bAssisted)
+{
+	Stage = EScapegoatFinaleStage::Boarding;
+	StageStartedAt = Now;
+	StageEndsAt = Now + BoardSeconds;
+	BoardFrom = King->GetActorLocation();
+	King->SetScriptedRide(true);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG08 boarding %.2fs: %s"), Now, bAssisted ? TEXT("guided recovery") : TEXT("reached platform"));
+}
+
+void AScapegoatFullGame::BeginAim(double Now)
+{
+	Stage = EScapegoatFinaleStage::Aiming;
+	StageStartedAt = Now;
+	StageEndsAt = FMath::Min(FMath::Max(CatapultStartsAt + LaunchOffset, Now + MinimumAimWindow),
+		FMath::Max(Now, EndingStartsAt - FlightDuration - 0.3));
+	for (AStaticMeshActor* Control : Controls)
+	{
+		if (Control)
+		{
+			UStaticMeshComponent* Mesh = Control->GetStaticMeshComponent();
+			Mesh->SetCollisionObjectType(ECC_PhysicsBody);
+			Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+			Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		}
+	}
+	RefreshAim();
+	UE_LOG(LogKingdomJam, Display, TEXT("SG08 aiming %.2fs: %s, %.2fs available"), Now, AimNames[Aim], StageEndsAt - Now);
+}
+
+bool AScapegoatFullGame::TryHeadbuttInteraction(AActor& Target)
+{
+	if (Stage != EScapegoatFinaleStage::Aiming)
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Controls.Num(); ++Index)
+	{
+		if (Controls[Index] != &Target)
+		{
+			continue;
+		}
+		Aim = FMath::Clamp(Aim + (Index == 0 ? -1 : 1), 0, 2);
+		ControlReturnAt[Index] = GetElapsed() + 0.24;
+		Target.SetActorLocation(ControlRest[Index] - FVector(0.f, 0.f, ControlTravel));
+		RefreshAim();
+		ShowFeedback(FString::Printf(TEXT("AIM %s  /  %s"), AimNames[Aim], IsSafeLanding() ? TEXT("HAY") : TEXT("UNSAFE")),
+			IsSafeLanding() ? Mint : Red);
+		UE_LOG(LogKingdomJam, Display, TEXT("SG08 %s lever selected %s"), AimNames[Index == 0 ? 0 : 2], AimNames[Aim]);
+		return true;
+	}
+	return false;
+}
+
+void AScapegoatFullGame::RefreshAim()
+{
+	for (int32 Index = 0; Index < LandingMarkers.Num(); ++Index)
+	{
+		if (LandingMarkers[Index])
+		{
+			const FLinearColor Color = Index == 1 ? Mint : Red;
+			LandingMarkers[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(Tint,
+				FVector(Color * (Index == Aim ? 1.f : 0.28f)));
+		}
+	}
+	if (Arm)
+	{
+		const float Yaw = (LandingAnchors[Aim] - BaseAnchor).Rotation().Yaw;
+		const FRotator Orientation(Stage == EScapegoatFinaleStage::Flight ? 66.f : 13.f, Yaw, 0.f);
+		Arm->SetActorLocationAndRotation(Pivot + Orientation.Vector() * (ArmLength * 0.36f), Orientation);
+	}
+	if (Stage == EScapegoatFinaleStage::Aiming || Stage == EScapegoatFinaleStage::Flight)
+	{
+		King->SetActorRotation((LandingAnchors[Aim] - BaseAnchor).GetSafeNormal2D().Rotation());
+	}
+}
+
+FVector AScapegoatFullGame::LandingPosition() const
+{
+	return LandingAnchors[Aim] + FVector(0.f, 0.f, KingHalfHeight + 2.f);
+}
+
+void AScapegoatFullGame::BeginFlight(double Now)
+{
+	Stage = EScapegoatFinaleStage::Flight;
+	StageStartedAt = Now;
+	StageEndsAt = Now + FlightDuration;
+	FlightEnd = LandingPosition();
+	King->SetScriptedRide(true);
+	for (AStaticMeshActor* Control : Controls)
+	{
+		if (Control)
+		{
+			Control->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+	RefreshAim();
+	RoundAudio->RequestVoice(EScapegoatCue::Launch);
+	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.48f);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG08 launch %.2fs: %s"), Now, AimNames[Aim]);
+}
+
+void AScapegoatFullGame::ResolveLanding()
+{
+	if (Stage != EScapegoatFinaleStage::Flight)
+	{
+		return;
+	}
+	Stage = EScapegoatFinaleStage::Landed;
+	King->SetActorLocation(FlightEnd, false, nullptr, ETeleportType::TeleportPhysics);
+	King->SetScriptedRide(false);
+	const bool bSafe = IsSafeLanding();
+	UE_LOG(LogKingdomJam, Display, TEXT("SG08 landing %.2fs: %s %s, damage %.0f"),
+		GetElapsed(), AimNames[Aim], bSafe ? TEXT("SAFE") : TEXT("UNSAFE"), bSafe ? 0.f : UnsafeLandingDamage);
+	if (bSafe)
+	{
+		RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.58f);
+		ShowFeedback(TEXT("SAFE IN THE HAY"), Mint);
+	}
+	else
+	{
+		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
+		UGameplayStatics::ApplyDamage(King, UnsafeLandingDamage, nullptr, LandingMarkers[Aim], nullptr);
+	}
+}
+
+void AScapegoatFullGame::BeginEnding()
+{
+	Stage = EScapegoatFinaleStage::Ending;
+	RoundAudio->RequestVoice(EScapegoatCue::FinalBeat);
+	RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.48f);
+	const FVector TowardGoat = (Goat->GetActorLocation() - King->GetActorLocation()).GetSafeNormal2D();
+	King->SetActorRotation(TowardGoat.Rotation());
+	ShowFeedback(TEXT("I'M STILL IMMORTAL!"), Hay);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG08 phase %.2fs: ENDING"), GetElapsed());
+}
+
+void AScapegoatFullGame::OnKingHeadbutted(bool bLaunched)
+{
+	if (Stage == EScapegoatFinaleStage::Ending && !bFinalHeadbutt)
+	{
+		bFinalHeadbutt = true;
+		RoundAudio->PlayEffect(EScapegoatCue::GoatBleat, 0.65f);
+		RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.65f);
+		ShowFeedback(TEXT("ONE LAST HEADBUTT"), Mint);
+		UE_LOG(LogKingdomJam, Display, TEXT("SG08 last headbutt %.2fs"), GetElapsed());
+	}
+}
+
+const TCHAR* AScapegoatFullGame::GetArenaPhaseName() const
+{
+	if (Stage == EScapegoatFinaleStage::Dormant)
+	{
+		return Super::GetArenaPhaseName();
+	}
+	return Stage == EScapegoatFinaleStage::Ending ? TEXT("THE END") : TEXT("CATAPULT FINALE");
+}
+
+FString AScapegoatFullGame::GetFinaleStatus() const
+{
+	switch (Stage)
+	{
+	case EScapegoatFinaleStage::Approach: return TEXT("THE KING IS HEADING TO THE CATAPULT");
+	case EScapegoatFinaleStage::Boarding: return TEXT("THE KING IS BOARDING");
+	case EScapegoatFinaleStage::Aiming:
+		return FString::Printf(TEXT("%s / %s / LAUNCH IN %.1fs"), AimNames[Aim],
+			IsSafeLanding() ? TEXT("SAFE HAY") : TEXT("UNSAFE"), FMath::Max(0.0, StageEndsAt - GetElapsed()));
+	case EScapegoatFinaleStage::Flight: return FString::Printf(TEXT("KING IN FLIGHT / %s"), AimNames[Aim]);
+	case EScapegoatFinaleStage::Landed: return IsSafeLanding() ? TEXT("SAFE LANDING") : TEXT("UNSAFE LANDING");
+	case EScapegoatFinaleStage::Ending: return bFinalHeadbutt ? TEXT("SCAPEGOAT / ONE LAST HEADBUTT") : TEXT("SCAPEGOAT / STILL IMMORTAL!");
+	default: return FString();
+	}
+}
+
+float AScapegoatFullGame::GetAimFraction() const
+{
+	return Stage == EScapegoatFinaleStage::Aiming && StageEndsAt > StageStartedAt
+		? static_cast<float>(FMath::Clamp((StageEndsAt - GetElapsed()) / (StageEndsAt - StageStartedAt), 0.0, 1.0)) : 0.f;
+}
+
+const AActor* AScapegoatFullGame::GetAimControl(int32 Index) const
+{
+	return Controls.IsValidIndex(Index) ? Controls[Index].Get() : nullptr;
+}
+
+const AActor* AScapegoatFullGame::GetLandingMarker(int32 Index) const
+{
+	return LandingMarkers.IsValidIndex(Index) ? LandingMarkers[Index].Get() : nullptr;
+}

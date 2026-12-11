@@ -14,6 +14,9 @@ namespace
 		switch (Cue)
 		{
 		case EScapegoatCue::Victory:   return 100;
+		case EScapegoatCue::Launch:    return 85;
+		case EScapegoatCue::FinalBeat: return 75;
+		case EScapegoatCue::Catapult:  return 70;
 		case EScapegoatCue::Guards:    return 60;
 		case EScapegoatCue::Intro:     return 50;
 		case EScapegoatCue::Damage:    return 40;
@@ -48,6 +51,9 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::Insult, TEXT("VO_King_Insult"));
 	AddCue(EScapegoatCue::Recover, TEXT("VO_King_Recover"));
 	AddCue(EScapegoatCue::Victory, TEXT("VO_King_Victory"));
+	AddCue(EScapegoatCue::Catapult, TEXT("VO_King_Catapult"));
+	AddCue(EScapegoatCue::Launch, TEXT("VO_King_Launch"));
+	AddCue(EScapegoatCue::FinalBeat, TEXT("VO_King_Final"));
 }
 
 void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain)

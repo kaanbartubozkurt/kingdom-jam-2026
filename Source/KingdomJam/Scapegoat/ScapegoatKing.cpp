@@ -72,7 +72,7 @@ void AScapegoatKing::StartDemonstrating(AScapegoatGameMode& GameMode)
 void AScapegoatKing::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!Prototype || Prototype->GetRoundState() != EScapegoatRound::Playing)
+	if (!Prototype || Prototype->GetRoundState() != EScapegoatRound::Playing || Prototype->DrivesKingForSequence())
 	{
 		return;
 	}
@@ -185,7 +185,7 @@ bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 {
 	if (Prototype && Prototype->UsesSpatialDemonstrations())
 	{
-		const FVector Shove = State == EScapegoatKingState::Telegraph ? LaunchVelocity
+		const FVector Shove = State == EScapegoatKingState::Telegraph && !Prototype->DrivesKingForSequence() ? LaunchVelocity
 			: LaunchVelocity * FVector(FreeShoveHorizontalScale, FreeShoveHorizontalScale, FreeShoveLiftScale);
 		return ApplyPhysicalImpact(Shove);
 	}
@@ -203,6 +203,10 @@ bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 
 bool AScapegoatKing::ApplyPhysicalImpact(const FVector& LaunchVelocity)
 {
+	if (bOnScriptedRide)
+	{
+		return false;
+	}
 	if (IsStaggerResistant())
 	{
 		GetCharacterMovement()->AddImpulse(LaunchVelocity.GetSafeNormal2D() * (GlancingKnockback * 0.4f), true);
@@ -214,6 +218,23 @@ bool AScapegoatKing::ApplyPhysicalImpact(const FVector& LaunchVelocity)
 	NextProgressCheck = 0.0;
 	LaunchCharacter(LaunchVelocity, true, true);
 	return true;
+}
+
+void AScapegoatKing::SetScriptedRide(bool bRiding)
+{
+	bOnScriptedRide = bRiding;
+	SetActorEnableCollision(!bRiding);
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->StopMovementImmediately();
+	if (bRiding)
+	{
+		Movement->DisableMovement();
+	}
+	else
+	{
+		Movement->SetMovementMode(MOVE_Walking);
+		StaggerResistanceEndsAt = 0.0;
+	}
 }
 
 bool AScapegoatKing::TryInterrupt(bool bHitGuard)

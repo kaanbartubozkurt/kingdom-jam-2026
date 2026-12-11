@@ -33,6 +33,7 @@ public:
 	bool ApplyPhysicalImpact(const FVector& LaunchVelocity);
 	bool TryInterrupt(bool bHitGuard);
 	bool CancelWarning();
+	void SetScriptedRide(bool bRiding);
 	float GetStateTimeRemaining() const;
 	float GetWarningFraction() const;
 	float GetWarningDuration() const { return TelegraphDuration; }
@@ -83,6 +84,7 @@ private:
 	double NextProgressCheck = 0.0;
 	float DistanceAtLastCheck = 0.f;
 	bool bAdvanceAfterRecovery = false;
+	bool bOnScriptedRide = false;
 	float LaneCenterX = 0.f;
 	FVector LastApproachTarget = FVector::ZeroVector;
 	TArray<FVector, TInlineAllocator<4>> Detour;

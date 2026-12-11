@@ -271,6 +271,7 @@ void AScapegoatGameMode::TryHeadbutt()
 	bool bGuardInterrupted = false;
 	bool bKingHit = false;
 	bool bPropHit = false;
+	bool bInteractionHit = false;
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* Target = Hit.GetActor();
@@ -285,6 +286,13 @@ void AScapegoatGameMode::TryHeadbutt()
 		if (FVector::DotProduct(TargetLocation - Origin, Forward) <= 0.f
 			|| GetWorld()->LineTraceTestByObjectType(Origin, TargetLocation, WorldGeometry, Query))
 		{
+			continue;
+		}
+
+		if (TryHeadbuttInteraction(*Target))
+		{
+			bInteractionHit = true;
+			HitActors.Add(Target);
 			continue;
 		}
 
@@ -374,9 +382,13 @@ void AScapegoatGameMode::TryHeadbutt()
 	{
 		ShowFeedback(TEXT("CLONK!  HEADBUTT THE GUARD"), Cyan);
 	}
-	else
+	else if (!bInteractionHit)
 	{
 		ShowFeedback(TEXT("HEADBUTT LANDED"), Cyan);
+	}
+	if (bKingHit)
+	{
+		OnKingHeadbutted(bKingLaunched);
 	}
 }
 

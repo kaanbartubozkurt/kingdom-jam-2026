@@ -43,6 +43,21 @@ protected:
 	virtual FName GetArenaMap() const override;
 	virtual const TCHAR* GetArenaOptions() const override { return TEXT("game=ScapegoatCourtyard"); }
 
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Timeline", meta=(ClampMin="0", Units="s"))
+	float PracticeEndsAt = 10.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Timeline", meta=(ClampMin="0", Units="s"))
+	float GuardEndsAt = 25.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Timeline", meta=(ClampMin="0", Units="s"))
+	float FireEndsAt = 40.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Timeline", meta=(ClampMin="0", Units="s"))
+	float PatrolEndsAt = 55.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Timeline", meta=(ClampMin="0", Units="s"))
+	float DemonstrationRest = 2.35f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard", meta=(ClampMin="1"))
 	float FireRadius = 182.f;
 
@@ -58,6 +73,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="0", Units="cm/s"))
 	float BondRecoilSpeed = 210.f;
 
+	FVector FindAnchor(FName Tag) const;
+	FVector AtFloor(const FVector& Point, float HalfHeight) const;
+	double GetElapsed() const;
+	virtual double GetCombinedEndTime() const { return RoundDuration; }
+
 private:
 	struct FPropMotion
 	{
@@ -67,9 +87,7 @@ private:
 		TSet<TWeakObjectPtr<ACharacter>> StruckActors;
 	};
 
-	FVector FindAnchor(FName Tag) const;
-	FVector AtFloor(const FVector& Point, float HalfHeight) const;
-	double GetElapsed() const;
+	double GetPhaseEnd() const;
 	void RefreshSignals();
 	bool GuardInReach(const ACharacter* Attacker, const AScapegoatKing& Target) const;
 	bool GuardHasClearStrike(const ACharacter& Attacker, const AScapegoatKing& Target) const;

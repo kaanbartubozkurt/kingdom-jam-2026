@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "KingdomJamCharacter.h"
+#include "ScapegoatFullGame.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatKing.h"
 
@@ -96,6 +97,8 @@ void AScapegoatHUD::DrawHUD()
 	const FLinearColor Mint(0.38f, 0.97f, 0.77f);
 	const FLinearColor Violet(0.88f, 0.63f, 1.f);
 	const bool bCourtyard = Prototype->UsesSpatialDemonstrations();
+	const AScapegoatFullGame* Full = Cast<AScapegoatFullGame>(Prototype);
+	const EScapegoatFinaleStage Finale = Full ? Full->GetFinaleStage() : EScapegoatFinaleStage::Dormant;
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
 	const float S = FMath::Clamp(W / 1280.f, 0.64f, 1.5f);
@@ -146,6 +149,16 @@ void AScapegoatHUD::DrawHUD()
 	{
 		const bool bWin = Prototype->GetRoundState() == EScapegoatRound::Victory;
 		const bool bRestarting = Prototype->GetRoundState() == EScapegoatRound::Restarting;
+		if (Full && !bRestarting)
+		{
+			DrawRect(Panel, CenterX - 230.f * S, CenterY - 79.f * S, 460.f * S, 150.f * S);
+			CenterText(TEXT("SCAPEGOAT"), CenterX, CenterY - 67.f * S, Gold, 2.45f);
+			CenterText(bWin ? TEXT("VICTORY") : TEXT("DEFEAT"), CenterX, CenterY - 15.f * S, bWin ? Mint : Alert, 1.45f);
+			CenterText(bWin ? TEXT("The king lives. So does the goat.") : TEXT("The bond took the goat's last HP."),
+				CenterX, CenterY + 16.f * S, Cream, 1.f);
+			CenterText(TEXT("Press R to play again"), CenterX, CenterY + 41.f * S, Muted, 0.9f);
+			return;
+		}
 		DrawRect(Panel, CenterX - 210.f * S, CenterY - 55.f * S, 420.f * S, 111.f * S);
 		CenterText(bRestarting ? TEXT("RESTARTING") : (bWin ? TEXT("VICTORY") : TEXT("DEFEAT")),
 			CenterX, CenterY - 44.f * S, bWin ? Mint : Alert, 2.15f);
@@ -176,9 +189,22 @@ void AScapegoatHUD::DrawHUD()
 	}
 
 	DrawRect(Panel, CenterX - 224.f * S, H - 91.f * S, 448.f * S, 30.f * S);
-	CenterText(bCourtyard ? TEXT("Keep the king out of danger. Any damage he takes is yours.")
-		: TEXT("The king's damage is yours. Headbutt the marked target."),
-		CenterX, H - 86.f * S, Cream, 0.9f);
+	const TCHAR* Hint = bCourtyard ? TEXT("Keep the king out of danger. Any damage he takes is yours.")
+		: TEXT("The king's damage is yours. Headbutt the marked target.");
+	if (Finale == EScapegoatFinaleStage::Aiming)
+	{
+		Hint = TEXT("Headbutt a lever to aim the king at the hay.");
+	}
+	else if (Finale == EScapegoatFinaleStage::Flight)
+	{
+		Hint = TEXT("Follow the king to his landing.");
+	}
+	else if (Finale == EScapegoatFinaleStage::Ending)
+	{
+		Hint = Full->HasFinalHeadbutt() ? TEXT("The king lives. The goat gets the last word.")
+			: TEXT("One last headbutt before the curtain.");
+	}
+	CenterText(Hint, CenterX, H - 86.f * S, Cream, 0.9f);
 	if (!Prototype->GetFeedback().IsEmpty())
 	{
 		DrawRect(Panel, CenterX - 182.f * S, H - 135.f * S, 364.f * S, 34.f * S);
@@ -187,6 +213,78 @@ void AScapegoatHUD::DrawHUD()
 
 	if (!IsValid(King))
 	{
+		return;
+	}
+
+	if (Full && Finale != EScapegoatFinaleStage::Dormant)
+	{
+		const bool bAim = Finale == EScapegoatFinaleStage::Aiming;
+		const FLinearColor AimColor = Full->IsSafeLanding() ? Mint : Alert;
+		DrawRect(Panel, CenterX - 228.f * S, Margin, 456.f * S, 56.f * S);
+		CenterText(Full->GetFinaleStatus(), CenterX, Margin + 7.f * S,
+			Finale == EScapegoatFinaleStage::Ending ? Gold : AimColor, 1.06f);
+		CenterText(Full->GetArenaPhaseName(), CenterX, Margin + 31.f * S, Muted, 0.77f);
+		if (bAim)
+		{
+			DrawRect(AimColor, CenterX - 228.f * S, Margin + 53.f * S, 456.f * S * Full->GetAimFraction(), 3.f * S);
+		}
+
+		const auto Tag = [&](const FVector& Position, const TCHAR* Label, const FLinearColor& Color, float HalfWidth)
+		{
+			const FVector Screen = Project(Position, false);
+			if (Screen.Z > 0.f && Screen.X > HalfWidth * S && Screen.X < W - HalfWidth * S
+				&& Screen.Y > 95.f * S && Screen.Y < H - 135.f * S)
+			{
+				DrawRect(Panel, Screen.X - HalfWidth * S, Screen.Y, 2.f * HalfWidth * S, 25.f * S);
+				CenterText(Label, Screen.X, Screen.Y + 3.f * S, Color, 0.89f);
+			}
+		};
+		if (bAim)
+		{
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				if (const AActor* Control = Full->GetAimControl(Index))
+				{
+					Tag(Control->GetActorLocation() + FVector(0.f, 0.f, 51.f),
+						Index == 0 ? TEXT("LEFT LEVER") : TEXT("RIGHT LEVER"), Gold, 54.f);
+				}
+			}
+		}
+		if (bAim || Finale == EScapegoatFinaleStage::Flight)
+		{
+			const TCHAR* Names[] = { TEXT("LEFT / UNSAFE"), TEXT("CENTER / HAY"), TEXT("RIGHT / UNSAFE") };
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				if (const AActor* Marker = Full->GetLandingMarker(Index))
+				{
+					Tag(Marker->GetActorLocation() + FVector(0.f, 0.f, 94.f), Names[Index],
+						Index == Full->GetSelectedLanding() ? AimColor : Muted, 67.f);
+				}
+			}
+		}
+		const FVector Marker = King->GetActorLocation() + FVector(0.f, 0.f, 122.f);
+		if (Finale == EScapegoatFinaleStage::Flight)
+		{
+			const FVector Screen = Project(Marker, false);
+			const float Edge = 82.f * S;
+			const float MinY = 100.f * S;
+			const float MaxY = H - 148.f * S;
+			const bool bOffscreen = Screen.Z <= 0.f || Screen.X < Edge || Screen.X > W - Edge
+				|| Screen.Y < MinY || Screen.Y > MaxY;
+			if (bOffscreen)
+			{
+				const FVector Right = FRotationMatrix(GetOwningPlayerController()->GetControlRotation()).GetUnitAxis(EAxis::Y);
+				const bool bOnRight = FVector::DotProduct(Right, Marker - Goat->GetActorLocation()) >= 0.f;
+				const float X = Screen.Z > 0.f ? FMath::Clamp(static_cast<float>(Screen.X), Edge, W - Edge)
+					: bOnRight ? W - Edge : Edge;
+				const float Y = Screen.Z > 0.f ? FMath::Clamp(static_cast<float>(Screen.Y), MinY, MaxY) : H * 0.41f;
+				DrawRect(Panel, X - Edge, Y, 2.f * Edge, 25.f * S);
+				CenterText(X <= Edge ? TEXT("<  KING IN FLIGHT") : X >= W - Edge ? TEXT("KING IN FLIGHT  >") : TEXT("KING IN FLIGHT"),
+					X, Y + 3.f * S, Gold, 0.87f);
+				return;
+			}
+		}
+		Tag(Marker, TEXT("KING"), Gold, 37.f);
 		return;
 	}
 
