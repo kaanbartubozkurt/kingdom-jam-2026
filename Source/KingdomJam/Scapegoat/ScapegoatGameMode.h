@@ -9,6 +9,7 @@ class ACharacter;
 class AScapegoatKing;
 class AStaticMeshActor;
 class UMaterialInterface;
+class USceneComponent;
 class UScapegoatAudio;
 class UScapegoatImpactShake;
 class UStaticMesh;
@@ -109,6 +110,7 @@ public:
 	float GetImpactFlash() const;
 	bool WasLastImpactStrong() const { return bLastImpactStrong; }
 	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
+	float GetLastBondDamage() const { return LastBondDamage; }
 	FVector GetHazardLocation() const;
 	virtual const TCHAR* GetHazardName() const;
 
@@ -126,6 +128,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="1"))
 	float HeadbuttRadius = 56.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="90", Units="cm"))
+	float HeadbuttLungeDistance = 52.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
 	float PropImpulseStrength = 950.f;
@@ -154,6 +159,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0.5", ClampMax="2"))
 	float StrongImpactPitch = 0.84f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="35", Units="deg"))
+	float ImpactTiltDegrees = 21.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="20", Units="cm"))
+	float ImpactStumbleDistance = 9.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="0.6", Units="s"))
+	float ImpactRecoveryDuration = 0.34f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
 	float HeadbuttCooldown = 0.65f;
 
@@ -167,7 +181,7 @@ protected:
 	float PrototypeMotionBlur = 0.06f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", Units="s"))
-	float BondVisualDuration = 0.48f;
+	float BondVisualDuration = 0.64f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FLinearColor BondColor = FLinearColor(0.7f, 0.48f, 1.f);
@@ -196,10 +210,13 @@ protected:
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
+	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength);
+	void ClearVisualImpact(USceneComponent& Visual);
 
 private:
 	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
 	void FinishRound(EScapegoatRound Result);
+	void UpdateVisualImpacts(double Now);
 
 protected:
 	UPROPERTY(Transient)
@@ -235,6 +252,16 @@ protected:
 	int32 ActiveHazard = 0;
 
 private:
+	struct FVisualImpact
+	{
+		TWeakObjectPtr<USceneComponent> Visual;
+		FTransform RestPose;
+		FVector Direction;
+		float Strength;
+		double StartedAt;
+	};
+
+	TArray<FVisualImpact, TInlineAllocator<3>> VisualImpacts;
 	EScapegoatRound RoundState = EScapegoatRound::Restarting;
 	double RoundEndsAt = 0.0;
 	float FinalTimeRemaining = 0.f;
@@ -243,6 +270,7 @@ private:
 	double LastImpactAt = -1.0;
 	bool bLastImpactStrong = false;
 	double LastBondTransferAt = -1.0;
+	float LastBondDamage = 0.f;
 	FString Feedback;
 	FLinearColor FeedbackColor = FLinearColor::White;
 };

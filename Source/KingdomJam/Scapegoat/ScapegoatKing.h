@@ -38,11 +38,15 @@ public:
 	float GetWarningFraction() const;
 	float GetWarningDuration() const { return TelegraphDuration; }
 	bool IsStaggerResistant() const;
+	USceneComponent* GetPresentationRoot() const { return PresentationRoot; }
 
 	UFUNCTION(BlueprintPure, Category="Demonstration")
 	EScapegoatKingState GetDemonstrationState() const { return State; }
 
 protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Scapegoat|Presentation")
+	TObjectPtr<USceneComponent> PresentationRoot;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Demonstration", meta=(ClampMin="0.1"))
 	float ApproachTimeout = 5.f;
 

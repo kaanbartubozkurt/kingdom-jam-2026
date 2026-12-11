@@ -156,6 +156,9 @@ void UScapegoatAudio::StartVoice(EScapegoatCue Cue, double Now)
 		VoicePlayer->Play();
 	}
 	ActiveVoice = Cue;
+#if WITH_DEV_AUTOMATION_TESTS
+	++VoiceCounts.FindOrAdd(Cue);
+#endif
 	VoiceEndsAt = Now + Wave->GetDuration();
 	NextVoiceAt = VoiceEndsAt + VoiceGap;
 	UE_LOG(LogKingdomJam, Verbose, TEXT("SG05 AUDIO VO %s submitted=%d replaced=%s"), *Wave->GetName(),
@@ -203,10 +206,33 @@ void UScapegoatAudio::PlayInterruption(bool bGuard)
 	}
 	if (Now >= NextInterruptionVoiceAt)
 	{
-		RequestVoice(bUseInsult ? EScapegoatCue::Insult : EScapegoatCue::Headbutted);
-		bUseInsult = !bUseInsult;
-		NextInterruptionVoiceAt = Now + InterruptionVoiceCooldown;
+		RequestHitQuip(EScapegoatCue::Headbutted, Now);
 	}
+}
+
+void UScapegoatAudio::NoteKingHeadbutt(bool bBraced)
+{
+	if (bStopped)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	KingHits = Now - LastKingHitAt > KingHitChainWindow ? 1 : FMath::Min(KingHits + 1, KingHitsForQuip);
+	LastKingHitAt = Now;
+	if (KingHits >= KingHitsForQuip && Now >= NextInterruptionVoiceAt && Now >= NextVoiceAt
+		&& ActiveVoice == EScapegoatCue::None && PendingVoice == EScapegoatCue::None)
+	{
+		RequestHitQuip(bBraced ? EScapegoatCue::Insult : EScapegoatCue::Headbutted, Now);
+	}
+}
+
+void UScapegoatAudio::RequestHitQuip(EScapegoatCue Preferred, double Now)
+{
+	const EScapegoatCue Alternate = Preferred == EScapegoatCue::Insult ? EScapegoatCue::Headbutted : EScapegoatCue::Insult;
+	LastHitQuip = Preferred == LastHitQuip ? Alternate : Preferred;
+	RequestVoice(LastHitQuip);
+	NextInterruptionVoiceAt = Now + InterruptionVoiceCooldown;
+	KingHits = 0;
 }
 
 void UScapegoatAudio::StopRound()

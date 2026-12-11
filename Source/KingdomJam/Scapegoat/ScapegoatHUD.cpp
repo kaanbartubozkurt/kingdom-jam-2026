@@ -30,7 +30,7 @@ bool UScapegoatImpactShake::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOu
 	return false;
 }
 
-void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress,
+void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage,
 	const FLinearColor& Color, float Scale)
 {
 	const FVector Source = Project(King.GetActorLocation() + FVector(0.f, 0.f, 48.f), false);
@@ -51,31 +51,119 @@ void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, flo
 		Start = FVector2D(bKingOnRight ? W - Margin : Margin, H * 0.44);
 	}
 	const FVector2D End = Clip(Target);
-	const FVector2D Bend = (Start + End) * 0.5 - FVector2D(0.0, 62.0 * Scale);
+	const bool bCrowded = FVector2D::Distance(Start, End) < 90.0 * Scale;
+	const double Side = End.X > W * 0.65 ? -1.0 : 1.0;
+	const FVector2D Bend = (Start + End) * 0.5 - FVector2D(0.0, 80.0 * Scale);
 	const auto Arc = [&](double T)
 	{
+		if (bCrowded)
+		{
+			// Bend around overlapping silhouettes while keeping both ends on their actors.
+			return FMath::CubicInterp(Start, FVector2D(Side * 350.0, -235.0) * Scale,
+				End, FVector2D(-Side * 305.0, -45.0) * Scale, T);
+		}
 		return FMath::Lerp(FMath::Lerp(Start, Bend, T), FMath::Lerp(Bend, End, T), T);
 	};
 
-	const float Fade = 1.f - FMath::SmoothStep(0.55f, 1.f, Progress);
-	const float Pulse = FMath::Clamp(Progress * 1.65f, 0.f, 1.f);
-	const FLinearColor Glow = Color.CopyWithNewOpacity(0.26f * Fade);
-	const FLinearColor Core = FMath::Lerp(Color, FLinearColor::White, 0.55f).CopyWithNewOpacity(Fade);
+	const float Fade = 1.f - FMath::SmoothStep(0.66f, 1.f, Progress);
+	const float Pulse = FMath::Clamp(Progress * 2.15f, 0.f, 1.f);
+	const FLinearColor Glow = Color.CopyWithNewOpacity(0.42f * Fade);
+	const FLinearColor Core = FMath::Lerp(Color, FLinearColor::White, 0.67f).CopyWithNewOpacity(Fade);
 	FVector2D Previous = Start;
 	for (int32 Segment = 1; Segment <= 14; ++Segment)
 	{
 		const FVector2D Next = Arc(Pulse * Segment / 14.f);
-		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Glow, 7.f * Scale);
-		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Core, 2.f * Scale);
+		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Glow, 10.f * Scale);
+		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Core, 3.f * Scale);
 		Previous = Next;
 	}
 	const FVector2D Direction = (Arc(Pulse) - Arc(FMath::Max(0.f, Pulse - 0.07f))).GetSafeNormal();
 	const FVector2D Wing(-Direction.Y, Direction.X);
-	for (float Side : { -1.f, 1.f })
+	for (float WingSide : { -1.f, 1.f })
 	{
-		const FVector2D Tip = Previous + Direction * (5.0 * Scale);
-		const FVector2D Tail = Previous + (Wing * Side - Direction) * (8.0 * Scale);
-		DrawLine(Tail.X, Tail.Y, Tip.X, Tip.Y, Core, 2.5f * Scale);
+		const FVector2D Tip = Previous + Direction * (8.0 * Scale);
+		const FVector2D Tail = Previous + (Wing * WingSide - Direction) * (11.0 * Scale);
+		DrawLine(Tail.X, Tail.Y, Tip.X, Tip.Y, Core, 3.f * Scale);
+	}
+
+	for (float Offset : { 0.035f, 0.20f, 0.35f })
+	{
+		if (Pulse > Offset)
+		{
+			const FVector2D Spark = Arc(Pulse - Offset);
+			DrawRect(Core, Spark.X - 3.f * Scale, Spark.Y - 3.f * Scale, 6.f * Scale, 6.f * Scale);
+		}
+	}
+
+	const auto Badge = [&](const FVector2D& At, const FString& Label, float Opacity)
+	{
+		UFont* Font = GEngine->GetMediumFont();
+		float Width = 0.f;
+		float Height = 0.f;
+		GetTextSize(Label, Width, Height, Font, 0.94f * Scale);
+		const float X = FMath::Clamp(static_cast<float>(At.X) - Width * 0.5f, 14.f * Scale,
+			static_cast<float>(W) - Width - 14.f * Scale);
+		const float Y = FMath::Clamp(static_cast<float>(At.Y) + 10.f * Scale, 20.f * Scale,
+			static_cast<float>(H) - 78.f * Scale);
+		DrawRect(FLinearColor(0.08f, 0.03f, 0.15f, Fade * Opacity * 0.88f),
+			X - 7.f * Scale, Y - 3.f * Scale, Width + 14.f * Scale, Height + 6.f * Scale);
+		DrawText(Label, Core.CopyWithNewOpacity(Fade * Opacity), X, Y, Font, 0.94f * Scale);
+	};
+	Badge(bCrowded ? Start + FVector2D(Side * 55.0, -61.0) * Scale : Start, TEXT("KING"), 1.f);
+	if (Progress > 0.18f)
+	{
+		Badge(End, FString::Printf(TEXT("GOAT  -%.0f HP"), Damage), FMath::SmoothStep(0.18f, 0.46f, Progress));
+	}
+}
+
+void AScapegoatHUD::DrawCatapultEffects(const AScapegoatFullGame& Full, float Scale)
+{
+	const float At = Full.GetFlightProgress();
+	const float TrailLength = Full.GetFlightTrailFraction();
+	if (At > 0.f && TrailLength > 0.f)
+	{
+		const float From = FMath::Max(0.f, At - TrailLength);
+		FVector Previous = Project(Full.GetFlightPosition(From), false);
+		for (int32 Segment = 1; Segment <= 10; ++Segment)
+		{
+			const float Weight = Segment / 10.f;
+			const FVector Next = Project(Full.GetFlightPosition(FMath::Lerp(From, At, Weight)), false);
+			if (Previous.Z > 0.f && Next.Z > 0.f)
+			{
+				DrawLine(Previous.X, Previous.Y, Next.X, Next.Y,
+					FLinearColor(1.f, 0.82f, 0.43f, Weight * 0.62f), (1.f + Weight * 3.f) * Scale);
+			}
+			Previous = Next;
+		}
+	}
+
+	FVector Origin;
+	float Progress = 0.f;
+	FLinearColor Color;
+	if (Full.GetCatapultBurst(Origin, Progress, Color))
+	{
+		const float Radius = FMath::Lerp(18.f, 140.f, FMath::SmoothStep(0.f, 1.f, Progress));
+		const FLinearColor Tint = Color.CopyWithNewOpacity(1.f - Progress);
+		FVector Previous = Project(Origin + FVector(Radius, 0.f, 0.f), false);
+		for (int32 Segment = 1; Segment <= 16; ++Segment)
+		{
+			const float Angle = 2.f * PI * Segment / 16.f;
+			const FVector Axis(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+			const FVector Next = Project(Origin + Axis * Radius, false);
+			if (Previous.Z > 0.f && Next.Z > 0.f)
+			{
+				DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Tint, 3.f * Scale);
+				if (Segment % 2 == 0)
+				{
+					const FVector Spark = Project(Origin + Axis * (Radius + 25.f) + FVector(0.f, 0.f, 27.f), false);
+					if (Spark.Z > 0.f)
+					{
+						DrawLine(Next.X, Next.Y, Spark.X, Spark.Y, Tint, 2.f * Scale);
+					}
+				}
+			}
+			Previous = Next;
+		}
 	}
 }
 
@@ -159,9 +247,14 @@ void AScapegoatHUD::DrawHUD()
 	const AScapegoatKing* King = Prototype->GetKing();
 	float BondProgress = 0.f;
 	FLinearColor BondColor;
-	if (IsValid(King) && Prototype->GetBondVisual(BondProgress, BondColor))
+	if (Full)
 	{
-		DrawBondTransfer(*King, *Goat, BondProgress, BondColor, S);
+		DrawCatapultEffects(*Full, S);
+	}
+	const bool bShowingBond = IsValid(King) && Prototype->GetBondVisual(BondProgress, BondColor);
+	if (bShowingBond)
+	{
+		DrawBondTransfer(*King, *Goat, BondProgress, Prototype->GetLastBondDamage(), BondColor, S);
 	}
 
 	if (Prototype->GetRoundState() != EScapegoatRound::Playing)
@@ -227,7 +320,8 @@ void AScapegoatHUD::DrawHUD()
 			: TEXT("One last headbutt before the curtain.");
 	}
 	CenterText(Hint, CenterX, H - 86.f * S, Cream, 0.9f);
-	if (!Prototype->GetFeedback().IsEmpty())
+	if (!Prototype->GetFeedback().IsEmpty()
+		&& !(bShowingBond && Prototype->GetFeedback().StartsWith(TEXT("BOND DAMAGE"))))
 	{
 		DrawRect(Panel, CenterX - 182.f * S, H - 135.f * S, 364.f * S, 34.f * S);
 		CenterText(Prototype->GetFeedback(), CenterX, H - 130.f * S, Prototype->GetFeedbackColor(), 1.1f);
@@ -306,7 +400,10 @@ void AScapegoatHUD::DrawHUD()
 				return;
 			}
 		}
-		Tag(Marker, TEXT("KING"), Gold, 37.f);
+		if (!bShowingBond)
+		{
+			Tag(Marker, TEXT("KING"), Gold, 37.f);
+		}
 		return;
 	}
 
@@ -372,8 +469,11 @@ void AScapegoatHUD::DrawHUD()
 
 	const TCHAR* KingLabel = bWarning ? (bCourtyard || bGuardDemo ? TEXT("! KING IN DANGER") : TEXT("! HIT KING"))
 		: King->IsStaggerResistant() ? TEXT("KING BRACED") : TEXT("KING");
-	DrawMarker(King->GetActorLocation() + FVector(0.f, 0.f, 121.f), KingLabel,
-		bWarning ? Gold : StatusColor, bWarning ? 146.f : 106.f, bWarning);
+	if (!bShowingBond || bWarning)
+	{
+		DrawMarker(King->GetActorLocation() + FVector(0.f, 0.f, 121.f), KingLabel,
+			bWarning ? Gold : StatusColor, bWarning ? 146.f : 106.f, bWarning);
+	}
 	for (const ACharacter* Guard : { Prototype->GetGuard(), Prototype->GetSecondGuard() })
 	{
 		if (IsValid(Guard) && (bCourtyard || bGuardDemo))

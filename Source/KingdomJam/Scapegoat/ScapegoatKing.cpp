@@ -31,10 +31,14 @@ AScapegoatKing::AScapegoatKing()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
 		TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 
+	PresentationRoot = CreateDefaultSubobject<USceneComponent>(TEXT("KingPresentation"));
+	PresentationRoot->SetupAttachment(GetRootComponent());
+	PresentationRoot->ComponentTags.Add(TEXT("ScapegoatImpactVisual"));
+
 	auto AddShape = [this](const FName Name, UStaticMesh* StaticMesh, const FVector& Offset, const FVector& Scale)
 	{
 		UStaticMeshComponent* Shape = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-		Shape->SetupAttachment(GetRootComponent());
+		Shape->SetupAttachment(PresentationRoot);
 		Shape->SetCollisionProfileName(TEXT("NoCollision"));
 		Shape->SetRelativeLocation(Offset);
 		Shape->SetRelativeScale3D(Scale);

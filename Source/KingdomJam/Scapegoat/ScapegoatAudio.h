@@ -44,11 +44,13 @@ public:
 	bool TryBleat(float Gain = 1.f);
 	void RequestVoice(EScapegoatCue Cue);
 	void PlayInterruption(bool bGuard);
+	void NoteKingHeadbutt(bool bBraced);
 	void StopRound();
 
 #if WITH_DEV_AUTOMATION_TESTS
 	int32 GetLoadedCueCount() const;
 	int32 GetEffectCount(EScapegoatCue Cue) const { return EffectCounts.FindRef(Cue); }
+	int32 GetVoiceCount(EScapegoatCue Cue) const { return VoiceCounts.FindRef(Cue); }
 	EScapegoatCue GetActiveVoice() const { return ActiveVoice; }
 	EScapegoatCue GetPendingVoice() const { return PendingVoice; }
 	const UAudioComponent* GetVoicePlayer() const { return VoicePlayer; }
@@ -61,6 +63,7 @@ protected:
 
 private:
 	void StartVoice(EScapegoatCue Cue, double Now);
+	void RequestHitQuip(EScapegoatCue Preferred, double Now);
 
 	UPROPERTY(EditDefaultsOnly, Category="Audio")
 	TMap<EScapegoatCue, TObjectPtr<USoundBase>> Cues;
@@ -76,6 +79,12 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Audio", meta=(ClampMin="0", Units="s"))
 	float InterruptionVoiceCooldown = 6.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|King Reactions", meta=(ClampMin="2", ClampMax="8"))
+	int32 KingHitsForQuip = 3;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|King Reactions", meta=(ClampMin="0.7", Units="s"))
+	float KingHitChainWindow = 2.7f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Audio", meta=(ClampMin="0", Units="s"))
 	float CrowdCooldown = 6.f;
@@ -95,11 +104,14 @@ private:
 	double NextInterruptionVoiceAt = 0.0;
 	double NextCrowdAt = 0.0;
 	double NextBleatAt = 0.0;
+	double LastKingHitAt = -1.0;
 	int32 Interruptions = 0;
-	bool bUseInsult = false;
+	int32 KingHits = 0;
+	EScapegoatCue LastHitQuip = EScapegoatCue::None;
 	bool bStopped = false;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	TMap<EScapegoatCue, int32> EffectCounts;
+	TMap<EScapegoatCue, int32> VoiceCounts;
 #endif
 };

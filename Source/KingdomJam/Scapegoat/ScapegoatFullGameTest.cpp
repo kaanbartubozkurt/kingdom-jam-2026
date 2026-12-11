@@ -118,6 +118,14 @@ namespace
 				{
 					SetWalking(*Controller, false);
 					HighestPoint = FMath::Max(HighestPoint, King.GetActorLocation().Z);
+					if (Mode->GetFlightProgress() > 0.25f && Mode->GetFlightProgress() < 0.55f)
+					{
+						const FRotator CollisionRotation = King.GetRootComponent()->GetComponentRotation();
+						const double TumbleDegrees = FMath::RadiansToDegrees(
+							King.GetPresentationRoot()->GetRelativeRotation().Quaternion().AngularDistance(FQuat::Identity));
+						bSawTumble |= TumbleDegrees > 40.0 && FMath::Abs(CollisionRotation.Pitch) < 0.1
+							&& FMath::Abs(CollisionRotation.Roll) < 0.1;
+					}
 					if (bCapture)
 					{
 						WatchFlight(*Controller, Goat->GetActorLocation(), King.GetActorLocation());
@@ -259,6 +267,7 @@ namespace
 				Capture(TEXT("SG08-UnsafeAim.png"));
 				break;
 			case EScapegoatFinaleStage::Flight:
+			{
 				Test.TestTrue(TEXT("Launch gives at least twelve seconds of lever interaction"), Elapsed - AimStartedAt >= 11.9);
 				Test.TestTrue(TEXT("The launch line plays when the king is released"), Audio.GetActiveVoice() == EScapegoatCue::Launch);
 				Test.TestEqual(TEXT("The chosen marker stays selected at launch"), Mode.GetSelectedLanding(), Run == 0 ? 1 : Run == 1 ? 2 : 0);
@@ -266,9 +275,25 @@ namespace
 				LaunchHeight = HighestPoint = King.GetActorLocation().Z;
 				HealthBeforeLanding = Goat.GetScapegoatHealth();
 				BondsBeforeLanding = Audio.GetEffectCount(EScapegoatCue::BondTransfer);
+				FVector BurstLocation;
+				float BurstProgress = 0.f;
+				FLinearColor BurstColor;
+				Test.TestTrue(TEXT("The launch starts a short burst at the catapult and a flight trail"),
+					Mode.GetCatapultBurst(BurstLocation, BurstProgress, BurstColor) && BurstProgress < 0.15f
+					&& Mode.GetFlightTrailFraction() > 0.f);
 				break;
+			}
 			case EScapegoatFinaleStage::Landed:
+			{
 				bLanded = true;
+				Test.TestTrue(TEXT("The king visibly tumbles during flight with the collision root remaining upright"), bSawTumble);
+				FVector BurstLocation;
+				float BurstProgress = 0.f;
+				FLinearColor BurstColor;
+				Test.TestTrue(TEXT("Landing starts one burst at the actual target with the outcome color"),
+					Mode.GetCatapultBurst(BurstLocation, BurstProgress, BurstColor)
+					&& FVector::Dist2D(BurstLocation, Mode.GetLandingMarker(Mode.GetSelectedLanding())->GetActorLocation()) < 4.f
+					&& (Mode.IsSafeLanding() ? BurstColor.G > BurstColor.R : BurstColor.R > BurstColor.G));
 				Test.TestTrue(TEXT("The king follows a visible arc and contacts the selected landing point"),
 					HighestPoint - LaunchHeight > 350.f && FVector::Dist2D(King.GetActorLocation(),
 						Mode.GetLandingMarker(Mode.GetSelectedLanding())->GetActorLocation()) < 4.f);
@@ -281,6 +306,7 @@ namespace
 					Elapsed, Goat.GetScapegoatHealth(), Goat.GetScapegoatHealth() - HealthBeforeLanding));
 				Capture(TEXT("SG08-Landing.png"));
 				break;
+			}
 			case EScapegoatFinaleStage::Ending:
 				bReachedEnding = true;
 				Test.TestTrue(TEXT("The last comedy beat begins at 170 seconds"), FMath::Abs(Elapsed - 170.0) < 0.16);
@@ -372,6 +398,7 @@ namespace
 			FinishedAt.Reset();
 			bAttackedWarning = false;
 			bLanded = false;
+			bSawTumble = false;
 			bReachedEnding = false;
 			bDelayedBoarding = false;
 			bFlightCaptured = false;
@@ -434,13 +461,15 @@ namespace
 		{
 			if (bCapture)
 			{
-				FScreenshotRequest::RequestScreenshot(Filename, true, false);
+				const FString Path = bPolishCapture ? FString(Filename).Replace(TEXT("SG08-"), TEXT("SG11-")) : FString(Filename);
+				FScreenshotRequest::RequestScreenshot(Path, true, false);
 			}
 		}
 
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds() + 230.0;
-		const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCaptureFull"));
+		const bool bPolishCapture = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCapturePolish"));
+		const bool bCapture = bPolishCapture || FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCaptureFull"));
 		TWeakObjectPtr<AScapegoatFullGame> PreviousMode;
 		TSet<ECourtyardPhase> VisitedPhases;
 		TSet<ECourtyardPhase> WarningPhases;
@@ -462,6 +491,7 @@ namespace
 		bool bWalking = false;
 		bool bAttackedWarning = false;
 		bool bLanded = false;
+		bool bSawTumble = false;
 		bool bReachedEnding = false;
 		bool bDelayedBoarding = false;
 		bool bFlightCaptured = false;

@@ -9,6 +9,7 @@
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
 #include "Sound/SoundBase.h"
 
@@ -272,10 +273,11 @@ void AScapegoatFullGame::UpdateGuards()
 		break;
 	case EScapegoatFinaleStage::Flight:
 	{
-		const double Alpha = FMath::Clamp((Now - StageStartedAt) / FlightDuration, 0.0, 1.0);
-		FVector Position = FMath::Lerp(Seat, FlightEnd, Alpha);
-		Position.Z += FlightArcHeight * 4.0 * Alpha * (1.0 - Alpha);
-		King->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+		const float Alpha = GetFlightProgress();
+		King->SetActorLocation(GetFlightPosition(Alpha), false, nullptr, ETeleportType::TeleportPhysics);
+		const float Tumble = FlightTumbleDegrees * FMath::SmoothStep(0.f, 1.f, Alpha);
+		const FQuat Pose = FRotator(Tumble, 0.f, FMath::Sin(Alpha * PI) * 13.f).Quaternion();
+		King->GetPresentationRoot()->SetRelativeRotation(Pose * FlightVisualRest);
 		if (Now >= StageEndsAt)
 		{
 			ResolveLanding();
@@ -370,6 +372,38 @@ FVector AScapegoatFullGame::LandingPosition() const
 	return LandingAnchors[Aim] + FVector(0.f, 0.f, KingHalfHeight + 2.f);
 }
 
+float AScapegoatFullGame::GetFlightProgress() const
+{
+	return Stage == EScapegoatFinaleStage::Flight
+		? static_cast<float>(FMath::Clamp((GetElapsed() - StageStartedAt) / FlightDuration, 0.0, 1.0)) : 0.f;
+}
+
+float AScapegoatFullGame::GetFlightTrailFraction() const
+{
+	return FMath::Clamp(FlightTrailDuration / FlightDuration, 0.f, 1.f);
+}
+
+FVector AScapegoatFullGame::GetFlightPosition(float Progress) const
+{
+	FVector Position = FMath::Lerp(Seat, FlightEnd, Progress);
+	Position.Z += FlightArcHeight * 4.0 * Progress * (1.0 - Progress);
+	return Position;
+}
+
+bool AScapegoatFullGame::GetCatapultBurst(FVector& Origin, float& Progress, FLinearColor& Color) const
+{
+	const double Age = GetWorld()->GetTimeSeconds() - CatapultBurstAt;
+	const float Duration = bLandingBurst ? LandingBurstDuration : LaunchBurstDuration;
+	if (CatapultBurstAt < 0.0 || Age >= Duration)
+	{
+		return false;
+	}
+	Progress = static_cast<float>(Age / Duration);
+	Origin = bLandingBurst ? LandingAnchors[Aim] + FVector(0.f, 0.f, 12.f) : Pivot;
+	Color = bLandingBurst ? (IsSafeLanding() ? Mint : Red) : Hay;
+	return true;
+}
+
 void AScapegoatFullGame::BeginFlight(double Now)
 {
 	Stage = EScapegoatFinaleStage::Flight;
@@ -377,6 +411,10 @@ void AScapegoatFullGame::BeginFlight(double Now)
 	StageEndsAt = Now + FlightDuration;
 	FlightEnd = LandingPosition();
 	King->SetScriptedRide(true);
+	ClearVisualImpact(*King->GetPresentationRoot());
+	FlightVisualRest = King->GetPresentationRoot()->GetRelativeRotation().Quaternion();
+	CatapultBurstAt = GetWorld()->GetTimeSeconds();
+	bLandingBurst = false;
 	for (AStaticMeshActor* Control : Controls)
 	{
 		if (Control)
@@ -386,7 +424,11 @@ void AScapegoatFullGame::BeginFlight(double Now)
 	}
 	RefreshAim();
 	RoundAudio->RequestVoice(EScapegoatCue::Launch);
-	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.48f);
+	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.68f, 0.82f);
+	if (ImpactShake)
+	{
+		ImpactShake->Play(CatapultShakeDegrees, 0.15f);
+	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG08 launch %.2fs: %s"), Now, AimNames[Aim]);
 }
 
@@ -398,18 +440,24 @@ void AScapegoatFullGame::ResolveLanding()
 	}
 	Stage = EScapegoatFinaleStage::Landed;
 	King->SetActorLocation(FlightEnd, false, nullptr, ETeleportType::TeleportPhysics);
+	King->GetPresentationRoot()->SetRelativeRotation(FlightVisualRest);
 	King->SetScriptedRide(false);
 	const bool bSafe = IsSafeLanding();
+	CatapultBurstAt = GetWorld()->GetTimeSeconds();
+	bLandingBurst = true;
+	const FVector TowardLanding = (FlightEnd - Seat).GetSafeNormal2D();
+	PlayVisualImpact(*King, TowardLanding, bSafe ? 0.54f : 1.f);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG08 landing %.2fs: %s %s, damage %.0f"),
 		GetElapsed(), AimNames[Aim], bSafe ? TEXT("SAFE") : TEXT("UNSAFE"), bSafe ? 0.f : UnsafeLandingDamage);
 	if (bSafe)
 	{
+		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.40f, 1.16f);
 		RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.58f);
 		ShowFeedback(TEXT("SAFE IN THE HAY"), Mint);
 	}
 	else
 	{
-		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
+		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 1.f, 0.78f);
 		UGameplayStatics::ApplyDamage(King, UnsafeLandingDamage, nullptr, LandingMarkers[Aim], nullptr);
 	}
 }

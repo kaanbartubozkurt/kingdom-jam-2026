@@ -14,7 +14,8 @@ public:
 	virtual void DrawHUD() override;
 
 private:
-	void DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, const FLinearColor& Color, float Scale);
+	void DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage, const FLinearColor& Color, float Scale);
+	void DrawCatapultEffects(const class AScapegoatFullGame& Full, float Scale);
 };
 
 UCLASS()

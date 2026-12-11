@@ -2,14 +2,18 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "KingdomJamCharacter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
 #include "ScapegoatKing.h"
+#include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScapegoatJuiceTest, "Scapegoat.Juice",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
@@ -63,6 +67,7 @@ namespace
 			const UScapegoatAudio& Audio = *Mode->FindComponentByClass<UScapegoatAudio>();
 			const int32 Bleats = Audio.GetEffectCount(EScapegoatCue::GoatBleat);
 			const int32 BondEffects = Audio.GetEffectCount(EScapegoatCue::BondTransfer);
+			const int32 Quips = Audio.GetVoiceCount(EScapegoatCue::Headbutted) + Audio.GetVoiceCount(EScapegoatCue::Insult);
 			const double Age = Now - StepAt;
 			switch (Step)
 			{
@@ -177,6 +182,11 @@ namespace
 						RunSpeed > 700.0 && Mode->WasLastImpactStrong() && RunDistance > 1.25 * StandDistance);
 					Test.TestEqual(TEXT("Two successful headbutts have no bond audio or damage"), BondEffects, 0);
 					Test.TestEqual(TEXT("Headbutts never cost goat health"), Goat->GetScapegoatHealth(), 100.f);
+					const double KingLean = King.GetPresentationRoot()->GetRelativeRotation().GetManhattanDistance(FRotator::ZeroRotator);
+					Test.TestTrue(TEXT("A strong hit tilts just the king's visuals"), KingLean > 8.0 && HasUprightCapsule(King));
+					Test.TestEqual(TEXT("The king does not speak on the first two practice hits"), Quips, 0);
+					Test.AddInfo(FString::Printf(TEXT("King visual tilt %.0f degrees with upright collision"), KingLean));
+					Capture(TEXT("SG11-KingHit.png"));
 					Test.AddInfo(FString::Printf(TEXT("King displacement after 0.18s, standing %.0f cm and %.0f cm/s run %.0f cm"),
 						StandDistance, RunSpeed, RunDistance));
 					Key(*Controller, EKeys::W, IE_Released);
@@ -186,6 +196,8 @@ namespace
 			case EStep::BackUp:
 				if (!King.IsStaggerResistant() && Movement.IsMovingOnGround())
 				{
+					Test.TestTrue(TEXT("The king's visual pose returns to rest"),
+						King.GetPresentationRoot()->GetRelativeRotation().IsNearlyZero(0.5));
 					PlaceHeadbuttFixture(*Goat, King, *Controller, 99.f);
 					Key(*Controller, EKeys::S);
 					Advance(EStep::BackwardsStrike, Now);
@@ -209,6 +221,107 @@ namespace
 						King.IsStaggerResistant() && !Mode->WasLastImpactStrong()
 						&& FMath::IsNearlyEqual(BackwardsDistance, StandDistance, 12.0) && BondEffects == 0);
 					Test.AddInfo(FString::Printf(TEXT("King displacement on a backward strike %.0f cm"), BackwardsDistance));
+					Test.TestEqual(TEXT("The third practice hit earns one contextual quip"), Quips, 1);
+					Advance(EStep::RepeatHits, Now);
+				}
+				break;
+			case EStep::RepeatHits:
+				if (Mode->CanHeadbutt())
+				{
+					if (FollowUps < 3)
+					{
+						PlaceHeadbuttFixture(*Goat, King, *Controller, 155.f);
+						Tap(*Controller, EKeys::LeftMouseButton);
+						++FollowUps;
+						break;
+					}
+					Test.TestEqual(TEXT("Rapid follow-ups keep the shared quip cooldown"), Quips, 1);
+					LungeStartX = 0.0;
+					PlaceCharacter(*Goat, FVector(LungeStartX, -762.f, 92.f));
+					Controller->SetControlRotation(FRotator::ZeroRotator);
+					InitialHeadbutts = Audio.GetEffectCount(EScapegoatCue::Headbutt);
+					Tap(*Controller, EKeys::LeftMouseButton);
+					Advance(EStep::FreeLunge, Now);
+				}
+				break;
+			case EStep::FreeLunge:
+				if (Age > 0.045)
+				{
+					const double Moved = Goat->GetActorLocation().X - LungeStartX;
+					Test.TestTrue(TEXT("An open-ground LMB press lunges forward with no held movement"),
+						FMath::IsNearlyEqual(Moved, 52.0, 2.0) && FMath::Abs(Controller->GetControlRotation().Yaw) < 0.1);
+					Test.TestEqual(TEXT("The empty lunge causes no impact cue"), Audio.GetEffectCount(EScapegoatCue::Headbutt), InitialHeadbutts);
+					Test.AddInfo(FString::Printf(TEXT("Open-ground lunge traveled %.0f cm"), Moved));
+					Advance(EStep::WallSetup, Now);
+				}
+				break;
+			case EStep::WallSetup:
+				if (Mode->CanHeadbutt())
+				{
+					LungeStartX = 1146.0;
+					PlaceCharacter(*Goat, FVector(LungeStartX, -450.f, 92.f));
+					PlaceCharacter(King, FVector(1300.f, -450.f, 91.f));
+					Tap(*Controller, EKeys::LeftMouseButton);
+					Advance(EStep::WallLunge, Now);
+				}
+				break;
+			case EStep::WallLunge:
+				if (Age > 0.055)
+				{
+					const double Moved = Goat->GetActorLocation().X - LungeStartX;
+					const double LeadingEdge = Goat->GetActorLocation().X + Goat->GetCapsuleComponent()->GetScaledCapsuleRadius();
+					Test.TestTrue(TEXT("The courtyard wall stops the lunging capsule"),
+						Moved > 10.0 && Moved < 25.0 && LeadingEdge <= 1200.1);
+					Test.TestTrue(TEXT("The king's capsule stays clear of the outside face of the wall"),
+						FMath::IsNearlyEqual(King.GetActorLocation().X, 1300.0, 1.0));
+					Test.TestTrue(TEXT("The wall also blocks any hit or damage to the king"),
+						BondEffects == 0 && Audio.GetEffectCount(EScapegoatCue::Headbutt) == InitialHeadbutts);
+					Test.AddInfo(FString::Printf(TEXT("Wall-limited lunge traveled %.0f cm; capsule stayed inside the boundary"), Moved));
+					PlaceCharacter(King, FVector(0.f, 500.f, 92.f));
+					Advance(EStep::GuardRunUp, Now);
+				}
+				break;
+			case EStep::GuardRunUp:
+				if (Mode->CanHeadbutt())
+				{
+					const FVector GuardHere = Mode->GetGuard()->GetActorLocation();
+					PlaceCharacter(*Goat, FVector(GuardHere.X, GuardHere.Y - 405.f, 92.f));
+					Controller->SetControlRotation(FRotator(0.f, 90.f, 0.f));
+					Key(*Controller, EKeys::LeftShift);
+					Key(*Controller, EKeys::W);
+					InitialHeadbutts = Audio.GetEffectCount(EScapegoatCue::Headbutt);
+					Advance(EStep::GuardHit, Now);
+				}
+				break;
+			case EStep::GuardHit:
+				if (FVector::Dist2D(Goat->GetActorLocation(), Mode->GetGuard()->GetActorLocation()) < 165.0)
+				{
+					Tap(*Controller, EKeys::LeftMouseButton);
+					Advance(EStep::GuardLean, Now);
+				}
+				break;
+			case EStep::GuardLean:
+				if (Age > 0.11)
+				{
+					const ACharacter& Guard = *Mode->GetGuard();
+					const USceneComponent* Armor = Guard.FindComponentByTag<USceneComponent>(TEXT("ScapegoatImpactVisual"));
+					const double Lean = Armor ? Armor->GetRelativeRotation().GetManhattanDistance(FRotator::ZeroRotator) : 0.0;
+					Test.TestTrue(TEXT("A strong off-duty guard hit visibly leans the armor with upright collision"),
+						Lean > 7.0 && HasUprightCapsule(Guard) && Mode->WasLastImpactStrong());
+					Test.TestEqual(TEXT("A successful guard strike plays one headbutt cue"),
+						Audio.GetEffectCount(EScapegoatCue::Headbutt), InitialHeadbutts + 1);
+					Test.AddInfo(FString::Printf(TEXT("Guard visual tilt %.0f degrees with upright collision"), Lean));
+					Key(*Controller, EKeys::W, IE_Released);
+					Key(*Controller, EKeys::LeftShift, IE_Released);
+					Advance(EStep::GuardRest, Now);
+				}
+				break;
+			case EStep::GuardRest:
+				if (Age > 0.28)
+				{
+					const USceneComponent* Armor = Mode->GetGuard()->FindComponentByTag<USceneComponent>(TEXT("ScapegoatImpactVisual"));
+					Test.TestTrue(TEXT("Guard armor smoothly returns to the authored pose"),
+						Armor && Armor->GetRelativeRotation().IsNearlyZero(0.5));
 					Advance(EStep::SetCorner, Now);
 				}
 				break;
@@ -245,16 +358,33 @@ namespace
 				}
 				break;
 			case EStep::CornerStrike:
-				if (BondEffects || Age > 2.45)
+				if (BondEffects && BondAfterWarning == 0.0)
+				{
+					BondAfterWarning = Age;
+				}
+				if ((BondEffects && Age - BondAfterWarning >= 0.28) || Age > 2.60)
 				{
 					Test.TestTrue(TEXT("A pursued guard still uses a full warning and one valid strike"),
-						Age > 1.75 && BondEffects == 1 && Goat->GetScapegoatHealth() == 89.f);
+						BondAfterWarning > 1.75 && BondEffects == 1 && Goat->GetScapegoatHealth() == 89.f);
 					Test.AddInfo(FString::Printf(TEXT("Guard strike after %.2fs of warning, goat HP %.0f, %d bond cues"),
-						Age, Goat->GetScapegoatHealth(), BondEffects));
+						BondAfterWarning, Goat->GetScapegoatHealth(), BondEffects));
+					float Progress = 0.f;
+					FLinearColor BondColor;
+					Test.TestTrue(TEXT("One bond event drives the visual with the same damage amount"),
+						Mode->GetBondVisual(Progress, BondColor) && Mode->GetLastBondDamage() == 11.f);
+					if (bPolishCapture)
+					{
+						Controller->SetControlRotation((King.GetActorLocation() - Goat->GetActorLocation()).Rotation());
+						Capture(TEXT("SG11-Bond.png"));
+					}
 					Advance(EStep::RoundPressure, Now);
 				}
 				break;
 			case EStep::RoundPressure:
+				if (bPolishCapture)
+				{
+					return Age > 0.15;
+				}
 				if (Mode->GetRoundState() != EScapegoatRound::Playing)
 				{
 					const int32 Hits = Audio.GetEffectCount(EScapegoatCue::Headbutt) - InitialHeadbutts;
@@ -284,7 +414,8 @@ namespace
 		enum class EStep : uint8
 		{
 			Reset, Begin, Accelerate, Turn, Brake, WalkRestored, SprintJump, Stand, MeasureStand,
-			RunUp, Strike, MeasureRun, BackUp, BackwardsStrike, MeasureBackwards, SetCorner, CornerPressure, CornerStrike, RoundPressure
+			RunUp, Strike, MeasureRun, BackUp, BackwardsStrike, MeasureBackwards, RepeatHits, FreeLunge, WallSetup, WallLunge,
+			GuardRunUp, GuardHit, GuardLean, GuardRest, SetCorner, CornerPressure, CornerStrike, RoundPressure
 		};
 
 		void Advance(EStep Next, double Now)
@@ -303,6 +434,26 @@ namespace
 		{
 			Key(Controller, Input);
 			Key(Controller, Input, IE_Released);
+		}
+
+		void Capture(const TCHAR* Filename) const
+		{
+			if (bPolishCapture)
+			{
+				FScreenshotRequest::RequestScreenshot(Filename, true, false);
+			}
+		}
+
+		static void PlaceCharacter(ACharacter& Character, const FVector& Position)
+		{
+			Character.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+			Character.GetCharacterMovement()->StopMovementImmediately();
+		}
+
+		static bool HasUprightCapsule(const ACharacter& Character)
+		{
+			const FRotator Rotation = Character.GetCapsuleComponent()->GetComponentRotation();
+			return FMath::Abs(Rotation.Pitch) < 0.1 && FMath::Abs(Rotation.Roll) < 0.1;
 		}
 
 		void PlaceHeadbuttFixture(AKingdomJamCharacter& Goat, AScapegoatKing& King, APlayerController& Controller, float Gap)
@@ -334,6 +485,7 @@ namespace
 
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds() + 180.0;
+		const bool bPolishCapture = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCapturePolish"));
 		TWeakObjectPtr<AScapegoatFullGame> PreviousMode;
 		EStep Step = EStep::Reset;
 		double StepAt = 0.0;
@@ -345,9 +497,12 @@ namespace
 		double KingStartY = 0.0;
 		double StandDistance = 0.0;
 		double RunSpeed = 0.0;
+		double LungeStartX = 0.0;
+		double BondAfterWarning = 0.0;
 		FVector GuardStart = FVector::ZeroVector;
 		int32 CornerAttempts = 0;
 		int32 InitialHeadbutts = 0;
+		int32 FollowUps = 0;
 		bool bTappedDuringCooldown = false;
 		bool bRecoveredUnderPressure = false;
 	};

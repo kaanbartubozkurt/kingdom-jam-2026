@@ -60,6 +60,10 @@ public:
 	FString GetFinaleStatus() const;
 	const AActor* GetAimControl(int32 Index) const;
 	const AActor* GetLandingMarker(int32 Index) const;
+	float GetFlightProgress() const;
+	float GetFlightTrailFraction() const;
+	FVector GetFlightPosition(float Progress) const;
+	bool GetCatapultBurst(FVector& Origin, float& Progress, FLinearColor& Color) const;
 
 protected:
 	virtual void StartPlay() override;
@@ -112,6 +116,21 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Full Game|Catapult", meta=(ClampMin="1"))
 	float UnsafeLandingDamage = 38.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Full Game|Catapult Presentation", meta=(ClampMin="0", ClampMax="720", Units="deg"))
+	float FlightTumbleDegrees = 360.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Full Game|Catapult Presentation", meta=(ClampMin="0", ClampMax="1", Units="s"))
+	float FlightTrailDuration = 0.32f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Full Game|Catapult Presentation", meta=(ClampMin="0", ClampMax="1", Units="s"))
+	float LaunchBurstDuration = 0.32f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Full Game|Catapult Presentation", meta=(ClampMin="0", ClampMax="1", Units="s"))
+	float LandingBurstDuration = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Full Game|Catapult Presentation", meta=(ClampMin="0", ClampMax="1.5", Units="deg"))
+	float CatapultShakeDegrees = 0.6f;
 
 private:
 	struct FFestivalComponent
@@ -188,6 +207,9 @@ private:
 	FVector Seat = FVector::ZeroVector;
 	FVector BoardFrom = FVector::ZeroVector;
 	FVector FlightEnd = FVector::ZeroVector;
+	FQuat FlightVisualRest = FQuat::Identity;
+	double CatapultBurstAt = -1.0;
+	bool bLandingBurst = false;
 	float KingHalfHeight = 89.f;
 	double BoardingDeadline = 0.0;
 	double StageStartedAt = 0.0;
