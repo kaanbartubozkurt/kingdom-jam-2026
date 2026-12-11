@@ -89,6 +89,7 @@ void AScapegoatGameMode::StartPlay()
 	King->StartDemonstrating(*this);
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT round started: %.0f health, %.0f seconds"), StartingHealth, RoundDuration);
 	RoundAudio->RequestVoice(EScapegoatCue::Intro);
+	OnGoatHealthChanged.Broadcast(GetHealthFraction(), GetGoatCondition());
 }
 
 FTransform AScapegoatGameMode::GetGoatStart() const
@@ -219,6 +220,13 @@ float AScapegoatGameMode::GetTimeRemaining() const
 float AScapegoatGameMode::GetHealthFraction() const
 {
 	return IsValid(Goat) ? FMath::Clamp(Goat->GetScapegoatHealth() / StartingHealth, 0.f, 1.f) : 0.f;
+}
+
+EScapegoatGoatCondition AScapegoatGameMode::GetGoatCondition() const
+{
+	const float Health = GetHealthFraction();
+	return Health > 0.66f ? EScapegoatGoatCondition::Healthy
+		: Health > 0.33f ? EScapegoatGoatCondition::Bruised : EScapegoatGoatCondition::Critical;
 }
 
 bool AScapegoatGameMode::CanHeadbutt() const
@@ -518,6 +526,7 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 		FinishRound(EScapegoatRound::Defeat);
 	}
 	OnBondRecoil.Broadcast(King, Goat, Actual, RecoilDirection);
+	OnGoatHealthChanged.Broadcast(GetHealthFraction(), GetGoatCondition());
 	return Actual;
 }
 

@@ -3,12 +3,14 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatKing.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -26,11 +28,98 @@ namespace
 AScapegoatFullGame::AScapegoatFullGame()
 {
 	RoundDuration = 180.f;
-	PracticeEndsAt = 15.f;
-	GuardEndsAt = 45.f;
-	FireEndsAt = 75.f;
+	PracticeEndsAt = 20.f;
+	GuardEndsAt = 55.f;
+	FireEndsAt = 90.f;
 	PatrolEndsAt = 105.f;
 	DemonstrationRest = 3.2f;
+}
+
+void AScapegoatFullGame::StartPlay()
+{
+	const bool bHasAuthoredGroups = DiscoverFestivalSets();
+	Super::StartPlay();
+	if (GetRoundState() == EScapegoatRound::Playing)
+	{
+		if (!bHasAuthoredGroups && bUseGreyboxFestivalGroups && GetArenaMap() == Super::GetArenaMap())
+		{
+			SpawnFestivalPlaceholders();
+			DiscoverFestivalSets();
+		}
+		// BeginPlay scripts may enable their own ticks or collision.
+		for (FFestivalSet& Set : FestivalSets)
+		{
+			DisableFestivalSet(Set);
+		}
+		BeginFestivalDay(1, GetElapsed());
+	}
+}
+
+FName AScapegoatFullGame::GetArenaMap() const
+{
+	return FName(*UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()));
+}
+
+FString AScapegoatFullGame::GetArenaOptions() const
+{
+	return FString::Printf(TEXT("game=%s"), *GetClass()->GetPathName());
+}
+
+FText AScapegoatFullGame::GetFestivalEventTitle() const
+{
+	switch (FestivalDay)
+	{
+	case 1: return NSLOCTEXT("ScapegoatFestival", "Opening", "Opening Ceremony");
+	case 2: return NSLOCTEXT("ScapegoatFestival", "Duel", "Royal Duel");
+	case 3: return NSLOCTEXT("ScapegoatFestival", "Fire", "Trial by Fire");
+	case 4: return NSLOCTEXT("ScapegoatFestival", "Chaos", "Royal Chaos");
+	case 5: return NSLOCTEXT("ScapegoatFestival", "Finale", "The Grand Finale");
+	default: return FText::GetEmpty();
+	}
+}
+
+float AScapegoatFullGame::GetFestivalTransitionRemaining() const
+{
+	return GetRoundState() == EScapegoatRound::Playing && bFestivalTransitionPending
+		? FMath::Max(0.f, static_cast<float>(FestivalTransitionEndsAt - GetElapsed())) : 0.f;
+}
+
+void AScapegoatFullGame::BeginFestivalDay(int32 Day, double Elapsed)
+{
+	FestivalDay = Day;
+	FestivalTransitionEndsAt = Elapsed + FMath::Max(0.f, FestivalTransitionDuration);
+	bFestivalTransitionPending = true;
+	NextFestivalActivationCheck = Elapsed;
+	UpdateFestivalActors(Elapsed);
+	RoundAudio->PlayEffect(FestivalBell.Get(), FestivalBellGain);
+	RoundAudio->PlayCrowdReaction(FestivalCrowdGain);
+	const FText Title = GetFestivalEventTitle();
+	UE_LOG(LogKingdomJam, Display, TEXT("SG10 Day %d at %.2fs: %s, goat %.0f HP"),
+		Day, Elapsed, *Title.ToString(), Goat->GetScapegoatHealth());
+	OnFestivalDayStarted.Broadcast(Day, Title);
+}
+
+void AScapegoatFullGame::AdvanceFestival(double Elapsed)
+{
+	int32 Day = 5;
+	if (Elapsed < CatapultStartsAt)
+	{
+		Day = Elapsed < PracticeEndsAt ? 1 : Elapsed < GuardEndsAt ? 2 : Elapsed < FireEndsAt ? 3 : 4;
+	}
+	if (Day != FestivalDay)
+	{
+		BeginFestivalDay(Day, Elapsed);
+	}
+	else
+	{
+		UpdateFestivalActors(Elapsed);
+	}
+	if (bFestivalTransitionPending && Elapsed >= FestivalTransitionEndsAt)
+	{
+		bFestivalTransitionPending = false;
+		UE_LOG(LogKingdomJam, Display, TEXT("SG10 Day %d transition complete at %.2fs"), FestivalDay, Elapsed);
+		OnFestivalTransitionFinished.Broadcast(FestivalDay);
+	}
 }
 
 bool AScapegoatFullGame::DrivesKingForSequence() const
@@ -98,6 +187,7 @@ void AScapegoatFullGame::SpawnArena()
 void AScapegoatFullGame::UpdateGuards()
 {
 	const double Now = GetElapsed();
+	AdvanceFestival(Now);
 	if (Now < CatapultStartsAt)
 	{
 		Super::UpdateGuards();

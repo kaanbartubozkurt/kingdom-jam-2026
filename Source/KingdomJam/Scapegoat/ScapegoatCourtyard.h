@@ -42,7 +42,7 @@ protected:
 	virtual void OnKingPhaseChanged() override;
 	virtual bool TryInterruptGuard(ACharacter& Attacker) override;
 	virtual FName GetArenaMap() const override;
-	virtual const TCHAR* GetArenaOptions() const override { return TEXT("game=ScapegoatCourtyard"); }
+	virtual FString GetArenaOptions() const override { return TEXT("game=ScapegoatCourtyard"); }
 
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Timeline", meta=(ClampMin="0", Units="s"))
 	float PracticeEndsAt = 10.f;
@@ -84,6 +84,8 @@ protected:
 	FVector AtFloor(const FVector& Point, float HalfHeight) const;
 	double GetElapsed() const;
 	virtual double GetCombinedEndTime() const { return RoundDuration; }
+	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
+	void ResetImpactProp(const UPrimitiveComponent& Body);
 
 private:
 	struct FPropMotion
@@ -100,7 +102,6 @@ private:
 	void WalkToKing(ACharacter& Attacker) const;
 	bool GuardInReach(const ACharacter* Attacker, const AScapegoatKing& Target) const;
 	bool GuardHasClearStrike(const ACharacter& Attacker, const AScapegoatKing& Target) const;
-	void RegisterImpactProp(AStaticMeshActor& Prop);
 
 	UFUNCTION()
 	void HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent,

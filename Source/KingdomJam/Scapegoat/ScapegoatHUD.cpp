@@ -124,7 +124,11 @@ void AScapegoatHUD::DrawHUD()
 	const float Health = Prototype->GetHealthFraction();
 	const float BarWidth = PanelWidth - 26.f * S;
 	DrawRect(FLinearColor(0.15f, 0.2f, 0.25f), Margin + 13.f * S, Margin + 66.f * S, BarWidth, 10.f * S);
-	DrawRect(Health > 0.25f ? Mint : Alert, Margin + 13.f * S, Margin + 66.f * S, BarWidth * Health, 10.f * S);
+	const EScapegoatGoatCondition Condition = Prototype->GetGoatCondition();
+	const FLinearColor HealthColor = Full
+		? (Condition == EScapegoatGoatCondition::Healthy ? Mint : Condition == EScapegoatGoatCondition::Bruised ? Gold : Alert)
+		: Health > 0.25f ? Mint : Alert;
+	DrawRect(HealthColor, Margin + 13.f * S, Margin + 66.f * S, BarWidth * Health, 10.f * S);
 
 	const int32 Seconds = FMath::CeilToInt(Prototype->GetTimeRemaining());
 	const float TimerX = W - Margin - 73.f * S;
@@ -132,6 +136,19 @@ void AScapegoatHUD::DrawHUD()
 	CenterText(TEXT("TIME LEFT"), TimerX, Margin + 8.f * S, Muted, 0.82f);
 	CenterText(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60),
 		TimerX, Margin + 29.f * S, Seconds <= 10 ? Alert : Cream, 1.5f);
+
+	if (Full && Full->GetFestivalDay() > 0)
+	{
+		const bool bDayOpening = Full->GetFestivalTransitionRemaining() > 0.f;
+		const float BannerY = Margin + 62.f * S;
+		DrawRect(Panel, CenterX - 190.f * S, BannerY, 380.f * S, 35.f * S);
+		if (bDayOpening)
+		{
+			DrawRect(Gold, CenterX - 190.f * S, BannerY, 380.f * S, 2.f * S);
+		}
+		CenterText(FString::Printf(TEXT("DAY %d  /  %s"), Full->GetFestivalDay(), *Full->GetFestivalEventTitle().ToString()),
+			CenterX, BannerY + 6.f * S, bDayOpening ? Gold : Cream, bDayOpening ? 1.18f : 1.0f);
+	}
 
 	const float ControlsWidth = bCourtyard ? 570.f : 480.f;
 	DrawRect(Panel, CenterX - ControlsWidth * S / 2.f, H - 55.f * S, ControlsWidth * S, 32.f * S);
@@ -238,7 +255,7 @@ void AScapegoatHUD::DrawHUD()
 		{
 			const FVector Screen = Project(Position, false);
 			if (Screen.Z > 0.f && Screen.X > HalfWidth * S && Screen.X < W - HalfWidth * S
-				&& Screen.Y > 95.f * S && Screen.Y < H - 135.f * S)
+				&& Screen.Y > 123.f * S && Screen.Y < H - 135.f * S)
 			{
 				DrawRect(Panel, Screen.X - HalfWidth * S, Screen.Y, 2.f * HalfWidth * S, 25.f * S);
 				CenterText(Label, Screen.X, Screen.Y + 3.f * S, Color, 0.89f);
@@ -272,7 +289,7 @@ void AScapegoatHUD::DrawHUD()
 		{
 			const FVector Screen = Project(Marker, false);
 			const float Edge = 82.f * S;
-			const float MinY = 100.f * S;
+			const float MinY = 128.f * S;
 			const float MaxY = H - 148.f * S;
 			const bool bOffscreen = Screen.Z <= 0.f || Screen.X < Edge || Screen.X > W - Edge
 				|| Screen.Y < MinY || Screen.Y > MaxY;
@@ -330,7 +347,7 @@ void AScapegoatHUD::DrawHUD()
 	{
 		DrawRect(Gold, CenterX - 209.f * S, Margin + 30.f * S, 418.f * S * WarningFraction, 3.f * S);
 	}
-	if (const TCHAR* ArenaPhase = Prototype->GetArenaPhaseName(); ArenaPhase && Prototype->CanApproachStation())
+	if (const TCHAR* ArenaPhase = Prototype->GetArenaPhaseName(); !Full && ArenaPhase && Prototype->CanApproachStation())
 	{
 		DrawRect(Panel, CenterX - 122.f * S, Margin + 39.f * S, 244.f * S, 23.f * S);
 		CenterText(ArenaPhase, CenterX, Margin + 41.f * S, Muted, 0.76f);

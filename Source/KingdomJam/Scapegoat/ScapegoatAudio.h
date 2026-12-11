@@ -39,6 +39,8 @@ public:
 	UScapegoatAudio();
 
 	void PlayEffect(EScapegoatCue Cue, float Gain = 1.f, float Pitch = 1.f);
+	void PlayEffect(USoundBase* Sound, float Gain, float Pitch = 1.f);
+	void PlayCrowdReaction(float Gain);
 	bool TryBleat(float Gain = 1.f);
 	void RequestVoice(EScapegoatCue Cue);
 	void PlayInterruption(bool bGuard);

@@ -4,6 +4,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
@@ -92,6 +93,7 @@ namespace
 			}
 			const double Elapsed = 180.0 - Mode->GetTimeRemaining();
 			const bool bFatalRun = Run == 2;
+			CheckFestivalDay(*Mode, *Goat, Audio, Elapsed);
 			if (Stage == EScapegoatFinaleStage::Dormant && Mode->GetRoundState() == EScapegoatRound::Playing)
 			{
 				ExerciseDemonstrations(*Mode, *Goat, King, *Controller, Elapsed);
@@ -167,12 +169,44 @@ namespace
 		}
 
 	private:
+		void CheckFestivalDay(const AScapegoatFullGame& Mode, const AKingdomJamCharacter& Goat,
+			const UScapegoatAudio& Audio, double Elapsed)
+		{
+			const int32 Day = Mode.GetFestivalDay();
+			if (Day == LastDay || Day < 1 || Day > 5)
+			{
+				return;
+			}
+			const double Starts[] = { 0.0, 20.0, 55.0, 90.0, 135.0 };
+			const TCHAR* Titles[] = { TEXT("Opening Ceremony"), TEXT("Royal Duel"), TEXT("Trial by Fire"),
+				TEXT("Royal Chaos"), TEXT("The Grand Finale") };
+			Test.TestTrue(FString::Printf(TEXT("Festival day %d starts on time with its event title"), Day),
+				Day == LastDay + 1 && FMath::Abs(Elapsed - Starts[Day - 1]) < 0.16
+				&& Mode.GetFestivalEventTitle().ToString() == Titles[Day - 1] && Mode.GetFestivalTransitionRemaining() > 0.9f);
+			const FName DayTag(*FString::Printf(TEXT("Day%02d"), Day));
+			int32 ActivePieces = 0;
+			for (TActorIterator<AActor> It(Mode.GetWorld()); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("ScapegoatFestivalPlaceholder")))
+				{
+					const bool bActive = Mode.IsFestivalActorActive(*It);
+					Test.TestTrue(TEXT("Only the selected day's placeholder participates"),
+						bActive == It->ActorHasTag(DayTag) && bActive == It->GetActorEnableCollision() && bActive != It->IsHidden());
+					ActivePieces += bActive ? 1 : 0;
+				}
+			}
+			Test.TestEqual(TEXT("One placeholder set is active on each full-game day"), ActivePieces, 1);
+			LastDay = Day;
+			Test.AddInfo(FString::Printf(TEXT("Day %d begins at %.2fs with %.0f HP and %d cumulative crowd cues"),
+				Day, Elapsed, Goat.GetScapegoatHealth(), Audio.GetEffectCount(EScapegoatCue::Crowd)));
+		}
+
 		void ExerciseDemonstrations(AScapegoatFullGame& Mode, AKingdomJamCharacter& Goat,
 			const AScapegoatKing& King, APlayerController& Controller, double Elapsed)
 		{
 			if (!VisitedPhases.Contains(Mode.GetPhase()))
 			{
-				static const double PhaseStarts[] = { 0.0, 15.0, 45.0, 75.0, 105.0 };
+				static const double PhaseStarts[] = { 0.0, 20.0, 55.0, 90.0, 105.0 };
 				const double Expected = PhaseStarts[static_cast<uint8>(Mode.GetPhase())];
 				Test.TestTrue(TEXT("The next encounter starts at its scheduled time"), FMath::Abs(Expected - Elapsed) < 0.16);
 				VisitedPhases.Add(Mode.GetPhase());
@@ -329,6 +363,7 @@ namespace
 
 		void ResetChecks()
 		{
+			LastDay = 0;
 			VisitedPhases.Reset();
 			WarningPhases.Reset();
 			PreviousStage = EScapegoatFinaleStage::Dormant;
@@ -413,6 +448,7 @@ namespace
 		TOptional<double> LeverHitAt;
 		EScapegoatFinaleStage PreviousStage = EScapegoatFinaleStage::Dormant;
 		int32 Run = 0;
+		int32 LastDay = 0;
 		int32 LeverStep = 0;
 		int32 BondsBeforeLanding = 0;
 		float HealthBeforeLanding = 0.f;

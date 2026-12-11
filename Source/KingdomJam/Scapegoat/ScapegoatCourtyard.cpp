@@ -181,13 +181,30 @@ void AScapegoatCourtyard::SpawnArena()
 		*GuardStation.ToCompactString(), *FireStation.ToCompactString(), CrateAnchors.Num(), TableAnchors.Num());
 }
 
-void AScapegoatCourtyard::RegisterImpactProp(AStaticMeshActor& Prop)
+void AScapegoatCourtyard::RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody)
 {
 	UStaticMeshComponent* Body = Prop.GetStaticMeshComponent();
-	Body->SetNotifyRigidBodyCollision(true);
-	Body->SetUseCCD(true);
+	if (bConfigurePrototypeBody)
+	{
+		Body->SetNotifyRigidBodyCollision(true);
+		Body->SetUseCCD(true);
+	}
 	Body->OnComponentHit.AddDynamic(this, &AScapegoatCourtyard::HandlePropHit);
 	PropMotion.AddDefaulted_GetRef().Body = Body;
+}
+
+void AScapegoatCourtyard::ResetImpactProp(const UPrimitiveComponent& Body)
+{
+	for (FPropMotion& Motion : PropMotion)
+	{
+		if (Motion.Body.Get() == &Body)
+		{
+			Motion.IncomingVelocity = FVector::ZeroVector;
+			Motion.RestSeconds = 0.f;
+			Motion.StruckActors.Reset();
+			break;
+		}
+	}
 }
 
 void AScapegoatCourtyard::Tick(float DeltaSeconds)
@@ -221,7 +238,8 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
 	UPrimitiveComponent* OtherComponent, FVector, const FHitResult&)
 {
-	if (GetRoundState() != EScapegoatRound::Playing || !IsValid(OtherActor))
+	if (GetRoundState() != EScapegoatRound::Playing || !IsValid(OtherActor)
+		|| !HitComponent->IsSimulatingPhysics() || !HitComponent->GetOwner()->GetActorEnableCollision())
 	{
 		return;
 	}

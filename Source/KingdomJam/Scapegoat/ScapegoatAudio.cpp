@@ -64,6 +64,19 @@ void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
 		return;
 	}
 
+#if WITH_DEV_AUTOMATION_TESTS
+	++EffectCounts.FindOrAdd(Cue);
+#endif
+	PlayEffect(Wave, Gain, Pitch);
+}
+
+void UScapegoatAudio::PlayEffect(USoundBase* Wave, float Gain, float Pitch)
+{
+	if (bStopped || !Wave)
+	{
+		return;
+	}
+
 	Effects.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& Effect) { return !Effect.IsValid(); });
 	UAudioComponent* Player = nullptr;
 	if (EffectsVolume * Gain > 0.f)
@@ -75,10 +88,17 @@ void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
 			Effects.Add(Player);
 		}
 	}
-#if WITH_DEV_AUTOMATION_TESTS
-	++EffectCounts.FindOrAdd(Cue);
-#endif
 	UE_LOG(LogKingdomJam, Verbose, TEXT("SG05 AUDIO SFX %s submitted=%d"), *Wave->GetName(), Player != nullptr);
+}
+
+void UScapegoatAudio::PlayCrowdReaction(float Gain)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bStopped && Now >= NextCrowdAt)
+	{
+		PlayEffect(EScapegoatCue::Crowd, Gain);
+		NextCrowdAt = Now + CrowdCooldown;
+	}
 }
 
 bool UScapegoatAudio::TryBleat(float Gain)
@@ -177,10 +197,9 @@ void UScapegoatAudio::PlayInterruption(bool bGuard)
 	{
 		TryBleat(0.65f);
 	}
-	if ((bGuard || bComedyBeat) && Now >= NextCrowdAt)
+	if (bGuard || bComedyBeat)
 	{
-		PlayEffect(EScapegoatCue::Crowd, 0.55f);
-		NextCrowdAt = Now + CrowdCooldown;
+		PlayCrowdReaction(0.55f);
 	}
 	if (Now >= NextInterruptionVoiceAt)
 	{

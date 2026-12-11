@@ -22,6 +22,14 @@ enum class EScapegoatRound : uint8
 	Restarting
 };
 
+UENUM(BlueprintType)
+enum class EScapegoatGoatCondition : uint8
+{
+	Healthy,
+	Bruised,
+	Critical
+};
+
 USTRUCT(BlueprintType)
 struct FScapegoatHeadbuttImpact
 {
@@ -49,6 +57,7 @@ struct FScapegoatHeadbuttImpact
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatHeadbuttEvent, const FScapegoatHeadbuttImpact&, Impact);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FScapegoatBondRecoilEvent, AActor*, King, AActor*, Goat, float, Damage, FVector, Direction);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatBleatEvent, AActor*, Goat);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FScapegoatGoatHealthEvent, float, NormalizedHealth, EScapegoatGoatCondition, Condition);
 
 UCLASS()
 class AScapegoatGameMode : public AGameModeBase
@@ -72,9 +81,17 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
 	FScapegoatBleatEvent OnGoatBleat;
 
+	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
+	FScapegoatGoatHealthEvent OnGoatHealthChanged;
+
 	EScapegoatRound GetRoundState() const { return RoundState; }
 	float GetTimeRemaining() const;
+
+	UFUNCTION(BlueprintPure, Category="Scapegoat|Presentation")
 	float GetHealthFraction() const;
+
+	UFUNCTION(BlueprintPure, Category="Scapegoat|Presentation")
+	EScapegoatGoatCondition GetGoatCondition() const;
 	bool CanHeadbutt() const;
 	const FString& GetFeedback() const { return Feedback; }
 	FLinearColor GetFeedbackColor() const { return FeedbackColor; }
@@ -174,7 +191,7 @@ protected:
 	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
 	virtual void OnKingHeadbutted(bool bLaunched) {}
 	virtual FName GetArenaMap() const;
-	virtual const TCHAR* GetArenaOptions() const { return TEXT("game=Scapegoat"); }
+	virtual FString GetArenaOptions() const { return TEXT("game=Scapegoat"); }
 	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor);
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false);

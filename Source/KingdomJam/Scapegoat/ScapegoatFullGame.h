@@ -3,6 +3,12 @@
 #include "ScapegoatCourtyard.h"
 #include "ScapegoatFullGame.generated.h"
 
+class USoundBase;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FScapegoatDayStarted, int32, Day, const FText&, EventTitle);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatDaySettled, int32, Day);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FScapegoatFestivalActorState, AActor*, Actor, bool, bActive);
+
 enum class EScapegoatFinaleStage : uint8
 {
 	Dormant,
@@ -25,6 +31,27 @@ public:
 	virtual bool DrivesKingForSequence() const override;
 	virtual const TCHAR* GetArenaPhaseName() const override;
 
+	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
+	int32 GetFestivalDay() const { return FestivalDay; }
+
+	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
+	FText GetFestivalEventTitle() const;
+
+	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
+	float GetFestivalTransitionRemaining() const;
+
+	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
+	bool IsFestivalActorActive(const AActor* Actor) const;
+
+	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Festival")
+	FScapegoatDayStarted OnFestivalDayStarted;
+
+	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Festival")
+	FScapegoatDaySettled OnFestivalTransitionFinished;
+
+	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Festival")
+	FScapegoatFestivalActorState OnFestivalActorActivationChanged;
+
 	EScapegoatFinaleStage GetFinaleStage() const { return Stage; }
 	int32 GetSelectedLanding() const { return Aim; }
 	bool IsSafeLanding() const { return Aim == 1; }
@@ -35,12 +62,29 @@ public:
 	const AActor* GetLandingMarker(int32 Index) const;
 
 protected:
+	virtual void StartPlay() override;
 	virtual void SpawnArena() override;
 	virtual void UpdateGuards() override;
 	virtual bool TryHeadbuttInteraction(AActor& Target) override;
 	virtual void OnKingHeadbutted(bool bLaunched) override;
 	virtual double GetCombinedEndTime() const override { return CatapultStartsAt; }
-	virtual const TCHAR* GetArenaOptions() const override { return TEXT("game=ScapegoatFull"); }
+	virtual FName GetArenaMap() const override;
+	virtual FString GetArenaOptions() const override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Festival", meta=(ClampMin="0", ClampMax="3", Units="s"))
+	float FestivalTransitionDuration = 1.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Festival|Audio")
+	TObjectPtr<USoundBase> FestivalBell;
+
+	UPROPERTY(EditDefaultsOnly, Category="Festival|Audio", meta=(ClampMin="0", ClampMax="1"))
+	float FestivalBellGain = 0.65f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Festival|Audio", meta=(ClampMin="0", ClampMax="1"))
+	float FestivalCrowdGain = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Festival")
+	bool bUseGreyboxFestivalGroups = true;
 
 	UPROPERTY(EditDefaultsOnly, Category="Full Game|Timeline", meta=(ClampMin="1", Units="s"))
 	float CatapultStartsAt = 135.f;
@@ -70,6 +114,52 @@ protected:
 	float UnsafeLandingDamage = 38.f;
 
 private:
+	struct FFestivalComponent
+	{
+		TWeakObjectPtr<UActorComponent> Component;
+		TWeakObjectPtr<USceneComponent> AttachParent;
+		FTransform Transform = FTransform::Identity;
+		FName AttachSocket;
+		FName CollisionProfile;
+		FCollisionResponseContainer CollisionResponses;
+		ECollisionChannel ObjectType = ECC_WorldStatic;
+		ECollisionEnabled::Type Collision = ECollisionEnabled::NoCollision;
+		bool bTicks = false;
+		bool bHidden = false;
+		bool bVisible = true;
+		bool bSimulates = false;
+		bool bGeneratesOverlaps = false;
+	};
+
+	struct FFestivalActor
+	{
+		TWeakObjectPtr<AActor> Actor;
+		FTransform Transform = FTransform::Identity;
+		TArray<FFestivalComponent> Components;
+		bool bCollision = false;
+		bool bTicks = false;
+		bool bHidden = false;
+	};
+
+	struct FFestivalSet
+	{
+		int32 Day = 0;
+		TArray<FFestivalActor> Actors;
+		bool bActive = false;
+		bool bWaitingForClearance = false;
+	};
+
+	void AdvanceFestival(double Elapsed);
+	void BeginFestivalDay(int32 Day, double Elapsed);
+	bool DiscoverFestivalSets();
+	void SpawnFestivalPlaceholders();
+	void UpdateFestivalActors(double Elapsed);
+	void DisableFestivalSet(FFestivalSet& Set);
+	bool RestoreFestivalTransforms(const FFestivalSet& Set);
+	bool CanActivateFestivalSet(const FFestivalSet& Set) const;
+	void ActivateFestivalSet(FFestivalSet& Set);
+	void NotifyFestivalSet(const FFestivalSet& Set);
+
 	void RefreshAim();
 	void BeginBoarding(double Now, bool bAssisted);
 	void BeginAim(double Now);
@@ -105,4 +195,9 @@ private:
 	int32 Aim = 0;
 	bool bFinalHeadbutt = false;
 	EScapegoatFinaleStage Stage = EScapegoatFinaleStage::Dormant;
+	TArray<FFestivalSet> FestivalSets;
+	int32 FestivalDay = 0;
+	double FestivalTransitionEndsAt = 0.0;
+	double NextFestivalActivationCheck = 0.0;
+	bool bFestivalTransitionPending = false;
 };
