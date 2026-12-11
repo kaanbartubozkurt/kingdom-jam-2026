@@ -1,0 +1,50 @@
+
+# Unreal generated files
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Builds/
+Packages/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.VC.db
+*.opensdf
+*.sdf
+
+# Python
+__pycache__/
+.venv/
+venv/
+.pytest_cache/
+*.pyc
+
+# Secrets
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+**/credentials.json
+**/secrets.json
+**/api_keys.json
+**/butler_creds
+**/auth.json
+secrets/
+
+# Temporary files
+*.log
+*.tmp
+*.bak
+*.zip
+*.7z
+*.rar
+Thumbs.db
+Desktop.ini
+
