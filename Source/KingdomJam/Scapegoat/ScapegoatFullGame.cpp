@@ -39,6 +39,7 @@ AScapegoatFullGame::AScapegoatFullGame()
 void AScapegoatFullGame::StartPlay()
 {
 	const bool bHasAuthoredGroups = DiscoverFestivalSets();
+	RoundAudio->EnableFestivalAudio(FestivalCrowdGain);
 	Super::StartPlay();
 	if (GetRoundState() == EScapegoatRound::Playing)
 	{
@@ -92,8 +93,7 @@ void AScapegoatFullGame::BeginFestivalDay(int32 Day, double Elapsed)
 	bFestivalTransitionPending = true;
 	NextFestivalActivationCheck = Elapsed;
 	UpdateFestivalActors(Elapsed);
-	RoundAudio->PlayEffect(FestivalBell.Get(), FestivalBellGain);
-	RoundAudio->PlayCrowdReaction(FestivalCrowdGain);
+	RoundAudio->PlayFestivalDay(Day, FestivalBell.Get(), FestivalBellGain);
 	const FText Title = GetFestivalEventTitle();
 	UE_LOG(LogKingdomJam, Display, TEXT("SG10 Day %d at %.2fs: %s, goat %.0f HP"),
 		Day, Elapsed, *Title.ToString(), Goat->GetScapegoatHealth());
@@ -332,7 +332,12 @@ bool AScapegoatFullGame::TryHeadbuttInteraction(AActor& Target)
 		{
 			continue;
 		}
+		const int32 PreviousAim = Aim;
 		Aim = FMath::Clamp(Aim + (Index == 0 ? -1 : 1), 0, 2);
+		if (Aim != PreviousAim)
+		{
+			RoundAudio->PlayFestivalEffect(EScapegoatCue::CatapultCrank, 0.75f);
+		}
 		ControlReturnAt[Index] = GetElapsed() + 0.24;
 		Target.SetActorLocation(ControlRest[Index] - FVector(0.f, 0.f, ControlTravel));
 		RefreshAim();
@@ -424,7 +429,7 @@ void AScapegoatFullGame::BeginFlight(double Now)
 	}
 	RefreshAim();
 	RoundAudio->RequestVoice(EScapegoatCue::Launch);
-	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.68f, 0.82f);
+	RoundAudio->PlayFestivalEffect(EScapegoatCue::CatapultLaunch);
 	if (ImpactShake)
 	{
 		ImpactShake->Play(CatapultShakeDegrees, 0.15f);
@@ -451,13 +456,13 @@ void AScapegoatFullGame::ResolveLanding()
 		GetElapsed(), AimNames[Aim], bSafe ? TEXT("SAFE") : TEXT("UNSAFE"), bSafe ? 0.f : UnsafeLandingDamage);
 	if (bSafe)
 	{
-		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.40f, 1.16f);
-		RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.58f);
+		RoundAudio->PlayFestivalEffect(EScapegoatCue::HayLanding, 0.88f);
+		RoundAudio->PlayCrowdReaction(1.f);
 		ShowFeedback(TEXT("SAFE IN THE HAY"), Mint);
 	}
 	else
 	{
-		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 1.f, 0.78f);
+		RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall);
 		UGameplayStatics::ApplyDamage(King, UnsafeLandingDamage, nullptr, LandingMarkers[Aim], nullptr);
 	}
 }
@@ -466,7 +471,7 @@ void AScapegoatFullGame::BeginEnding()
 {
 	Stage = EScapegoatFinaleStage::Ending;
 	RoundAudio->RequestVoice(EScapegoatCue::FinalBeat);
-	RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.48f);
+	RoundAudio->PlayCrowdReaction(0.9f);
 	const FVector TowardGoat = (Goat->GetActorLocation() - King->GetActorLocation()).GetSafeNormal2D();
 	King->SetActorRotation(TowardGoat.Rotation());
 	ShowFeedback(TEXT("I'M STILL IMMORTAL!"), Hay);
@@ -478,8 +483,8 @@ void AScapegoatFullGame::OnKingHeadbutted(bool bLaunched)
 	if (Stage == EScapegoatFinaleStage::Ending && !bFinalHeadbutt)
 	{
 		bFinalHeadbutt = true;
-		RoundAudio->TryBleat(0.65f);
-		RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.65f);
+		RoundAudio->TryBleat(0.82f, true);
+		RoundAudio->PlayCrowdReaction(0.9f);
 		ShowFeedback(TEXT("ONE LAST HEADBUTT"), Mint);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG08 last headbutt %.2fs"), GetElapsed());
 	}

@@ -359,6 +359,7 @@ void AScapegoatGameMode::TryHeadbutt()
 	TSet<AActor*> HitActors;
 	TArray<FScapegoatHeadbuttImpact, TInlineAllocator<4>> Impacts;
 	bool bKingLaunched = false;
+	bool bStrongKingHit = false;
 	const bool bKingWasWarning = King->GetDemonstrationState() == EScapegoatKingState::Telegraph;
 	bool bGuardInterrupted = false;
 	bool bKingHit = false;
@@ -433,6 +434,7 @@ void AScapegoatGameMode::TryHeadbutt()
 		}
 		HitActors.Add(Target);
 		const bool bStrongHit = bFastApproach && (bFullImpact || bGuardHit);
+		bStrongKingHit |= bStrongHit && Character == King.Get();
 		if (bStrongHit && Character && (Character == King.Get() || bGuardHit))
 		{
 			PlayVisualImpact(*Character, Direction, bFullImpact ? 1.f : 0.72f);
@@ -465,7 +467,10 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 	if (bKingLaunched)
 	{
-		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
+		if (!bStrongKingHit || !RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall))
+		{
+			RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
+		}
 	}
 	if ((bKingLaunched && bKingWasWarning) || bGuardInterrupted)
 	{
@@ -520,7 +525,8 @@ void AScapegoatGameMode::TryHeadbutt()
 
 void AScapegoatGameMode::TryBleat()
 {
-	if (RoundState == EScapegoatRound::Playing && IsValid(Goat) && RoundAudio->TryBleat())
+	const bool bRecentBondHit = LastBondTransferAt >= 0.0 && GetWorld()->GetTimeSeconds() - LastBondTransferAt <= 2.4;
+	if (RoundState == EScapegoatRound::Playing && IsValid(Goat) && RoundAudio->TryBleat(1.f, bRecentBondHit))
 	{
 		if (Feedback.IsEmpty())
 		{
@@ -607,6 +613,7 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.7f);
 	RoundAudio->PlayEffect(EScapegoatCue::GoatPain, 0.9f);
 	RoundAudio->RequestVoice(EScapegoatCue::Damage);
+	RoundAudio->ReactToBondDamage(Actual, Goat->ScapegoatHealth <= 0.f);
 	ShowFeedback(FString::Printf(TEXT("BOND DAMAGE  -%.0f HP"), Actual), FLinearColor(1.f, 0.26f, 0.16f));
 	if (Goat->ScapegoatHealth <= 0.f)
 	{

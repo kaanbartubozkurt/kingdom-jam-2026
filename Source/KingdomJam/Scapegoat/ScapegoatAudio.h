@@ -27,7 +27,16 @@ enum class EScapegoatCue : uint8
 	Victory,
 	Catapult,
 	Launch,
-	FinalBeat
+	FinalBeat,
+	FestivalBell,
+	RoyalFanfare,
+	CrowdCheer,
+	CrowdGasp,
+	CatapultLaunch,
+	CatapultCrank,
+	HayLanding,
+	KingFall,
+	GoatAngry
 };
 
 UCLASS()
@@ -39,9 +48,12 @@ public:
 	UScapegoatAudio();
 
 	void PlayEffect(EScapegoatCue Cue, float Gain = 1.f, float Pitch = 1.f);
-	void PlayEffect(USoundBase* Sound, float Gain, float Pitch = 1.f);
+	void EnableFestivalAudio(float CrowdGain);
+	void PlayFestivalDay(int32 Day, USoundBase* BellOverride, float BellGain);
+	bool PlayFestivalEffect(EScapegoatCue Cue, float Gain = 1.f);
+	void ReactToBondDamage(float Damage, bool bFatal);
 	void PlayCrowdReaction(float Gain);
-	bool TryBleat(float Gain = 1.f);
+	bool TryBleat(float Gain = 1.f, bool bContextual = false);
 	void RequestVoice(EScapegoatCue Cue);
 	void PlayInterruption(bool bGuard);
 	void NoteKingHeadbutt(bool bBraced);
@@ -49,12 +61,19 @@ public:
 
 #if WITH_DEV_AUTOMATION_TESTS
 	int32 GetLoadedCueCount() const;
+	bool HasCue(EScapegoatCue Cue) const { return IsValid(Cues.FindRef(Cue).Get()); }
 	int32 GetEffectCount(EScapegoatCue Cue) const { return EffectCounts.FindRef(Cue); }
 	int32 GetVoiceCount(EScapegoatCue Cue) const { return VoiceCounts.FindRef(Cue); }
 	EScapegoatCue GetActiveVoice() const { return ActiveVoice; }
 	EScapegoatCue GetPendingVoice() const { return PendingVoice; }
 	const UAudioComponent* GetVoicePlayer() const { return VoicePlayer; }
-	bool IsStopped() const { return bStopped && ActiveVoice == EScapegoatCue::None && PendingVoice == EScapegoatCue::None && Effects.IsEmpty(); }
+	bool IsOpeningFanfarePending() const { return OpeningFanfareAt >= 0.0; }
+	bool IsStopped() const
+	{
+		return bStopped && ActiveVoice == EScapegoatCue::None && PendingVoice == EScapegoatCue::None
+			&& Effects.IsEmpty() && !IsOpeningFanfarePending()
+			&& FestivalAccent.Cue == EScapegoatCue::None && FestivalCrowd.Cue == EScapegoatCue::None;
+	}
 #endif
 
 protected:
@@ -62,6 +81,17 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	struct FFestivalPlayback
+	{
+		TWeakObjectPtr<UAudioComponent> Player;
+		EScapegoatCue Cue = EScapegoatCue::None;
+		double EndsAt = 0.0;
+		float UnduckedVolume = 0.f;
+	};
+
+	UAudioComponent* PlaySound(USoundBase& Wave, float Volume, float Pitch);
+	bool PlayFestivalEffect(EScapegoatCue Cue, float Gain, USoundBase* Override);
+	void UpdateFestivalMix();
 	void StartVoice(EScapegoatCue Cue, double Now);
 	void RequestHitQuip(EScapegoatCue Preferred, double Now);
 
@@ -92,6 +122,27 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Audio", meta=(ClampMin="0", Units="s"))
 	float BleatCooldown = 1.5f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Audio|Festival", meta=(ClampMin="0", ClampMax="1"))
+	float FestivalEffectsVolume = 0.9f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|Festival", meta=(ClampMin="0", ClampMax="1"))
+	float FestivalDialogueGain = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|Festival", meta=(ClampMin="0", Units="s"))
+	float FestivalCheerCooldown = 4.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|Festival", meta=(ClampMin="0", Units="s"))
+	float FestivalGaspCooldown = 3.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|Festival", meta=(ClampMin="0", Units="s"))
+	float FestivalHeavyImpactCooldown = 1.8f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|Festival", meta=(ClampMin="0"))
+	float FestivalMajorDamage = 14.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Audio|Festival", meta=(ClampMin="1"))
+	int32 AngryBleatEvery = 3;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> VoicePlayer;
 
@@ -105,10 +156,20 @@ private:
 	double NextCrowdAt = 0.0;
 	double NextBleatAt = 0.0;
 	double LastKingHitAt = -1.0;
+	double OpeningFanfareAt = -1.0;
+	double NextFestivalCheerAt = 0.0;
+	double NextFestivalGaspAt = 0.0;
+	double NextKingFallAt = 0.0;
+	FFestivalPlayback FestivalAccent;
+	FFestivalPlayback FestivalCrowd;
+	float FestivalCrowdGain = 0.5f;
 	int32 Interruptions = 0;
 	int32 KingHits = 0;
+	int32 ContextualBleats = 0;
 	EScapegoatCue LastHitQuip = EScapegoatCue::None;
 	bool bStopped = false;
+	bool bFestivalAudio = false;
+	bool bFestivalDucked = false;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	TMap<EScapegoatCue, int32> EffectCounts;

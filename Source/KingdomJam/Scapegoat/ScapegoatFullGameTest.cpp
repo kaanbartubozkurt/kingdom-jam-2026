@@ -65,7 +65,7 @@ namespace
 				Test.TestTrue(TEXT("Restart reopens the full round with fresh health, timing and catapult state"),
 					Mode->GetTimeRemaining() > 179.f && Goat->GetScapegoatHealth() == 100.f
 					&& Mode->GetFinaleStage() == EScapegoatFinaleStage::Dormant && Mode->GetSelectedLanding() == 0);
-				if (bCapture && Run == 1)
+				if ((bCapture && !bFestivalAudioSmoke && Run == 1) || (bFestivalAudioSmoke && Run == 2))
 				{
 					return true;
 				}
@@ -85,7 +85,9 @@ namespace
 				{
 					Test.TestTrue(TEXT("Restarting mid-flight leaves no delayed landing or damage"),
 						Stage == EScapegoatFinaleStage::Dormant && Goat->GetScapegoatHealth() == 100.f
-						&& Audio.GetEffectCount(EScapegoatCue::BondTransfer) == 0 && King.GetActorEnableCollision());
+						&& Audio.GetEffectCount(EScapegoatCue::BondTransfer) == 0 && King.GetActorEnableCollision()
+						&& Audio.GetEffectCount(EScapegoatCue::CatapultLaunch) == 0
+						&& Audio.GetEffectCount(EScapegoatCue::HayLanding) == 0 && Audio.GetEffectCount(EScapegoatCue::KingFall) == 0);
 					Test.AddInfo(TEXT("Restarted mid-flight and waited four game seconds in the fresh round"));
 					return true;
 				}
@@ -112,7 +114,7 @@ namespace
 				}
 				if (Stage == EScapegoatFinaleStage::Aiming)
 				{
-					OperateLevers(*Mode, *Goat, *Controller, Elapsed);
+					OperateLevers(*Mode, *Goat, *Controller, Audio, Elapsed);
 				}
 				else if (Stage == EScapegoatFinaleStage::Flight)
 				{
@@ -205,8 +207,11 @@ namespace
 			}
 			Test.TestEqual(TEXT("One placeholder set is active on each full-game day"), ActivePieces, 1);
 			LastDay = Day;
-			Test.AddInfo(FString::Printf(TEXT("Day %d begins at %.2fs with %.0f HP and %d cumulative crowd cues"),
-				Day, Elapsed, Goat.GetScapegoatHealth(), Audio.GetEffectCount(EScapegoatCue::Crowd)));
+			Test.TestEqual(TEXT("Each day starts exactly one new bell"), Audio.GetEffectCount(EScapegoatCue::FestivalBell), Day);
+			Test.TestEqual(TEXT("Only the opening schedules a fanfare, after the bell"),
+				Audio.GetEffectCount(EScapegoatCue::RoyalFanfare), Day == 1 ? 0 : 1);
+			Test.AddInfo(FString::Printf(TEXT("Day %d begins at %.2fs with %.0f HP and bell %d"),
+				Day, Elapsed, Goat.GetScapegoatHealth(), Audio.GetEffectCount(EScapegoatCue::FestivalBell)));
 		}
 
 		void ExerciseDemonstrations(AScapegoatFullGame& Mode, AKingdomJamCharacter& Goat,
@@ -275,6 +280,12 @@ namespace
 				LaunchHeight = HighestPoint = King.GetActorLocation().Z;
 				HealthBeforeLanding = Goat.GetScapegoatHealth();
 				BondsBeforeLanding = Audio.GetEffectCount(EScapegoatCue::BondTransfer);
+				HeavyImpactsBeforeLanding = Audio.GetEffectCount(EScapegoatCue::KingFall);
+				CheersBeforeLanding = Audio.GetEffectCount(EScapegoatCue::CrowdCheer);
+				GaspsBeforeLanding = Audio.GetEffectCount(EScapegoatCue::CrowdGasp);
+				Test.TestEqual(TEXT("The actual release plays one launch effect"), Audio.GetEffectCount(EScapegoatCue::CatapultLaunch), 1);
+				Test.TestEqual(TEXT("Only successful lever changes played cranks"), Audio.GetEffectCount(EScapegoatCue::CatapultCrank),
+					Run == 0 ? 3 : Run == 1 ? 2 : 0);
 				FVector BurstLocation;
 				float BurstProgress = 0.f;
 				FLinearColor BurstColor;
@@ -302,6 +313,12 @@ namespace
 					Goat.GetScapegoatHealth(), Run == 0 ? HealthBeforeLanding : FMath::Max(0.f, HealthBeforeLanding - 38.f));
 				Test.TestEqual(TEXT("Landing submits only the expected bond event"),
 					Audio.GetEffectCount(EScapegoatCue::BondTransfer), BondsBeforeLanding + (Run == 0 ? 0 : 1));
+				Test.TestEqual(TEXT("Only safe landings play the hay cue"), Audio.GetEffectCount(EScapegoatCue::HayLanding), Run == 0 ? 1 : 0);
+				Test.TestEqual(TEXT("Unsafe landings play one heavy impact"),
+					Audio.GetEffectCount(EScapegoatCue::KingFall), HeavyImpactsBeforeLanding + (Run == 0 ? 0 : 1));
+				Test.TestEqual(TEXT("Safe landings cheer and unsafe landings gasp"),
+					Audio.GetEffectCount(Run == 0 ? EScapegoatCue::CrowdCheer : EScapegoatCue::CrowdGasp),
+					(Run == 0 ? CheersBeforeLanding : GaspsBeforeLanding) + 1);
 				Test.AddInfo(FString::Printf(TEXT("Run %d landed at %.2fs with %.0f HP, change %.0f HP"), Run + 1,
 					Elapsed, Goat.GetScapegoatHealth(), Goat.GetScapegoatHealth() - HealthBeforeLanding));
 				Capture(TEXT("SG08-Landing.png"));
@@ -311,6 +328,8 @@ namespace
 				bReachedEnding = true;
 				Test.TestTrue(TEXT("The last comedy beat begins at 170 seconds"), FMath::Abs(Elapsed - 170.0) < 0.16);
 				Test.TestTrue(TEXT("The king's final line plays"), Audio.GetActiveVoice() == EScapegoatCue::FinalBeat);
+				Test.TestEqual(TEXT("The ending has one cheer after the landing reaction"),
+					Audio.GetEffectCount(EScapegoatCue::CrowdCheer), CheersBeforeLanding + (Run == 0 ? 2 : 1));
 				break;
 			default:
 				break;
@@ -318,7 +337,7 @@ namespace
 		}
 
 		void OperateLevers(const AScapegoatFullGame& Mode, const AKingdomJamCharacter& Goat,
-			APlayerController& Controller, double Elapsed)
+			APlayerController& Controller, const UScapegoatAudio& Audio, double Elapsed)
 		{
 			if (Run >= 2)
 			{
@@ -348,6 +367,8 @@ namespace
 				{
 					const int32 Expected = Run == 0 ? SafeResults[LeverStep] : LeverStep + 1;
 					Test.TestEqual(TEXT("Lever hit moves exactly one position and clamps at the edge"), Mode.GetSelectedLanding(), Expected);
+					Test.TestEqual(TEXT("The crank plays once per confirmed aim change, with no crank at the clamp"),
+						Audio.GetEffectCount(EScapegoatCue::CatapultCrank), Run == 0 ? LeverStep : LeverStep + 1);
 					LeverHitAt.Reset();
 					++LeverStep;
 					if (LeverStep == Steps && Run == 0)
@@ -470,6 +491,7 @@ namespace
 		const double Deadline = FPlatformTime::Seconds() + 230.0;
 		const bool bPolishCapture = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCapturePolish"));
 		const bool bCapture = bPolishCapture || FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCaptureFull"));
+		const bool bFestivalAudioSmoke = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatFestivalAudioSmoke"));
 		TWeakObjectPtr<AScapegoatFullGame> PreviousMode;
 		TSet<ECourtyardPhase> VisitedPhases;
 		TSet<ECourtyardPhase> WarningPhases;
@@ -480,6 +502,9 @@ namespace
 		int32 LastDay = 0;
 		int32 LeverStep = 0;
 		int32 BondsBeforeLanding = 0;
+		int32 HeavyImpactsBeforeLanding = 0;
+		int32 CheersBeforeLanding = 0;
+		int32 GaspsBeforeLanding = 0;
 		float HealthBeforeLanding = 0.f;
 		double AimStartedAt = 0.0;
 		double LaunchAt = 0.0;

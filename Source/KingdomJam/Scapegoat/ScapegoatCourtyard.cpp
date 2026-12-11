@@ -510,6 +510,10 @@ void AScapegoatCourtyard::OnKingPhaseChanged()
 	if (State == EScapegoatKingState::Telegraph)
 	{
 		WarningPhase = Phase;
+		if (WindingGuards.Num() > 1 || Phase == ECourtyardPhase::Finale)
+		{
+			RoundAudio->PlayFestivalEffect(EScapegoatCue::CrowdGasp, 0.85f);
+		}
 		UE_LOG(LogKingdomJam, Display, TEXT("SG06 warning %.2fs: %s, %d winding guards"), GetElapsed(), GetHazardName(), WindingGuards.Num());
 	}
 }
@@ -640,4 +644,8 @@ void AScapegoatCourtyard::AdvanceHazard()
 		PursuitAvailableAt = NextWarningAt + GuardPursuitDelay;
 	}
 	RoundAudio->RequestVoice(EScapegoatCue::Recover);
+	if (WarningPhase == Phase)
+	{
+		RoundAudio->PlayFestivalEffect(EScapegoatCue::CrowdCheer, 0.9f);
+	}
 }

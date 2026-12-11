@@ -26,6 +26,20 @@ namespace
 		default:                      return 0;
 		}
 	}
+
+	int32 FestivalAccentPriority(EScapegoatCue Cue)
+	{
+		switch (Cue)
+		{
+		case EScapegoatCue::FestivalBell:    return 100;
+		case EScapegoatCue::CatapultLaunch:
+		case EScapegoatCue::HayLanding:      return 95;
+		case EScapegoatCue::RoyalFanfare:    return 85;
+		case EScapegoatCue::KingFall:        return 75;
+		case EScapegoatCue::CatapultCrank:   return 50;
+		default:                           return 0;
+		}
+	}
 }
 
 UScapegoatAudio::UScapegoatAudio()
@@ -34,7 +48,8 @@ UScapegoatAudio::UScapegoatAudio()
 
 	const auto AddCue = [&](EScapegoatCue Cue, const TCHAR* Name)
 	{
-		const FString Path = FString::Printf(TEXT("/Game/Scapegoat/Audio/%s.%s"), Name, Name);
+		const TCHAR* Folder = Cue >= EScapegoatCue::FestivalBell ? TEXT("Festival/") : TEXT("");
+		const FString Path = FString::Printf(TEXT("/Game/Scapegoat/Audio/%s%s.%s"), Folder, Name, Name);
 		Cues.Add(Cue, ConstructorHelpers::FObjectFinder<USoundWave>(*Path).Object);
 	};
 	AddCue(EScapegoatCue::Headbutt, TEXT("SFX_Headbutt"));
@@ -54,6 +69,15 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::Catapult, TEXT("VO_King_Catapult"));
 	AddCue(EScapegoatCue::Launch, TEXT("VO_King_Launch"));
 	AddCue(EScapegoatCue::FinalBeat, TEXT("VO_King_Final"));
+	AddCue(EScapegoatCue::FestivalBell, TEXT("SFX_Festival_Bell"));
+	AddCue(EScapegoatCue::RoyalFanfare, TEXT("SFX_Royal_Fanfare"));
+	AddCue(EScapegoatCue::CrowdCheer, TEXT("SFX_Crowd_Cheer"));
+	AddCue(EScapegoatCue::CrowdGasp, TEXT("SFX_Crowd_Gasp"));
+	AddCue(EScapegoatCue::CatapultLaunch, TEXT("SFX_Catapult_Launch"));
+	AddCue(EScapegoatCue::CatapultCrank, TEXT("SFX_Catapult_Crank"));
+	AddCue(EScapegoatCue::HayLanding, TEXT("SFX_Hay_Landing"));
+	AddCue(EScapegoatCue::KingFall, TEXT("SFX_King_Fall"));
+	AddCue(EScapegoatCue::GoatAngry, TEXT("SFX_Goat_Angry"));
 }
 
 void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
@@ -67,32 +91,141 @@ void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
 #if WITH_DEV_AUTOMATION_TESTS
 	++EffectCounts.FindOrAdd(Cue);
 #endif
-	PlayEffect(Wave, Gain, Pitch);
+	UAudioComponent* Player = PlaySound(*Wave, EffectsVolume * Gain, Pitch);
+	UE_LOG(LogKingdomJam, Verbose, TEXT("SG05 AUDIO SFX %s submitted=%d"), *Wave->GetName(), Player != nullptr);
 }
 
-void UScapegoatAudio::PlayEffect(USoundBase* Wave, float Gain, float Pitch)
+UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch)
 {
-	if (bStopped || !Wave)
-	{
-		return;
-	}
-
 	Effects.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& Effect) { return !Effect.IsValid(); });
 	UAudioComponent* Player = nullptr;
-	if (EffectsVolume * Gain > 0.f)
+	if (Volume > 0.f)
 	{
-		Player = UGameplayStatics::SpawnSound2D(GetOwner(), Wave, EffectsVolume * Gain, Pitch);
+		Player = UGameplayStatics::SpawnSound2D(GetOwner(), &Wave, Volume, Pitch);
 		if (Player)
 		{
 			Player->bStopWhenOwnerDestroyed = true;
 			Effects.Add(Player);
 		}
 	}
-	UE_LOG(LogKingdomJam, Verbose, TEXT("SG05 AUDIO SFX %s submitted=%d"), *Wave->GetName(), Player != nullptr);
+	return Player;
+}
+
+void UScapegoatAudio::EnableFestivalAudio(float CrowdGain)
+{
+	bFestivalAudio = true;
+	FestivalCrowdGain = CrowdGain;
+}
+
+void UScapegoatAudio::PlayFestivalDay(int32 Day, USoundBase* BellOverride, float BellGain)
+{
+	OpeningFanfareAt = -1.0;
+	PlayFestivalEffect(EScapegoatCue::FestivalBell, BellGain, BellOverride);
+	if (Day == 1 && !bStopped && bFestivalAudio)
+	{
+		OpeningFanfareAt = FMath::Max(GetWorld()->GetTimeSeconds(), FestivalAccent.EndsAt);
+	}
+}
+
+bool UScapegoatAudio::PlayFestivalEffect(EScapegoatCue Cue, float Gain)
+{
+	return PlayFestivalEffect(Cue, Gain, nullptr);
+}
+
+bool UScapegoatAudio::PlayFestivalEffect(EScapegoatCue Cue, float Gain, USoundBase* Override)
+{
+	USoundBase* Wave = Override ? Override : Cues.FindRef(Cue).Get();
+	if (!bFestivalAudio || bStopped || !Wave || Cue < EScapegoatCue::FestivalBell)
+	{
+		return false;
+	}
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bCheer = Cue == EScapegoatCue::CrowdCheer;
+	const bool bGasp = Cue == EScapegoatCue::CrowdGasp;
+	const bool bCrowd = bCheer || bGasp;
+	const bool bAngry = Cue == EScapegoatCue::GoatAngry;
+	const bool bHeavy = Cue == EScapegoatCue::KingFall;
+	FFestivalPlayback& Channel = bCrowd ? FestivalCrowd : FestivalAccent;
+	const bool bRepeatedCrank = Channel.Cue == Cue && Cue == EScapegoatCue::CatapultCrank;
+	const bool bAccentBusy = !bCrowd && !bAngry && Now < Channel.EndsAt
+		&& !bRepeatedCrank && FestivalAccentPriority(Cue) <= FestivalAccentPriority(Channel.Cue);
+	if (bAccentBusy || (bCheer && Now < FMath::Max(NextFestivalCheerAt, Channel.EndsAt))
+		|| (bGasp && Now < FMath::Max(NextFestivalGaspAt, Channel.Cue == Cue ? Channel.EndsAt : 0.0))
+		|| (bHeavy && Now < NextKingFallAt))
+	{
+		return false;
+	}
+
+	const float Volume = EffectsVolume * FestivalEffectsVolume * Gain * (bCrowd ? FestivalCrowdGain : 1.f);
+	const float Duck = ActiveVoice != EScapegoatCue::None ? FestivalDialogueGain : 1.f;
+	bool bReplaced = false;
+	if (!bAngry)
+	{
+		if (UAudioComponent* Previous = Channel.Player.Get(); Previous && Previous->IsPlaying())
+		{
+			Previous->Stop();
+			bReplaced = true;
+		}
+	}
+	UAudioComponent* Player = PlaySound(*Wave, Volume * Duck, 1.f);
+	// Angry bleats share the existing goat bleat gate rather than interrupt a bell or mechanical cue.
+	if (!bAngry)
+	{
+		Channel = { Player, Cue, Now + Wave->GetDuration(), Volume };
+	}
+	if (bCheer)
+	{
+		NextFestivalCheerAt = Now + FestivalCheerCooldown;
+	}
+	if (bGasp)
+	{
+		NextFestivalGaspAt = Now + FestivalGaspCooldown;
+	}
+	if (bHeavy)
+	{
+		NextKingFallAt = Now + FestivalHeavyImpactCooldown;
+	}
+#if WITH_DEV_AUTOMATION_TESTS
+	++EffectCounts.FindOrAdd(Cue);
+#endif
+	UE_LOG(LogKingdomJam, Verbose, TEXT("SG12C FESTIVAL SFX %s submitted=%d replaced=%d volume=%.2f"),
+		*Wave->GetName(), Player != nullptr, bReplaced, Volume * Duck);
+	return true;
+}
+
+void UScapegoatAudio::ReactToBondDamage(float Damage, bool bFatal)
+{
+	if (bFatal || Damage >= FestivalMajorDamage)
+	{
+		PlayFestivalEffect(EScapegoatCue::CrowdGasp);
+	}
+}
+
+void UScapegoatAudio::UpdateFestivalMix()
+{
+	const bool bDucked = ActiveVoice != EScapegoatCue::None;
+	if (bDucked != bFestivalDucked)
+	{
+		bFestivalDucked = bDucked;
+		const float Gain = bDucked ? FestivalDialogueGain : 1.f;
+		for (const FFestivalPlayback* Channel : { &FestivalAccent, &FestivalCrowd })
+		{
+			if (UAudioComponent* Player = Channel->Player.Get())
+			{
+				Player->SetVolumeMultiplier(Channel->UnduckedVolume * Gain);
+			}
+		}
+	}
 }
 
 void UScapegoatAudio::PlayCrowdReaction(float Gain)
 {
+	if (bFestivalAudio)
+	{
+		PlayFestivalEffect(EScapegoatCue::CrowdCheer, Gain);
+		return;
+	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (!bStopped && Now >= NextCrowdAt)
 	{
@@ -101,7 +234,7 @@ void UScapegoatAudio::PlayCrowdReaction(float Gain)
 	}
 }
 
-bool UScapegoatAudio::TryBleat(float Gain)
+bool UScapegoatAudio::TryBleat(float Gain, bool bContextual)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (bStopped || Now < NextBleatAt)
@@ -109,6 +242,11 @@ bool UScapegoatAudio::TryBleat(float Gain)
 		return false;
 	}
 	NextBleatAt = Now + BleatCooldown;
+	if (bFestivalAudio && bContextual && ContextualBleats++ % FMath::Max(1, AngryBleatEvery) == 0
+		&& PlayFestivalEffect(EScapegoatCue::GoatAngry, Gain))
+	{
+		return true;
+	}
 	PlayEffect(EScapegoatCue::GoatBleat, Gain);
 	return true;
 }
@@ -186,6 +324,22 @@ void UScapegoatAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 			StartVoice(Queued, Now);
 		}
 	}
+	if (bFestivalAudio)
+	{
+		UpdateFestivalMix();
+		if (OpeningFanfareAt >= 0.0 && Now >= OpeningFanfareAt)
+		{
+			if (Now > OpeningFanfareAt + 9.0)
+			{
+				OpeningFanfareAt = -1.0;
+			}
+			else if (Now >= NextVoiceAt && PendingVoice == EScapegoatCue::None && Now >= FestivalAccent.EndsAt)
+			{
+				OpeningFanfareAt = -1.0;
+				PlayFestivalEffect(EScapegoatCue::RoyalFanfare, 0.86f);
+			}
+		}
+	}
 }
 
 void UScapegoatAudio::PlayInterruption(bool bGuard)
@@ -198,7 +352,7 @@ void UScapegoatAudio::PlayInterruption(bool bGuard)
 	const bool bComedyBeat = Interruptions++ % 3 == 0;
 	if (bComedyBeat)
 	{
-		TryBleat(0.65f);
+		TryBleat(0.65f, true);
 	}
 	if (bGuard || bComedyBeat)
 	{
@@ -246,6 +400,9 @@ void UScapegoatAudio::StopRound()
 		*GetNameSafe(Cues.FindRef(ActiveVoice).Get()), *GetNameSafe(Cues.FindRef(PendingVoice).Get()), Effects.Num());
 	PendingVoice = EScapegoatCue::None;
 	ActiveVoice = EScapegoatCue::None;
+	OpeningFanfareAt = -1.0;
+	FestivalAccent = {};
+	FestivalCrowd = {};
 	if (VoicePlayer)
 	{
 		VoicePlayer->Stop();

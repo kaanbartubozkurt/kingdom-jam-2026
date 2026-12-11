@@ -55,7 +55,7 @@ namespace
 			if (Step == EStep::Reset)
 			{
 				PreviousMode = Mode;
-				TapRestart(*Controller);
+				Tap(*Controller, EKeys::R);
 				Step = EStep::Opening;
 				return false;
 			}
@@ -65,6 +65,7 @@ namespace
 			}
 
 			AScapegoatKing& King = *const_cast<AScapegoatKing*>(Mode->GetKing());
+			UScapegoatAudio& Audio = *Mode->FindComponentByClass<UScapegoatAudio>();
 			const double Elapsed = 180.0 - Mode->GetTimeRemaining();
 			AStaticMeshActor* Opening = Find(*World, TEXT("ScapegoatFestivalPlaceholder"), TEXT("Day01"));
 			AStaticMeshActor* Duel = Find(*World, TEXT("ScapegoatFestivalPlaceholder"), TEXT("Day02"));
@@ -102,11 +103,28 @@ namespace
 				Test.TestTrue(TEXT("Goat exposes 65 percent health and Bruised condition"),
 					FMath::IsNearlyEqual(Mode->GetHealthFraction(), 0.65f)
 					&& Mode->GetGoatCondition() == EScapegoatGoatCondition::Bruised);
-				Step = EStep::StageOverlap;
+				Test.TestTrue(TEXT("The opening bell and damage gasp preserve the intro and queued damage line"),
+					Audio.GetEffectCount(EScapegoatCue::FestivalBell) == 1 && Audio.GetEffectCount(EScapegoatCue::CrowdGasp) == 1
+					&& Audio.GetActiveVoice() == EScapegoatCue::Intro && Audio.GetPendingVoice() == EScapegoatCue::Damage
+					&& Audio.IsOpeningFanfarePending() && Audio.GetEffectCount(EScapegoatCue::RoyalFanfare) == 0);
+				Tap(*Controller, EKeys::Q);
+				Step = EStep::BleatCooldown;
+				break;
+			case EStep::BleatCooldown:
+				if (Elapsed > 0.55)
+				{
+					Test.TestEqual(TEXT("A recent bond injury gives the first contextual Q one angry bleat"),
+						Audio.GetEffectCount(EScapegoatCue::GoatAngry), 1);
+					Tap(*Controller, EKeys::Q);
+					Step = EStep::StageOverlap;
+				}
 				break;
 			case EStep::StageOverlap:
 				if (Elapsed > 19.6)
 				{
+					Test.TestTrue(TEXT("The second Q respects the shared cooldown and the fanfare plays once"),
+						Audio.GetEffectCount(EScapegoatCue::GoatAngry) == 1 && Audio.GetEffectCount(EScapegoatCue::GoatBleat) == 0
+						&& Audio.GetEffectCount(EScapegoatCue::RoyalFanfare) == 1 && !Audio.IsOpeningFanfarePending());
 					MoveToFootprint(*Goat, CrateHome);
 					Step = EStep::PlayerOverlap;
 				}
@@ -180,24 +198,34 @@ namespace
 				if (Elapsed > 55.5)
 				{
 					PreviousMode = Mode;
-					TapRestart(*Controller);
+					Mode->RestartRound();
+					Test.TestTrue(TEXT("Restart stops the departed day's live audio before travel"), Audio.IsStopped());
 					Step = EStep::VerifyRestart;
 				}
 				break;
 			case EStep::VerifyRestart:
 			{
-				const UScapegoatAudio* Audio = Mode->FindComponentByClass<UScapegoatAudio>();
 				Test.TestTrue(TEXT("A restart during a transition opens a fresh Day 1 with fresh audio and HP"),
 					Mode->GetFestivalDay() == 1 && Elapsed < 1.f && Mode->GetHealthFraction() == 1.f
 					&& Mode->GetGoatCondition() == EScapegoatGoatCondition::Healthy
-					&& Mode->GetFestivalTransitionRemaining() > 0.f && Audio->GetEffectCount(EScapegoatCue::BondTransfer) == 0
-					&& Audio->GetEffectCount(EScapegoatCue::Crowd) == 1);
+					&& Mode->GetFestivalTransitionRemaining() > 0.f && Audio.GetEffectCount(EScapegoatCue::BondTransfer) == 0
+					&& Audio.GetEffectCount(EScapegoatCue::FestivalBell) == 1 && Audio.GetEffectCount(EScapegoatCue::RoyalFanfare) == 0
+					&& Audio.IsOpeningFanfarePending());
 				Test.TestTrue(TEXT("Restart restores the festival group and physics state at its original placement"),
 					HasCollision(*World, *Opening) && IsInactive(*Mode, *Duel) && IsInactive(*Mode, *Fire)
 					&& IsInactive(*Mode, *Child) && Duel->GetActorLocation().Equals(CrateHome, 2.f));
 				Test.AddInfo(TEXT("Day 2 collision was held until both characters cleared. Day 3 restart restored 100 HP and Day 1."));
-				return true;
+				PreviousMode = Mode;
+				Mode->RestartRound();
+				Test.TestTrue(TEXT("Restart cancels the previous opening's pending fanfare before travel"),
+					Audio.IsStopped() && Audio.GetEffectCount(EScapegoatCue::RoyalFanfare) == 0);
+				Step = EStep::VerifyPendingCleanup;
+				break;
 			}
+			case EStep::VerifyPendingCleanup:
+				Test.TestTrue(TEXT("The replacement world starts its own opening audio"),
+					Audio.GetEffectCount(EScapegoatCue::FestivalBell) == 1 && Audio.IsOpeningFanfarePending());
+				return true;
 			default:
 				break;
 			}
@@ -205,7 +233,11 @@ namespace
 		}
 
 	private:
-		enum class EStep : uint8 { Reset, Opening, StageOverlap, PlayerOverlap, KingOverlap, Duel, TrialByFire, Restart, VerifyRestart };
+		enum class EStep : uint8
+		{
+			Reset, Opening, BleatCooldown, StageOverlap, PlayerOverlap, KingOverlap, Duel, TrialByFire, Restart, VerifyRestart,
+			VerifyPendingCleanup
+		};
 
 		static AStaticMeshActor* Find(UWorld& World, FName Tag, FName AdditionalTag = NAME_None)
 		{
@@ -258,10 +290,10 @@ namespace
 				&& Wall.GetActor() && Wall.GetActor()->ActorHasTag(TEXT("CourtyardBoundary")));
 		}
 
-		static void TapRestart(APlayerController& Controller)
+		static void Tap(APlayerController& Controller, const FKey& Key)
 		{
-			Controller.InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, EKeys::R, IE_Pressed, 1.f, false, FPlatformTime::Cycles64()));
-			Controller.InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, EKeys::R, IE_Released, 0.f, false, FPlatformTime::Cycles64()));
+			Controller.InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, IE_Pressed, 1.f, false, FPlatformTime::Cycles64()));
+			Controller.InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, IE_Released, 0.f, false, FPlatformTime::Cycles64()));
 		}
 
 		static void MoveToFootprint(ACharacter& Character, const FVector& Position)
