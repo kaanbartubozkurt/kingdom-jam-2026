@@ -30,6 +30,7 @@ public:
 
 	void StartDemonstrating(AScapegoatGameMode& GameMode);
 	bool ReceiveHeadbutt(const FVector& LaunchVelocity);
+	bool ApplyPhysicalImpact(const FVector& LaunchVelocity);
 	bool TryInterrupt(bool bHitGuard);
 	bool CancelWarning();
 	float GetStateTimeRemaining() const;
@@ -52,6 +53,12 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
 	float GlancingKnockback = 135.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="1"))
+	float FreeShoveHorizontalScale = 0.74f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="1"))
+	float FreeShoveLiftScale = 0.62f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Demonstration", meta=(ClampMin="0.1"))
 	float DemonstrationFollowThrough = 0.65f;

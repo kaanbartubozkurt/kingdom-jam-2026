@@ -19,6 +19,7 @@ class AScapegoatCourtyard : public AScapegoatGameMode
 
 public:
 	AScapegoatCourtyard();
+	virtual void Tick(float DeltaSeconds) override;
 
 	virtual bool UsesSpatialDemonstrations() const override { return true; }
 	virtual bool IsGuardDemonstration() const override { return ActiveHazard == 0; }
@@ -35,6 +36,7 @@ protected:
 	virtual FTransform GetGoatStart() const override;
 	virtual void UpdateGuards() override;
 	virtual void FireHazard(AScapegoatKing& Target) override;
+	virtual void OnBondRecoil(const AScapegoatKing& Target) override;
 	virtual void AdvanceHazard() override;
 	virtual void OnKingPhaseChanged() override;
 	virtual bool TryInterruptGuard(ACharacter& Attacker) override;
@@ -47,13 +49,35 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard", meta=(ClampMin="1"))
 	float GuardReach = 238.f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="1", Units="cm/s"))
+	float MinimumPropImpactSpeed = 255.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="0", Units="cm/s"))
+	float MaxPropShoveSpeed = 440.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="0", Units="cm/s"))
+	float BondRecoilSpeed = 210.f;
+
 private:
+	struct FPropMotion
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Body;
+		FVector IncomingVelocity = FVector::ZeroVector;
+		float RestSeconds = 0.f;
+		TSet<TWeakObjectPtr<ACharacter>> StruckActors;
+	};
+
 	FVector FindAnchor(FName Tag) const;
 	FVector AtFloor(const FVector& Point, float HalfHeight) const;
 	double GetElapsed() const;
 	void RefreshSignals();
 	bool GuardInReach(const ACharacter* Attacker, const AScapegoatKing& Target) const;
 	bool GuardHasClearStrike(const ACharacter& Attacker, const AScapegoatKing& Target) const;
+	void RegisterImpactProp(AStaticMeshActor& Prop);
+
+	UFUNCTION()
+	void HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent,
+		FVector NormalImpulse, const FHitResult& Hit);
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACharacter> PatrolGuard;
@@ -70,6 +94,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> ConeMesh;
 
+	TArray<FPropMotion, TInlineAllocator<8>> PropMotion;
+	TMap<TWeakObjectPtr<ACharacter>, double> NextPropReactionAt;
 	FVector GuardPost;
 	FVector PatrolStart;
 	FVector PatrolTurn;

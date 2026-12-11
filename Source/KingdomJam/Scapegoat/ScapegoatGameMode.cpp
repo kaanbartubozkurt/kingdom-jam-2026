@@ -267,6 +267,7 @@ void AScapegoatGameMode::TryHeadbutt()
 
 	TSet<AActor*> HitActors;
 	bool bKingLaunched = false;
+	const bool bKingWasWarning = King->GetDemonstrationState() == EScapegoatKingState::Telegraph;
 	bool bGuardInterrupted = false;
 	bool bKingHit = false;
 	bool bPropHit = false;
@@ -341,7 +342,7 @@ void AScapegoatGameMode::TryHeadbutt()
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
 	}
-	if (bKingLaunched || bGuardInterrupted)
+	if ((bKingLaunched && bKingWasWarning) || bGuardInterrupted)
 	{
 		RoundAudio->PlayInterruption(bGuardInterrupted);
 	}
@@ -444,6 +445,7 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 		return 0.f;
 	}
 	Goat->ScapegoatHealth -= Actual;
+	OnBondRecoil(Target);
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT bond transferred %.0f; goat health %.0f"), Actual, Goat->ScapegoatHealth);
 	LastBondTransferAt = GetWorld()->GetTimeSeconds();
 	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.7f);

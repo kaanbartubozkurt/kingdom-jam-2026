@@ -106,7 +106,7 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 				EnterState(EScapegoatKingState::Telegraph, TelegraphDuration);
 			}
 		}
-		else if (bStateElapsed || IsMovementBlocked(Hazard))
+		else if (bStateElapsed || (GetCharacterMovement()->IsMovingOnGround() && IsMovementBlocked(Hazard)))
 		{
 			bAdvanceAfterRecovery = false;
 			EnterState(EScapegoatKingState::Recover, RecoveryDuration);
@@ -151,7 +151,7 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 			}
 			if (!Detour.IsEmpty())
 			{
-				if (IsMovementBlocked(Detour[0]))
+				if (GetCharacterMovement()->IsMovingOnGround() && IsMovementBlocked(Detour[0]))
 				{
 					PlanDetour();
 				}
@@ -183,12 +183,11 @@ float AScapegoatKing::TakeDamage(float DamageAmount, const FDamageEvent& DamageE
 
 bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 {
-	if (Prototype && Prototype->UsesSpatialDemonstrations() && State == EScapegoatKingState::Telegraph
-		&& !IsStaggerResistant())
+	if (Prototype && Prototype->UsesSpatialDemonstrations())
 	{
-		StaggerResistanceEndsAt = GetWorld()->GetTimeSeconds() + StaggerResistanceDuration;
-		LaunchCharacter(LaunchVelocity, true, true);
-		return true;
+		const FVector Shove = State == EScapegoatKingState::Telegraph ? LaunchVelocity
+			: LaunchVelocity * FVector(FreeShoveHorizontalScale, FreeShoveHorizontalScale, FreeShoveLiftScale);
+		return ApplyPhysicalImpact(Shove);
 	}
 	if (TryInterrupt(false))
 	{
@@ -200,6 +199,21 @@ bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 	const float Bump = IsStaggerResistant() ? GlancingKnockback * 0.4f : GlancingKnockback;
 	GetCharacterMovement()->AddImpulse(LaunchVelocity.GetSafeNormal2D() * Bump, true);
 	return false;
+}
+
+bool AScapegoatKing::ApplyPhysicalImpact(const FVector& LaunchVelocity)
+{
+	if (IsStaggerResistant())
+	{
+		GetCharacterMovement()->AddImpulse(LaunchVelocity.GetSafeNormal2D() * (GlancingKnockback * 0.4f), true);
+		return false;
+	}
+
+	// Physical staggering does not cancel the encounter or reset any of its timers.
+	StaggerResistanceEndsAt = GetWorld()->GetTimeSeconds() + StaggerResistanceDuration;
+	NextProgressCheck = 0.0;
+	LaunchCharacter(LaunchVelocity, true, true);
+	return true;
 }
 
 bool AScapegoatKing::TryInterrupt(bool bHitGuard)

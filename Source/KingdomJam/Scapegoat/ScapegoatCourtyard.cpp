@@ -32,6 +32,13 @@ namespace
 		}
 	}
 
+	void EnablePropContacts(ACharacter& Character)
+	{
+		Character.GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		// Moving bodies produce the reaction. Character movement does not continuously kick them.
+		Character.GetCharacterMovement()->bEnablePhysicsInteraction = false;
+	}
+
 	double PhaseEnd(ECourtyardPhase Phase)
 	{
 		switch (Phase)
@@ -102,39 +109,49 @@ void AScapegoatCourtyard::SpawnArena()
 	Hazards.Add(SpawnShape(CylinderMesh, FireStation + PadOffset,
 		FVector(FireRadius / 50.f, FireRadius / 50.f, 0.06f), FLinearColor(0.43f, 0.12f, 0.02f)));
 
-	const auto PlaceProp = [&](const FVector& Anchor, const FVector& Scale, bool bTable)
+	const auto PlaceProp = [&](const AActor& Anchor, const FVector& Scale, bool bTable)
 	{
 		const float HalfHeight = CubeMesh->GetBounds().BoxExtent.Z * Scale.Z;
-		const FLinearColor Color = bTable ? FLinearColor(0.62f, 0.32f, 0.12f) : FLinearColor(0.05f, 0.68f, 0.74f);
-		if (AStaticMeshActor* Prop = SpawnShape(CubeMesh, AtFloor(Anchor, HalfHeight + 3.f), Scale, Color, true))
+		FLinearColor Color = bTable ? FLinearColor(0.62f, 0.32f, 0.12f) : FLinearColor(0.05f, 0.68f, 0.74f);
+		if (Anchor.ActorHasTag(TEXT("ScapegoatDominoLead")))
 		{
+			Color = FLinearColor(0.12f, 0.86f, 0.53f);
+		}
+		else if (Anchor.ActorHasTag(TEXT("ScapegoatRamLead")))
+		{
+			Color = FLinearColor(0.87f, 0.43f, 0.11f);
+		}
+		if (AStaticMeshActor* Prop = SpawnShape(CubeMesh, AtFloor(Anchor.GetActorLocation(), HalfHeight + 3.f), Scale, Color, true))
+		{
+			Prop->Tags.Append(Anchor.Tags);
 			Prop->Tags.Add(bTable ? TEXT("ScapegoatTable") : TEXT("ScapegoatProp"));
 			UStaticMeshComponent* Body = Prop->GetStaticMeshComponent();
 			Body->SetMassOverrideInKg(NAME_None, bTable ? 32.f : 14.f, true);
 			Body->SetLinearDamping(bTable ? 0.28f : 0.1f);
 			Body->SetAngularDamping(0.45f);
+			RegisterImpactProp(*Prop);
 		}
 	};
-	TArray<FVector> CrateAnchors;
-	TArray<FVector> TableAnchors;
+	TArray<AActor*> CrateAnchors;
+	TArray<AActor*> TableAnchors;
 	for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
 	{
 		if (Actor->ActorHasTag(TEXT("PracticeCrate")))
 		{
-			CrateAnchors.Add(Actor->GetActorLocation());
+			CrateAnchors.Add(*Actor);
 		}
 		else if (Actor->ActorHasTag(TEXT("PracticeTable")))
 		{
-			TableAnchors.Add(Actor->GetActorLocation());
+			TableAnchors.Add(*Actor);
 		}
 	}
-	for (const FVector& Anchor : CrateAnchors)
+	for (const AActor* Anchor : CrateAnchors)
 	{
-		PlaceProp(Anchor, FVector(0.64f), false);
+		PlaceProp(*Anchor, FVector(0.64f), false);
 	}
-	for (const FVector& Anchor : TableAnchors)
+	for (const AActor* Anchor : TableAnchors)
 	{
-		PlaceProp(Anchor, FVector(1.48f, 0.72f, 0.67f), true);
+		PlaceProp(*Anchor, FVector(1.48f, 0.72f, 0.67f), true);
 	}
 
 	const float GuardHeight = GetDefault<ACharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.f;
@@ -147,6 +164,14 @@ void AScapegoatCourtyard::SpawnArena()
 	const float KingHeight = KingClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FVector KingStart = AtFloor(FindAnchor(TEXT("KingStart")), KingHeight + 2.f);
 	King = GetWorld()->SpawnActor<AScapegoatKing>(KingClass, KingStart, FRotator(0.f, -90.f, 0.f));
+	if (Guard)
+	{
+		EnablePropContacts(*Guard);
+	}
+	if (King)
+	{
+		EnablePropContacts(*King);
+	}
 
 	if (ConeMesh)
 	{
@@ -166,6 +191,112 @@ void AScapegoatCourtyard::SpawnArena()
 	UE_LOG(LogKingdomJam, Display, TEXT("SG06 courtyard starts: goat %s, king %s, guard pad %s, fire pad %s, %d crates and %d tables"),
 		*Goat->GetActorLocation().ToCompactString(), *KingStart.ToCompactString(),
 		*GuardStation.ToCompactString(), *FireStation.ToCompactString(), CrateAnchors.Num(), TableAnchors.Num());
+}
+
+void AScapegoatCourtyard::RegisterImpactProp(AStaticMeshActor& Prop)
+{
+	UStaticMeshComponent* Body = Prop.GetStaticMeshComponent();
+	Body->SetNotifyRigidBodyCollision(true);
+	Body->SetUseCCD(true);
+	Body->OnComponentHit.AddDynamic(this, &AScapegoatCourtyard::HandlePropHit);
+	PropMotion.AddDefaulted_GetRef().Body = Body;
+}
+
+void AScapegoatCourtyard::Tick(float DeltaSeconds)
+{
+	if (GetRoundState() == EScapegoatRound::Playing)
+	{
+		for (FPropMotion& Motion : PropMotion)
+		{
+			if (UStaticMeshComponent* Body = Motion.Body.Get())
+			{
+				// Sample before the physics step so a contact can use the velocity before the solver slowed the body.
+				Motion.IncomingVelocity = Body->GetPhysicsLinearVelocity();
+				if (Motion.IncomingVelocity.SizeSquared2D() < FMath::Square(110.f))
+				{
+					Motion.RestSeconds += DeltaSeconds;
+					if (Motion.RestSeconds >= 0.23f)
+					{
+						Motion.StruckActors.Reset();
+					}
+				}
+				else
+				{
+					Motion.RestSeconds = 0.f;
+				}
+			}
+		}
+	}
+	Super::Tick(DeltaSeconds);
+}
+
+void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComponent, FVector, const FHitResult&)
+{
+	if (GetRoundState() != EScapegoatRound::Playing || !IsValid(OtherActor))
+	{
+		return;
+	}
+	ACharacter* Target = Cast<ACharacter>(OtherActor);
+	if (!Target || OtherComponent != Target->GetCapsuleComponent())
+	{
+		return;
+	}
+	FPropMotion* Motion = PropMotion.FindByPredicate([HitComponent](const FPropMotion& Candidate)
+	{
+		return Candidate.Body.Get() == HitComponent;
+	});
+	const double Now = GetWorld()->GetTimeSeconds();
+	const TWeakObjectPtr<ACharacter> TargetKey(Target);
+	if (!Motion || Motion->StruckActors.Contains(TargetKey) || Now < NextPropReactionAt.FindRef(TargetKey))
+	{
+		return;
+	}
+
+	const FVector Toward = (Target->GetActorLocation() - HitComponent->GetComponentLocation()).GetSafeNormal2D();
+	const float ApproachSpeed = FVector::DotProduct(Motion->IncomingVelocity, Toward);
+	if (ApproachSpeed < MinimumPropImpactSpeed)
+	{
+		return;
+	}
+	// One reaction per body and recipient until the body settles, plus a short shared receiver cooldown.
+	Motion->StruckActors.Add(TargetKey);
+	NextPropReactionAt.FindOrAdd(TargetKey) = Now + 0.48;
+	const float Speed = FMath::Min(ApproachSpeed * 0.77f, MaxPropShoveSpeed);
+	const FVector Shove = Toward * Speed + FVector(0.f, 0.f, 126.f);
+	if (Target == King)
+	{
+		King->ApplyPhysicalImpact(Shove);
+		ShowFeedback(TEXT("PROP HIT THE KING"), Cleared);
+	}
+	else if (Target == Goat)
+	{
+		const float Lift = Goat->GetCharacterMovement()->IsMovingOnGround() ? 70.f : 0.f;
+		Goat->GetCharacterMovement()->AddImpulse(Toward * FMath::Min(Speed, 180.f) + FVector(0.f, 0.f, Lift), true);
+		ShowFeedback(TEXT("BUMPED BY A PROP"), Cleared);
+	}
+	else
+	{
+		const bool bInterrupted = TryInterruptGuard(*Target);
+		Target->LaunchCharacter(Shove, true, true);
+		if (bInterrupted)
+		{
+			RoundAudio->PlayInterruption(true);
+		}
+		ShowFeedback(bInterrupted ? TEXT("PROP INTERRUPTED THE GUARD") : TEXT("PROP HIT THE GUARD"), Cleared);
+	}
+	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.75f);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG07 physical prop contact: %s -> %s at %.0f cm/s"),
+		*HitComponent->GetOwner()->GetName(), *Target->GetName(), ApproachSpeed);
+}
+
+void AScapegoatCourtyard::OnBondRecoil(const AScapegoatKing& Target)
+{
+	const FVector Away = (Goat->GetActorLocation() - Target.GetActorLocation()).GetSafeNormal2D();
+	const FVector Direction = Away.IsNearlyZero() ? -Goat->GetActorForwardVector() : Away;
+	UCharacterMovementComponent* Movement = Goat->GetCharacterMovement();
+	const float Lift = Movement->IsMovingOnGround() ? 94.f : 0.f;
+	Movement->AddImpulse(Direction * BondRecoilSpeed + FVector(0.f, 0.f, Lift), true);
 }
 
 double AScapegoatCourtyard::GetElapsed() const
@@ -211,6 +342,7 @@ void AScapegoatCourtyard::UpdateGuards()
 		PatrolArmor = Armor;
 		if (PatrolGuard)
 		{
+			EnablePropContacts(*PatrolGuard);
 			UCharacterMovementComponent* Movement = PatrolGuard->GetCharacterMovement();
 			Movement->MaxWalkSpeed = 415.f;
 			Movement->bOrientRotationToMovement = true;

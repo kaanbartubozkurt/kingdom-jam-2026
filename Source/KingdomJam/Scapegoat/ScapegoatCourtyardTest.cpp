@@ -335,7 +335,8 @@ namespace
 
 		void CheckGeometry(UWorld& World, const AKingdomJamCharacter& Goat, const AScapegoatKing& King)
 		{
-			const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatArenaTest), false, &Goat);
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatArenaTest), false, &Goat);
+			Query.AddIgnoredActor(&King);
 			FHitResult Hit;
 			const bool bFloor = World.LineTraceSingleByChannel(Hit, FVector(0.f, 0.f, 160.f), FVector(0.f, 0.f, -100.f), ECC_Pawn, Query);
 			Test.TestTrue(TEXT("Pawn collision finds the flat floor at world Z=0"), bFloor && Hit.GetActor()

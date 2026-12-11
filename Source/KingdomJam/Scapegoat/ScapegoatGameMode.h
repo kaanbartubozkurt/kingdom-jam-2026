@@ -105,6 +105,7 @@ protected:
 	virtual FTransform GetGoatStart() const;
 	virtual void UpdateGuards();
 	virtual void FireHazard(AScapegoatKing& Target);
+	virtual void OnBondRecoil(const AScapegoatKing& Target) {}
 	virtual void AdvanceHazard();
 	virtual void OnKingPhaseChanged();
 	virtual bool TryInterruptGuard(ACharacter& Attacker);
