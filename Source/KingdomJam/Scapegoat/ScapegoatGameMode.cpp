@@ -62,10 +62,9 @@ void AScapegoatGameMode::StartPlay()
 		return;
 	}
 
-	// This lane sits east of the template's central ramps and inside its outer wall.
-	const FRotator SpawnYaw(0.f, 90.f, 0.f);
-	Goat->SetActorLocationAndRotation(FVector(940.f, -555.f, 100.f), SpawnYaw, false, nullptr, ETeleportType::TeleportPhysics);
-	Controller->SetControlRotation(FRotator(-7.f, SpawnYaw.Yaw, 0.f));
+	const FTransform Spawn = GetGoatStart();
+	Goat->SetActorLocationAndRotation(Spawn.GetLocation(), Spawn.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	Controller->SetControlRotation(FRotator(-7.f, Spawn.Rotator().Yaw, 0.f));
 	Goat->ScapegoatHealth = StartingHealth;
 	if (UCameraComponent* Camera = Goat->GetFollowCamera())
 	{
@@ -92,6 +91,11 @@ void AScapegoatGameMode::StartPlay()
 	RoundAudio->RequestVoice(EScapegoatCue::Intro);
 }
 
+FTransform AScapegoatGameMode::GetGoatStart() const
+{
+	return FTransform(FRotator(0.f, 90.f, 0.f), FVector(940.f, -555.f, 100.f));
+}
+
 void AScapegoatGameMode::SpawnArena()
 {
 	Hazards.Add(SpawnShape(CylinderMesh, FVector(1200.f, 110.f, 6.f), FVector(2.5f, 2.5f, 0.12f), HazardActive));
@@ -109,27 +113,37 @@ void AScapegoatGameMode::SpawnArena()
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	King = GetWorld()->SpawnActor<AScapegoatKing>(KingClass, FVector(1200.f, -270.f, 94.f), FRotator(0.f, 90.f, 0.f), Spawn);
 
-	Guard = GetWorld()->SpawnActor<ACharacter>(ACharacter::StaticClass(), GuardPost, FRotator(0.f, -90.f, 0.f), Spawn);
-	if (Guard)
+	UStaticMeshComponent* Armor = nullptr;
+	Guard = SpawnGuard(GuardPost, Armor);
+	GuardArmor = Armor;
+}
+
+ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor)
+{
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	ACharacter* NewGuard = GetWorld()->SpawnActor<ACharacter>(ACharacter::StaticClass(), Location, FRotator(0.f, -90.f, 0.f), Spawn);
+	if (NewGuard)
 	{
-		Guard->AutoPossessAI = EAutoPossessAI::Disabled;
-		UCharacterMovementComponent* GuardMovement = Guard->GetCharacterMovement();
+		NewGuard->AutoPossessAI = EAutoPossessAI::Disabled;
+		UCharacterMovementComponent* GuardMovement = NewGuard->GetCharacterMovement();
 		GuardMovement->bRunPhysicsWithNoController = true;
 		GuardMovement->MaxWalkSpeed = 300.f;
 		GuardMovement->SetDefaultMovementMode();
-		Guard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		Guard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-		Guard->Tags.Add(TEXT("ScapegoatGuard"));
-		GuardArmor = NewObject<UStaticMeshComponent>(Guard, TEXT("GuardArmor"));
-		Guard->AddInstanceComponent(GuardArmor);
-		GuardArmor->SetupAttachment(Guard->GetRootComponent());
-		GuardArmor->SetStaticMesh(CubeMesh);
-		GuardArmor->SetMaterial(0, ShapeMaterial);
-		GuardArmor->SetRelativeScale3D(FVector(0.68f, 0.65f, 1.65f));
-		GuardArmor->SetCollisionProfileName(TEXT("NoCollision"));
-		GuardArmor->RegisterComponent();
-		GuardArmor->SetVectorParameterValueOnMaterials(TintParameter, FVector(GuardPurple));
+		NewGuard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		NewGuard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+		NewGuard->Tags.Add(TEXT("ScapegoatGuard"));
+		OutArmor = NewObject<UStaticMeshComponent>(NewGuard, TEXT("GuardArmor"));
+		NewGuard->AddInstanceComponent(OutArmor);
+		OutArmor->SetupAttachment(NewGuard->GetRootComponent());
+		OutArmor->SetStaticMesh(CubeMesh);
+		OutArmor->SetMaterial(0, ShapeMaterial);
+		OutArmor->SetRelativeScale3D(FVector(0.68f, 0.65f, 1.65f));
+		OutArmor->SetCollisionProfileName(TEXT("NoCollision"));
+		OutArmor->RegisterComponent();
+		OutArmor->SetVectorParameterValueOnMaterials(TintParameter, FVector(GuardPurple));
 	}
+	return NewGuard;
 }
 
 AStaticMeshActor* AScapegoatGameMode::SpawnShape(UStaticMesh* Mesh, const FVector& Location,
@@ -162,8 +176,25 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 	{
 		FinishRound(EScapegoatRound::Victory);
 	}
-	if (RoundState == EScapegoatRound::Playing && IsValid(Guard) && IsValid(King)
-		&& !(IsGuardDemonstration() && King->GetDemonstrationState() == EScapegoatKingState::Telegraph))
+	if (RoundState == EScapegoatRound::Playing)
+	{
+		UpdateGuards();
+	}
+	if (!Feedback.IsEmpty() && GetWorld()->GetTimeSeconds() >= FeedbackEndsAt)
+	{
+		Feedback.Reset();
+	}
+}
+
+bool AScapegoatGameMode::IsGuardWindingUp(const ACharacter& Attacker) const
+{
+	return &Attacker == Guard && IsGuardDemonstration() && IsValid(King)
+		&& King->GetDemonstrationState() == EScapegoatKingState::Telegraph;
+}
+
+void AScapegoatGameMode::UpdateGuards()
+{
+	if (IsValid(Guard) && !IsGuardWindingUp(*Guard))
 	{
 		const FVector ToPost = GuardPost - Guard->GetActorLocation();
 		if (ToPost.SizeSquared2D() > FMath::Square(26.f))
@@ -171,10 +202,11 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 			Guard->AddMovementInput(ToPost.GetSafeNormal2D());
 		}
 	}
-	if (!Feedback.IsEmpty() && GetWorld()->GetTimeSeconds() >= FeedbackEndsAt)
-	{
-		Feedback.Reset();
-	}
+}
+
+bool AScapegoatGameMode::TryInterruptGuard(ACharacter& Attacker)
+{
+	return &Attacker == Guard && King->TryInterrupt(true);
 }
 
 float AScapegoatGameMode::GetTimeRemaining() const
@@ -234,7 +266,7 @@ void AScapegoatGameMode::TryHeadbutt()
 		FCollisionShape::MakeSphere(HeadbuttRadius), Query);
 
 	TSet<AActor*> HitActors;
-	bool bKingInterrupted = false;
+	bool bKingLaunched = false;
 	bool bGuardInterrupted = false;
 	bool bKingHit = false;
 	bool bPropHit = false;
@@ -261,18 +293,18 @@ void AScapegoatGameMode::TryHeadbutt()
 			if (Character == King.Get())
 			{
 				bKingHit = true;
-				bKingInterrupted = King->ReceiveHeadbutt(Knockback);
+				bKingLaunched = King->ReceiveHeadbutt(Knockback);
 			}
-			else if (Character == Guard.Get())
+			else if (Character->ActorHasTag(TEXT("ScapegoatGuard")))
 			{
-				bGuardInterrupted = King->TryInterrupt(true);
-				if (bGuardInterrupted)
+				if (TryInterruptGuard(*Character))
 				{
-					Guard->LaunchCharacter(Knockback, true, true);
+					bGuardInterrupted = true;
+					Character->LaunchCharacter(Knockback, true, true);
 				}
 				else
 				{
-					Guard->GetCharacterMovement()->AddImpulse(Forward * (CharacterKnockback * 0.28f), true);
+					Character->GetCharacterMovement()->AddImpulse(Forward * (CharacterKnockback * 0.28f), true);
 				}
 			}
 			else
@@ -282,7 +314,8 @@ void AScapegoatGameMode::TryHeadbutt()
 		}
 		else if (Component->IsSimulatingPhysics(Hit.BoneName))
 		{
-			const FVector Impulse = (Forward + FVector(0.f, 0.f, 0.27f)).GetSafeNormal() * PropImpulseStrength;
+			const float Weight = Target->ActorHasTag(TEXT("ScapegoatTable")) ? 0.6f : 1.f;
+			const FVector Impulse = (Forward + FVector(0.f, 0.f, 0.27f)).GetSafeNormal() * (PropImpulseStrength * Weight);
 			Component->AddImpulse(Impulse, Hit.BoneName, true);
 			bPropHit = true;
 		}
@@ -299,16 +332,16 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 
 	LastImpactAt = GetWorld()->GetTimeSeconds();
-	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bKingInterrupted ? 1.f : 0.9f);
+	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bKingLaunched ? 1.f : 0.9f);
 	if (bPropHit)
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.85f);
 	}
-	if (bKingInterrupted)
+	if (bKingLaunched)
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
 	}
-	if (bKingInterrupted || bGuardInterrupted)
+	if (bKingLaunched || bGuardInterrupted)
 	{
 		RoundAudio->PlayInterruption(bGuardInterrupted);
 	}
@@ -322,7 +355,11 @@ void AScapegoatGameMode::TryHeadbutt()
 		ShowFeedback(TEXT("GUARD INTERRUPTED"), Cyan);
 		UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT headbutt intercepted the guard"));
 	}
-	else if (bKingInterrupted)
+	else if (bKingLaunched && UsesSpatialDemonstrations())
+	{
+		ShowFeedback(TEXT("KING SHOVED"), Cyan);
+	}
+	else if (bKingLaunched)
 	{
 		ShowFeedback(TEXT("DEMONSTRATION INTERRUPTED"), Cyan);
 		UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT headbutt interrupted the king"));
@@ -331,7 +368,8 @@ void AScapegoatGameMode::TryHeadbutt()
 	{
 		ShowFeedback(TEXT("CLONK!  THE KING IS BRACED"), Cyan);
 	}
-	else if (bKingHit && IsGuardDemonstration() && King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
+	else if (!UsesSpatialDemonstrations() && bKingHit && IsGuardDemonstration()
+		&& King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
 	{
 		ShowFeedback(TEXT("CLONK!  HEADBUTT THE GUARD"), Cyan);
 	}
@@ -448,6 +486,11 @@ void AScapegoatGameMode::RestartRound()
 		RoundState = EScapegoatRound::Restarting;
 		RoundAudio->StopRound();
 		LastBondTransferAt = -1.0;
-		UGameplayStatics::OpenLevel(this, FName(ArenaMap), true, TEXT("game=Scapegoat"));
+		UGameplayStatics::OpenLevel(this, GetArenaMap(), true, GetArenaOptions());
 	}
+}
+
+FName AScapegoatGameMode::GetArenaMap() const
+{
+	return FName(ArenaMap);
 }

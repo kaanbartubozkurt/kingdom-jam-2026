@@ -50,6 +50,12 @@ void AScapegoatKing::StartDemonstrating(AScapegoatGameMode& GameMode)
 {
 	Prototype = &GameMode;
 	LaneCenterX = GetActorLocation().X;
+	if (Prototype->UsesSpatialDemonstrations())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = 320.f;
+		ApproachTimeout = 8.f;
+	}
+	LastApproachTarget = Prototype->GetHazardLocation();
 	TInlineComponentArray<UStaticMeshComponent*> Shapes(this);
 	for (UStaticMeshComponent* Shape : Shapes)
 	{
@@ -71,17 +77,34 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 		return;
 	}
 
+	const FVector Hazard = Prototype->GetHazardLocation();
+	if (Prototype->UsesSpatialDemonstrations() && (State == EScapegoatKingState::Approach || !Detour.IsEmpty())
+		&& !LastApproachTarget.Equals(Hazard))
+	{
+		LastApproachTarget = Hazard;
+		Detour.Reset();
+		EnterState(EScapegoatKingState::Approach, ApproachTimeout);
+	}
+
 	const bool bStateElapsed = GetStateTimeRemaining() <= 0.f;
 	switch (State)
 	{
 	case EScapegoatKingState::Approach:
 	{
-		const FVector Hazard = Prototype->GetHazardLocation();
+		if (!Prototype->CanApproachStation())
+		{
+			StateEndsAt = GetWorld()->GetTimeSeconds() + ApproachTimeout;
+			NextProgressCheck = 0.0;
+			break;
+		}
 		const FVector ToHazard = Hazard - GetActorLocation();
 		if (ToHazard.SizeSquared2D() <= FMath::Square(45.f) && GetCharacterMovement()->IsMovingOnGround())
 		{
 			GetCharacterMovement()->StopMovementImmediately();
-			EnterState(EScapegoatKingState::Telegraph, TelegraphDuration);
+			if (Prototype->CanBeginWarning())
+			{
+				EnterState(EScapegoatKingState::Telegraph, TelegraphDuration);
+			}
 		}
 		else if (bStateElapsed || IsMovementBlocked(Hazard))
 		{
@@ -160,6 +183,13 @@ float AScapegoatKing::TakeDamage(float DamageAmount, const FDamageEvent& DamageE
 
 bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 {
+	if (Prototype && Prototype->UsesSpatialDemonstrations() && State == EScapegoatKingState::Telegraph
+		&& !IsStaggerResistant())
+	{
+		StaggerResistanceEndsAt = GetWorld()->GetTimeSeconds() + StaggerResistanceDuration;
+		LaunchCharacter(LaunchVelocity, true, true);
+		return true;
+	}
 	if (TryInterrupt(false))
 	{
 		LaunchCharacter(LaunchVelocity, true, true);
@@ -174,13 +204,22 @@ bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 
 bool AScapegoatKing::TryInterrupt(bool bHitGuard)
 {
-	if (State != EScapegoatKingState::Telegraph || IsStaggerResistant()
+	if (State != EScapegoatKingState::Telegraph || IsStaggerResistant() || Prototype->UsesSpatialDemonstrations()
 		|| Prototype->IsGuardDemonstration() != bHitGuard)
 	{
 		return false;
 	}
 
 	StaggerResistanceEndsAt = GetWorld()->GetTimeSeconds() + StaggerResistanceDuration;
+	return CancelWarning();
+}
+
+bool AScapegoatKing::CancelWarning()
+{
+	if (State != EScapegoatKingState::Telegraph)
+	{
+		return false;
+	}
 	EnterState(EScapegoatKingState::Interrupted, InterruptedDuration);
 	return true;
 }

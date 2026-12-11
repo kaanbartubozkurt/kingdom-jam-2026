@@ -31,8 +31,10 @@ public:
 	void StartDemonstrating(AScapegoatGameMode& GameMode);
 	bool ReceiveHeadbutt(const FVector& LaunchVelocity);
 	bool TryInterrupt(bool bHitGuard);
+	bool CancelWarning();
 	float GetStateTimeRemaining() const;
 	float GetWarningFraction() const;
+	float GetWarningDuration() const { return TelegraphDuration; }
 	bool IsStaggerResistant() const;
 
 	UFUNCTION(BlueprintPure, Category="Demonstration")
@@ -75,5 +77,6 @@ private:
 	float DistanceAtLastCheck = 0.f;
 	bool bAdvanceAfterRecovery = false;
 	float LaneCenterX = 0.f;
+	FVector LastApproachTarget = FVector::ZeroVector;
 	TArray<FVector, TInlineAllocator<4>> Detour;
 };

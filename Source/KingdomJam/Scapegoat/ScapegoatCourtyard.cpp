@@ -1,0 +1,435 @@
+#include "ScapegoatCourtyard.h"
+
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "KingdomJam.h"
+#include "KingdomJamCharacter.h"
+#include "ScapegoatAudio.h"
+#include "ScapegoatKing.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float GuardPostDistance = 174.f;
+	constexpr float GuardChestOffset = 38.f;
+	const FName Tint(TEXT("Color"));
+	const FLinearColor SignalGold(1.f, 0.67f, 0.06f);
+	const FLinearColor SignalFire(1.f, 0.12f, 0.015f);
+	const FLinearColor Cleared(0.35f, 0.87f, 0.78f);
+
+	void WalkTo(ACharacter& Guard, const FVector& Position)
+	{
+		const FVector Delta = Position - Guard.GetActorLocation();
+		if (Delta.SizeSquared2D() > FMath::Square(23.f))
+		{
+			Guard.AddMovementInput(Delta.GetSafeNormal2D());
+		}
+	}
+
+	double PhaseEnd(ECourtyardPhase Phase)
+	{
+		switch (Phase)
+		{
+		case ECourtyardPhase::Practice: return 10.0;
+		case ECourtyardPhase::Guard: return 25.0;
+		case ECourtyardPhase::Fire: return 40.0;
+		case ECourtyardPhase::Patrol: return 55.0;
+		case ECourtyardPhase::Finale: return 75.0;
+		}
+		return 75.0;
+	}
+}
+
+AScapegoatCourtyard::AScapegoatCourtyard()
+{
+	RoundDuration = 75.f;
+	PropImpulseStrength = 750.f;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	ConeMesh = Cone.Object;
+}
+
+FName AScapegoatCourtyard::GetArenaMap() const
+{
+	return TEXT("/Game/Scapegoat/Lvl_ScapegoatCourtyard");
+}
+
+FVector AScapegoatCourtyard::FindAnchor(FName Tag) const
+{
+	for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
+	{
+		if (Actor->ActorHasTag(Tag))
+		{
+			return Actor->GetActorLocation();
+		}
+	}
+	UE_LOG(LogKingdomJam, Error, TEXT("SG06 missing arena anchor %s"), *Tag.ToString());
+	return FVector::ZeroVector;
+}
+
+FVector AScapegoatCourtyard::AtFloor(const FVector& Point, float HalfHeight) const
+{
+	FHitResult Hit;
+	const FCollisionObjectQueryParams Floor(ECC_WorldStatic);
+	const FVector High = Point + FVector(0.f, 0.f, 170.f);
+	const FVector Low = Point - FVector(0.f, 0.f, 170.f);
+	if (GetWorld()->LineTraceSingleByObjectType(Hit, High, Low, Floor)
+		&& Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("CourtyardFloor")))
+	{
+		return FVector(Point.X, Point.Y, Hit.ImpactPoint.Z + HalfHeight);
+	}
+	UE_LOG(LogKingdomJam, Error, TEXT("SG06 no courtyard floor at %s"), *Point.ToCompactString());
+	return Point + FVector(0.f, 0.f, HalfHeight);
+}
+
+FTransform AScapegoatCourtyard::GetGoatStart() const
+{
+	const float HalfHeight = Goat->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	return FTransform(FRotator(0.f, 90.f, 0.f), AtFloor(FindAnchor(TEXT("GoatStart")), HalfHeight + 2.f));
+}
+
+void AScapegoatCourtyard::SpawnArena()
+{
+	const FVector GuardStation = AtFloor(FindAnchor(TEXT("GuardStation")), 0.f);
+	const FVector FireStation = AtFloor(FindAnchor(TEXT("FireStation")), 0.f);
+	const FVector PadOffset(0.f, 0.f, 3.f);
+	Hazards.Add(SpawnShape(CylinderMesh, GuardStation + PadOffset, FVector(3.2f, 3.2f, 0.06f), FLinearColor(0.10f, 0.33f, 0.57f)));
+	Hazards.Add(SpawnShape(CylinderMesh, FireStation + PadOffset,
+		FVector(FireRadius / 50.f, FireRadius / 50.f, 0.06f), FLinearColor(0.43f, 0.12f, 0.02f)));
+
+	const auto PlaceProp = [&](const FVector& Anchor, const FVector& Scale, bool bTable)
+	{
+		const float HalfHeight = CubeMesh->GetBounds().BoxExtent.Z * Scale.Z;
+		const FLinearColor Color = bTable ? FLinearColor(0.62f, 0.32f, 0.12f) : FLinearColor(0.05f, 0.68f, 0.74f);
+		if (AStaticMeshActor* Prop = SpawnShape(CubeMesh, AtFloor(Anchor, HalfHeight + 3.f), Scale, Color, true))
+		{
+			Prop->Tags.Add(bTable ? TEXT("ScapegoatTable") : TEXT("ScapegoatProp"));
+			UStaticMeshComponent* Body = Prop->GetStaticMeshComponent();
+			Body->SetMassOverrideInKg(NAME_None, bTable ? 32.f : 14.f, true);
+			Body->SetLinearDamping(bTable ? 0.28f : 0.1f);
+			Body->SetAngularDamping(0.45f);
+		}
+	};
+	TArray<FVector> CrateAnchors;
+	TArray<FVector> TableAnchors;
+	for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
+	{
+		if (Actor->ActorHasTag(TEXT("PracticeCrate")))
+		{
+			CrateAnchors.Add(Actor->GetActorLocation());
+		}
+		else if (Actor->ActorHasTag(TEXT("PracticeTable")))
+		{
+			TableAnchors.Add(Actor->GetActorLocation());
+		}
+	}
+	for (const FVector& Anchor : CrateAnchors)
+	{
+		PlaceProp(Anchor, FVector(0.64f), false);
+	}
+	for (const FVector& Anchor : TableAnchors)
+	{
+		PlaceProp(Anchor, FVector(1.48f, 0.72f, 0.67f), true);
+	}
+
+	const float GuardHeight = GetDefault<ACharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.f;
+	GuardPost = AtFloor(GuardStation - FVector(GuardPostDistance, 0.f, 0.f), GuardHeight);
+	PatrolStart = AtFloor(FindAnchor(TEXT("PatrolStart")), GuardHeight);
+	PatrolTurn = AtFloor(FindAnchor(TEXT("PatrolTurn")), GuardHeight);
+	UStaticMeshComponent* Armor = nullptr;
+	Guard = SpawnGuard(GuardPost, Armor);
+	GuardArmor = Armor;
+	const float KingHeight = KingClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector KingStart = AtFloor(FindAnchor(TEXT("KingStart")), KingHeight + 2.f);
+	King = GetWorld()->SpawnActor<AScapegoatKing>(KingClass, KingStart, FRotator(0.f, -90.f, 0.f));
+
+	if (ConeMesh)
+	{
+		for (const FVector& Offset : { FVector(-98.f, -80.f, 0.f), FVector(79.f, -94.f, 0.f),
+			FVector(-50.f, 105.f, 0.f), FVector(101.f, 57.f, 0.f), FVector(0.f, 0.f, 0.f) })
+		{
+			const FVector Scale(0.54f, 0.54f, Offset.IsZero() ? 1.15f : 0.8f);
+			const float HalfHeight = ConeMesh->GetBounds().BoxExtent.Z * Scale.Z;
+			if (AStaticMeshActor* Flare = SpawnShape(ConeMesh, FireStation + Offset + FVector(0.f, 0.f, HalfHeight),
+				Scale, Offset.IsZero() ? SignalGold : SignalFire))
+			{
+				Flare->SetActorHiddenInGame(true);
+				FireFlares.Add(Flare);
+			}
+		}
+	}
+	UE_LOG(LogKingdomJam, Display, TEXT("SG06 courtyard starts: goat %s, king %s, guard pad %s, fire pad %s, %d crates and %d tables"),
+		*Goat->GetActorLocation().ToCompactString(), *KingStart.ToCompactString(),
+		*GuardStation.ToCompactString(), *FireStation.ToCompactString(), CrateAnchors.Num(), TableAnchors.Num());
+}
+
+double AScapegoatCourtyard::GetElapsed() const
+{
+	return RoundDuration - GetTimeRemaining();
+}
+
+const TCHAR* AScapegoatCourtyard::GetArenaPhaseName() const
+{
+	switch (Phase)
+	{
+	case ECourtyardPhase::Practice: return TEXT("SAFE PRACTICE");
+	case ECourtyardPhase::Guard: return TEXT("GUARD DEMONSTRATION");
+	case ECourtyardPhase::Fire: return TEXT("FIRE DEMONSTRATION");
+	case ECourtyardPhase::Patrol: return TEXT("TWO-GUARD DEMONSTRATION");
+	case ECourtyardPhase::Finale: return TEXT("COURTYARD FINALE");
+	}
+	return TEXT("COURTYARD");
+}
+
+const TCHAR* AScapegoatCourtyard::GetHazardName() const
+{
+	return IsGuardDemonstration() ? TEXT("Guard strike") : TEXT("Fire burst");
+}
+
+void AScapegoatCourtyard::UpdateGuards()
+{
+	const double Elapsed = GetElapsed();
+	if (Phase != ECourtyardPhase::Finale && Elapsed >= PhaseEnd(Phase))
+	{
+		Phase = static_cast<ECourtyardPhase>(static_cast<uint8>(Phase) + 1);
+		ActiveHazard = Phase == ECourtyardPhase::Fire || Phase == ECourtyardPhase::Finale ? 1 : 0;
+		NextWarningAt = Elapsed;
+		WindingGuards.Reset();
+		RefreshSignals();
+		UE_LOG(LogKingdomJam, Display, TEXT("SG06 phase %.2fs: %s"), Elapsed, GetArenaPhaseName());
+	}
+
+	if (!PatrolGuard && Phase >= ECourtyardPhase::Patrol)
+	{
+		UStaticMeshComponent* Armor = nullptr;
+		PatrolGuard = SpawnGuard(PatrolStart, Armor);
+		PatrolArmor = Armor;
+		if (PatrolGuard)
+		{
+			UCharacterMovementComponent* Movement = PatrolGuard->GetCharacterMovement();
+			Movement->MaxWalkSpeed = 415.f;
+			Movement->bOrientRotationToMovement = true;
+			RefreshSignals();
+		}
+	}
+
+	if (IsValid(Guard) && !IsGuardWindingUp(*Guard))
+	{
+		WalkTo(*Guard, GuardPost);
+	}
+	if (IsValid(PatrolGuard) && !IsGuardWindingUp(*PatrolGuard))
+	{
+		const FVector Position = PatrolGuard->GetActorLocation();
+		const FVector Flank = Hazards[0]->GetActorLocation() + FVector(0.f, GuardPostDistance, 0.f);
+		if (IsGuardDemonstration())
+		{
+			WalkTo(*PatrolGuard, Flank);
+		}
+		else
+		{
+			const FVector Goal = bPatrolReturning ? PatrolStart : PatrolTurn;
+			if (FVector::DistSquared2D(Position, Goal) < FMath::Square(55.f))
+			{
+				bPatrolReturning = !bPatrolReturning;
+			}
+			WalkTo(*PatrolGuard, bPatrolReturning ? PatrolStart : PatrolTurn);
+		}
+	}
+}
+
+bool AScapegoatCourtyard::GuardInReach(const ACharacter* Attacker, const AScapegoatKing& Target) const
+{
+	if (!IsValid(Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
+	{
+		return false;
+	}
+	const FVector Delta = Target.GetActorLocation() - Attacker->GetActorLocation();
+	return Delta.SizeSquared2D() <= FMath::Square(GuardReach) && FMath::Abs(Delta.Z) <= 68.f;
+}
+
+bool AScapegoatCourtyard::GuardHasClearStrike(const ACharacter& Attacker, const AScapegoatKing& Target) const
+{
+	FCollisionObjectQueryParams Blockers;
+	Blockers.AddObjectTypesToQuery(ECC_WorldStatic);
+	Blockers.AddObjectTypesToQuery(ECC_PhysicsBody);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardStrike), false, &Attacker);
+	Query.AddIgnoredActor(&Target);
+	const FVector Offset(0.f, 0.f, GuardChestOffset);
+	return !GetWorld()->SweepTestByObjectType(Attacker.GetActorLocation() - Offset,
+		Target.GetActorLocation() - Offset, FQuat::Identity, Blockers, FCollisionShape::MakeSphere(9.f), Query);
+}
+
+bool AScapegoatCourtyard::CanBeginWarning() const
+{
+	const double Elapsed = GetElapsed();
+	return Elapsed >= NextWarningAt && PhaseEnd(Phase) - Elapsed > King->GetWarningDuration() + 0.72
+		&& (!IsGuardDemonstration() || GuardInReach(Guard, *King) || GuardInReach(PatrolGuard, *King));
+}
+
+bool AScapegoatCourtyard::IsGuardWindingUp(const ACharacter& Attacker) const
+{
+	return King->GetDemonstrationState() == EScapegoatKingState::Telegraph && WindingGuards.Contains(&Attacker);
+}
+
+void AScapegoatCourtyard::OnKingPhaseChanged()
+{
+	const EScapegoatKingState State = King->GetDemonstrationState();
+	if (State == EScapegoatKingState::Telegraph && IsGuardDemonstration())
+	{
+		for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
+		{
+			if (GuardInReach(Attacker, *King))
+			{
+				WindingGuards.Add(Attacker);
+				const FVector Facing = (King->GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
+				if (!Facing.IsNearlyZero())
+				{
+					Attacker->SetActorRotation(Facing.Rotation());
+				}
+				Attacker->GetCharacterMovement()->StopMovementImmediately();
+			}
+		}
+		RoundAudio->RequestVoice(EScapegoatCue::Guards);
+	}
+	else if (State != EScapegoatKingState::Demonstrate)
+	{
+		WindingGuards.Reset();
+	}
+	RefreshSignals();
+	if (State == EScapegoatKingState::Telegraph)
+	{
+		WarningPhase = Phase;
+		UE_LOG(LogKingdomJam, Display, TEXT("SG06 warning %.2fs: %s, %d winding guards"), GetElapsed(), GetHazardName(), WindingGuards.Num());
+	}
+}
+
+void AScapegoatCourtyard::RefreshSignals()
+{
+	const EScapegoatKingState State = King->GetDemonstrationState();
+	const bool bWarning = State == EScapegoatKingState::Telegraph;
+	const bool bFired = State == EScapegoatKingState::Demonstrate;
+	for (int32 Index = 0; Index < Hazards.Num(); ++Index)
+	{
+		const FLinearColor Idle = Index == 0 ? FLinearColor(0.10f, 0.33f, 0.57f) : FLinearColor(0.43f, 0.12f, 0.02f);
+		const bool bActive = Index == ActiveHazard && Phase != ECourtyardPhase::Practice;
+		const FLinearColor Signal = bActive && bWarning ? SignalGold : bActive && bFired ? SignalFire : Idle;
+		Hazards[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(Tint, FVector(Signal));
+	}
+	if (GuardArmor)
+	{
+		const FLinearColor Color = IsGuardWindingUp(*Guard)
+			? FLinearColor(0.72f, 0.29f, 1.f) : FLinearColor(0.3f, 0.11f, 0.67f);
+		GuardArmor->SetVectorParameterValueOnMaterials(Tint, FVector(Color));
+	}
+	if (PatrolArmor)
+	{
+		const FLinearColor Color = IsGuardWindingUp(*PatrolGuard)
+			? FLinearColor(0.98f, 0.32f, 0.64f) : FLinearColor(0.63f, 0.14f, 0.46f);
+		PatrolArmor->SetVectorParameterValueOnMaterials(Tint, FVector(Color));
+	}
+	for (AStaticMeshActor* Flare : FireFlares)
+	{
+		Flare->SetActorHiddenInGame(IsGuardDemonstration() || !bFired);
+	}
+}
+
+bool AScapegoatCourtyard::TryInterruptGuard(ACharacter& Attacker)
+{
+	if (!IsGuardWindingUp(Attacker) || WindingGuards.Remove(&Attacker) == 0)
+	{
+		return false;
+	}
+	UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard interrupted at %.2fs; %d windups left"), GetElapsed(), WindingGuards.Num());
+	if (WindingGuards.IsEmpty())
+	{
+		King->CancelWarning();
+		UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard encounter stopped before strike"));
+	}
+	else
+	{
+		RefreshSignals();
+	}
+	return true;
+}
+
+void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
+{
+	AActor* Causer = nullptr;
+	float Damage = 0.f;
+	if (IsGuardDemonstration())
+	{
+		bool bCovered = false;
+		for (ACharacter* Attacker : WindingGuards)
+		{
+			if (GuardInReach(Attacker, Target))
+			{
+				const FVector ToKing = (Target.GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
+				if (FVector::DotProduct(Attacker->GetActorForwardVector(), ToKing) < 0.62f)
+				{
+					continue;
+				}
+				if (GuardHasClearStrike(*Attacker, Target))
+				{
+					Causer = Attacker;
+					Damage = Phase == ECourtyardPhase::Finale ? 18.f : Phase == ECourtyardPhase::Patrol ? 14.f : 11.f;
+					break;
+				}
+				bCovered = true;
+			}
+		}
+		if (!Causer)
+		{
+			ShowFeedback(bCovered ? TEXT("STRIKE BLOCKED BY COVER") : TEXT("GUARD STRIKE MISSED"), Cleared);
+			UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard missed at %.2fs: %s"), GetElapsed(), bCovered ? TEXT("physical cover") : TEXT("out of reach"));
+		}
+	}
+	else
+	{
+		const FVector Pad = GetHazardLocation();
+		const float Feet = Target.GetActorLocation().Z - Target.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const bool bOnFire = FVector::DistSquared2D(Target.GetActorLocation(), Pad) <= FMath::Square(FireRadius)
+			&& FMath::Abs(Feet - Pad.Z) <= 38.f;
+		if (bOnFire)
+		{
+			Causer = Hazards[ActiveHazard];
+			Damage = Phase == ECourtyardPhase::Finale ? 18.f : 12.f;
+		}
+		else
+		{
+			ShowFeedback(TEXT("KING CLEAR OF THE FIRE"), Cleared);
+			UE_LOG(LogKingdomJam, Display, TEXT("SG06 fire missed at %.2fs: king outside the burst"), GetElapsed());
+		}
+	}
+	if (Causer)
+	{
+		UE_LOG(LogKingdomJam, Display, TEXT("SG06 landed at %.2fs: %s, %.0f damage, %d winding guards"),
+			GetElapsed(), GetHazardName(), Damage, WindingGuards.Num());
+		// Even when both guards have a valid strike, this demonstration contacts the bond once.
+		UGameplayStatics::ApplyDamage(&Target, Damage, nullptr, Causer, nullptr);
+		if (GetRoundState() != EScapegoatRound::Playing)
+		{
+			for (AStaticMeshActor* Flare : FireFlares)
+			{
+				Flare->SetActorHiddenInGame(true);
+			}
+		}
+	}
+}
+
+void AScapegoatCourtyard::AdvanceHazard()
+{
+	if (WarningPhase == Phase)
+	{
+		if (Phase == ECourtyardPhase::Finale)
+		{
+			ActiveHazard = 1 - ActiveHazard;
+		}
+		NextWarningAt = GetElapsed() + (Phase == ECourtyardPhase::Finale ? 0.15 : 2.35);
+	}
+	RoundAudio->RequestVoice(EScapegoatCue::Recover);
+}

@@ -42,11 +42,17 @@ public:
 	FLinearColor GetFeedbackColor() const { return FeedbackColor; }
 	const AScapegoatKing* GetKing() const { return King; }
 	const ACharacter* GetGuard() const { return Guard; }
-	bool IsGuardDemonstration() const { return ActiveHazard == 1; }
+	virtual const ACharacter* GetSecondGuard() const { return nullptr; }
+	virtual bool IsGuardDemonstration() const { return ActiveHazard == 1; }
+	virtual bool IsGuardWindingUp(const ACharacter& Attacker) const;
+	virtual const TCHAR* GetArenaPhaseName() const { return nullptr; }
+	virtual bool CanApproachStation() const { return true; }
+	virtual bool CanBeginWarning() const { return true; }
+	virtual bool UsesSpatialDemonstrations() const { return false; }
 	float GetImpactFlash() const;
 	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
 	FVector GetHazardLocation() const;
-	const TCHAR* GetHazardName() const;
+	virtual const TCHAR* GetHazardName() const;
 
 protected:
 	virtual void StartPlay() override;
@@ -93,19 +99,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Arena")
 	TSubclassOf<AScapegoatKing> KingClass;
 
-private:
 	friend class AScapegoatKing;
 
-	void SpawnArena();
+	virtual void SpawnArena();
+	virtual FTransform GetGoatStart() const;
+	virtual void UpdateGuards();
+	virtual void FireHazard(AScapegoatKing& Target);
+	virtual void AdvanceHazard();
+	virtual void OnKingPhaseChanged();
+	virtual bool TryInterruptGuard(ACharacter& Attacker);
+	virtual FName GetArenaMap() const;
+	virtual const TCHAR* GetArenaOptions() const { return TEXT("game=Scapegoat"); }
+	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor);
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false);
-	void FireHazard(AScapegoatKing& Target);
-	void AdvanceHazard();
-	void OnKingPhaseChanged();
-	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
-	void FinishRound(EScapegoatRound Result);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
 
+private:
+	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
+	void FinishRound(EScapegoatRound Result);
+
+protected:
 	UPROPERTY(Transient)
 	TObjectPtr<AKingdomJamCharacter> Goat;
 
@@ -136,6 +150,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ShapeMaterial;
 
+	int32 ActiveHazard = 0;
+
+private:
 	EScapegoatRound RoundState = EScapegoatRound::Restarting;
 	double RoundEndsAt = 0.0;
 	float FinalTimeRemaining = 0.f;
@@ -143,7 +160,6 @@ private:
 	double FeedbackEndsAt = 0.0;
 	double LastImpactAt = -1.0;
 	double LastBondTransferAt = -1.0;
-	int32 ActiveHazard = 0;
 	FString Feedback;
 	FLinearColor FeedbackColor = FLinearColor::White;
 };
