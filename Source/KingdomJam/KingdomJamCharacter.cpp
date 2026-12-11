@@ -11,6 +11,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "KingdomJam.h"
+#include "Scapegoat/ScapegoatGameMode.h"
 
 AKingdomJamCharacter::AKingdomJamCharacter()
 {
@@ -69,6 +70,12 @@ void AKingdomJamCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 	else
 	{
 		UE_LOG(LogKingdomJam, Error, TEXT("'%s' Failed to find an Enhanced Input component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
+	}
+
+	if (AScapegoatGameMode* Prototype = GetWorld()->GetAuthGameMode<AScapegoatGameMode>())
+	{
+		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, Prototype, &AScapegoatGameMode::TryHeadbutt);
+		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, Prototype, &AScapegoatGameMode::RestartRound);
 	}
 }
 

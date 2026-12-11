@@ -11,6 +11,7 @@ class USpringArmComponent;
 class UCameraComponent;
 class UInputAction;
 struct FInputActionValue;
+class AScapegoatGameMode;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
@@ -22,6 +23,11 @@ UCLASS(abstract)
 class AKingdomJamCharacter : public ACharacter
 {
 	GENERATED_BODY()
+
+	friend class AScapegoatGameMode;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Scapegoat", meta=(AllowPrivateAccess="true"))
+	float ScapegoatHealth = 100.f;
 
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -53,6 +59,8 @@ public:
 
 	/** Constructor */
 	AKingdomJamCharacter();	
+
+	float GetScapegoatHealth() const { return ScapegoatHealth; }
 
 protected:
 
