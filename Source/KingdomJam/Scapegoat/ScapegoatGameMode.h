@@ -9,6 +9,7 @@ class ACharacter;
 class AScapegoatKing;
 class AStaticMeshActor;
 class UMaterialInterface;
+class UScapegoatAudio;
 class UScapegoatImpactShake;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -43,6 +44,7 @@ public:
 	const ACharacter* GetGuard() const { return Guard; }
 	bool IsGuardDemonstration() const { return ActiveHazard == 1; }
 	float GetImpactFlash() const;
+	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
 	FVector GetHazardLocation() const;
 	const TCHAR* GetHazardName() const;
 
@@ -71,10 +73,19 @@ protected:
 	float HeadbuttCooldown = 0.65f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="deg"))
-	float ImpactShakeDegrees = 1.15f;
+	float ImpactShakeDegrees = 0.7f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="s"))
-	float ImpactShakeDuration = 0.18f;
+	float ImpactShakeDuration = 0.13f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="1"))
+	float PrototypeMotionBlur = 0.06f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", Units="s"))
+	float BondVisualDuration = 0.48f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	FLinearColor BondColor = FLinearColor(0.7f, 0.48f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hazard", meta=(ClampMin="1"))
 	float HazardDamage = 25.f;
@@ -90,7 +101,7 @@ private:
 		const FLinearColor& Color, bool bPhysics = false);
 	void FireHazard(AScapegoatKing& Target);
 	void AdvanceHazard();
-	void UpdateHazardSignal();
+	void OnKingPhaseChanged();
 	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
 	void FinishRound(EScapegoatRound Result);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
@@ -110,6 +121,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UScapegoatImpactShake> ImpactShake;
 
+	UPROPERTY(VisibleDefaultsOnly, Category="Audio")
+	TObjectPtr<UScapegoatAudio> RoundAudio;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AStaticMeshActor>> Hazards;
 
@@ -128,6 +142,7 @@ private:
 	double NextHeadbuttAt = 0.0;
 	double FeedbackEndsAt = 0.0;
 	double LastImpactAt = -1.0;
+	double LastBondTransferAt = -1.0;
 	int32 ActiveHazard = 0;
 	FString Feedback;
 	FLinearColor FeedbackColor = FLinearColor::White;

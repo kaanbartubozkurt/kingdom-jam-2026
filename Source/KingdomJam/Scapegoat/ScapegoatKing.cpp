@@ -205,7 +205,7 @@ void AScapegoatKing::EnterState(EScapegoatKingState NewState, float Duration)
 	State = NewState;
 	StateEndsAt = GetWorld()->GetTimeSeconds() + Duration;
 	NextProgressCheck = 0.0;
-	Prototype->UpdateHazardSignal();
+	Prototype->OnKingPhaseChanged();
 }
 
 bool AScapegoatKing::IsMovementBlocked(const FVector& Destination)

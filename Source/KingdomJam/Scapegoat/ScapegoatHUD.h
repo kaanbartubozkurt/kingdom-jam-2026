@@ -12,6 +12,9 @@ class AScapegoatHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+private:
+	void DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, const FLinearColor& Color, float Scale);
 };
 
 UCLASS()

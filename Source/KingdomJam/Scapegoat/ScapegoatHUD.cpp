@@ -4,6 +4,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "KingdomJamCharacter.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatKing.h"
@@ -21,11 +22,60 @@ bool UScapegoatImpactShake::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOu
 	{
 		const float Phase = Elapsed / Duration;
 		const float Strength = Amplitude * FMath::Square(1.f - Phase);
-		InOutPOV.Rotation.Pitch += FMath::Cos(Phase * 3.f * PI) * Strength;
-		InOutPOV.Rotation.Roll += FMath::Sin(Phase * 2.f * PI) * Strength * 0.6f;
+		InOutPOV.Rotation.Pitch += FMath::Cos(Phase * 2.f * PI) * Strength;
+		InOutPOV.Rotation.Roll += FMath::Sin(Phase * 2.f * PI) * Strength * 0.55f;
 		Elapsed += DeltaTime;
 	}
 	return false;
+}
+
+void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress,
+	const FLinearColor& Color, float Scale)
+{
+	const FVector Source = Project(King.GetActorLocation() + FVector(0.f, 0.f, 48.f), false);
+	const FVector Target = Project(Goat.GetActorLocation() + FVector(0.f, 0.f, 24.f), false);
+	const double Margin = 24.0 * Scale;
+	const double W = Canvas->ClipX;
+	const double H = Canvas->ClipY;
+	const auto Clip = [&](const FVector& Screen)
+	{
+		return FVector2D(FMath::Clamp(Screen.X, Margin, W - Margin), FMath::Clamp(Screen.Y, Margin, H - Margin));
+	};
+	FVector2D Start = Clip(Source);
+	if (Source.Z <= 0.f)
+	{
+		const FRotator View = GetOwningPlayerController()->GetControlRotation();
+		const FVector Right = FRotationMatrix(View).GetUnitAxis(EAxis::Y);
+		const bool bKingOnRight = FVector::DotProduct(Right, King.GetActorLocation() - Goat.GetActorLocation()) >= 0.f;
+		Start = FVector2D(bKingOnRight ? W - Margin : Margin, H * 0.44);
+	}
+	const FVector2D End = Clip(Target);
+	const FVector2D Bend = (Start + End) * 0.5 - FVector2D(0.0, 62.0 * Scale);
+	const auto Arc = [&](double T)
+	{
+		return FMath::Lerp(FMath::Lerp(Start, Bend, T), FMath::Lerp(Bend, End, T), T);
+	};
+
+	const float Fade = 1.f - FMath::SmoothStep(0.55f, 1.f, Progress);
+	const float Pulse = FMath::Clamp(Progress * 1.65f, 0.f, 1.f);
+	const FLinearColor Glow = Color.CopyWithNewOpacity(0.26f * Fade);
+	const FLinearColor Core = FMath::Lerp(Color, FLinearColor::White, 0.55f).CopyWithNewOpacity(Fade);
+	FVector2D Previous = Start;
+	for (int32 Segment = 1; Segment <= 14; ++Segment)
+	{
+		const FVector2D Next = Arc(Pulse * Segment / 14.f);
+		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Glow, 7.f * Scale);
+		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Core, 2.f * Scale);
+		Previous = Next;
+	}
+	const FVector2D Direction = (Arc(Pulse) - Arc(FMath::Max(0.f, Pulse - 0.07f))).GetSafeNormal();
+	const FVector2D Wing(-Direction.Y, Direction.X);
+	for (float Side : { -1.f, 1.f })
+	{
+		const FVector2D Tip = Previous + Direction * (5.0 * Scale);
+		const FVector2D Tail = Previous + (Wing * Side - Direction) * (8.0 * Scale);
+		DrawLine(Tail.X, Tail.Y, Tip.X, Tip.Y, Core, 2.5f * Scale);
+	}
 }
 
 void AScapegoatHUD::DrawHUD()
@@ -83,6 +133,14 @@ void AScapegoatHUD::DrawHUD()
 	CenterText(TEXT("WASD  Move     Space  Jump     LMB  Headbutt     R  Restart"),
 		CenterX, H - 49.f * S, Cream, 0.9f);
 
+	const AScapegoatKing* King = Prototype->GetKing();
+	float BondProgress = 0.f;
+	FLinearColor BondColor;
+	if (IsValid(King) && Prototype->GetBondVisual(BondProgress, BondColor))
+	{
+		DrawBondTransfer(*King, *Goat, BondProgress, BondColor, S);
+	}
+
 	if (Prototype->GetRoundState() != EScapegoatRound::Playing)
 	{
 		const bool bWin = Prototype->GetRoundState() == EScapegoatRound::Victory;
@@ -125,7 +183,6 @@ void AScapegoatHUD::DrawHUD()
 		CenterText(Prototype->GetFeedback(), CenterX, H - 130.f * S, Prototype->GetFeedbackColor(), 1.1f);
 	}
 
-	const AScapegoatKing* King = Prototype->GetKing();
 	if (!IsValid(King))
 	{
 		return;

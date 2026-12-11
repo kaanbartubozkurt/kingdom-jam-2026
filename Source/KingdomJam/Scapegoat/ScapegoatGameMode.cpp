@@ -1,5 +1,6 @@
 #include "ScapegoatGameMode.h"
 
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,6 +12,7 @@
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ScapegoatAudio.h"
 #include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
 #include "UObject/ConstructorHelpers.h"
@@ -24,7 +26,7 @@ namespace
 	const FLinearColor GuardPurple(0.3f, 0.11f, 0.67f);
 	const FVector GuardPost(980.f, 760.f, 92.f);
 	const FName TintParameter(TEXT("Color"));
-	constexpr float ImpactFlashDuration = 0.18f;
+	constexpr float ImpactFlashDuration = 0.14f;
 }
 
 AScapegoatGameMode::AScapegoatGameMode()
@@ -32,6 +34,7 @@ AScapegoatGameMode::AScapegoatGameMode()
 	PrimaryActorTick.bCanEverTick = true;
 	HUDClass = AScapegoatHUD::StaticClass();
 	KingClass = AScapegoatKing::StaticClass();
+	RoundAudio = CreateDefaultSubobject<UScapegoatAudio>(TEXT("RoundAudio"));
 
 	static ConstructorHelpers::FClassFinder<AKingdomJamCharacter> Player(
 		TEXT("/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter"));
@@ -64,6 +67,11 @@ void AScapegoatGameMode::StartPlay()
 	Goat->SetActorLocationAndRotation(FVector(940.f, -555.f, 100.f), SpawnYaw, false, nullptr, ETeleportType::TeleportPhysics);
 	Controller->SetControlRotation(FRotator(-7.f, SpawnYaw.Yaw, 0.f));
 	Goat->ScapegoatHealth = StartingHealth;
+	if (UCameraComponent* Camera = Goat->GetFollowCamera())
+	{
+		Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		Camera->PostProcessSettings.MotionBlurAmount = PrototypeMotionBlur;
+	}
 
 	SpawnArena();
 	if (!ensure(King && Guard && Hazards.Num() == 2 && Hazards[0] && Hazards[1]))
@@ -81,6 +89,7 @@ void AScapegoatGameMode::StartPlay()
 	RoundState = EScapegoatRound::Playing;
 	King->StartDemonstrating(*this);
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT round started: %.0f health, %.0f seconds"), StartingHealth, RoundDuration);
+	RoundAudio->RequestVoice(EScapegoatCue::Intro);
 }
 
 void AScapegoatGameMode::SpawnArena()
@@ -191,6 +200,18 @@ float AScapegoatGameMode::GetImpactFlash() const
 	return FMath::Clamp(1.f - static_cast<float>(GetWorld()->GetTimeSeconds() - LastImpactAt) / ImpactFlashDuration, 0.f, 1.f);
 }
 
+bool AScapegoatGameMode::GetBondVisual(float& Progress, FLinearColor& Color) const
+{
+	const double Elapsed = GetWorld()->GetTimeSeconds() - LastBondTransferAt;
+	if (LastBondTransferAt < 0.0 || Elapsed >= BondVisualDuration)
+	{
+		return false;
+	}
+	Progress = static_cast<float>(Elapsed) / BondVisualDuration;
+	Color = BondColor;
+	return true;
+}
+
 void AScapegoatGameMode::TryHeadbutt()
 {
 	if (!CanHeadbutt() || !Goat->GetController())
@@ -216,6 +237,7 @@ void AScapegoatGameMode::TryHeadbutt()
 	bool bKingInterrupted = false;
 	bool bGuardInterrupted = false;
 	bool bKingHit = false;
+	bool bPropHit = false;
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* Target = Hit.GetActor();
@@ -262,6 +284,7 @@ void AScapegoatGameMode::TryHeadbutt()
 		{
 			const FVector Impulse = (Forward + FVector(0.f, 0.f, 0.27f)).GetSafeNormal() * PropImpulseStrength;
 			Component->AddImpulse(Impulse, Hit.BoneName, true);
+			bPropHit = true;
 		}
 		else
 		{
@@ -276,6 +299,19 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 
 	LastImpactAt = GetWorld()->GetTimeSeconds();
+	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bKingInterrupted ? 1.f : 0.9f);
+	if (bPropHit)
+	{
+		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.85f);
+	}
+	if (bKingInterrupted)
+	{
+		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
+	}
+	if (bKingInterrupted || bGuardInterrupted)
+	{
+		RoundAudio->PlayInterruption(bGuardInterrupted);
+	}
 	if (ImpactShake)
 	{
 		ImpactShake->Play(ImpactShakeDegrees, ImpactShakeDuration);
@@ -325,9 +361,10 @@ void AScapegoatGameMode::AdvanceHazard()
 {
 	Hazards[ActiveHazard]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(TintParameter, FVector(HazardIdle));
 	ActiveHazard = (ActiveHazard + 1) % Hazards.Num();
+	RoundAudio->RequestVoice(EScapegoatCue::Recover);
 }
 
-void AScapegoatGameMode::UpdateHazardSignal()
+void AScapegoatGameMode::OnKingPhaseChanged()
 {
 	const EScapegoatKingState State = King->GetDemonstrationState();
 	const bool bWarning = State == EScapegoatKingState::Telegraph;
@@ -340,6 +377,10 @@ void AScapegoatGameMode::UpdateHazardSignal()
 		const FLinearColor GuardColor = IsGuardDemonstration() && (bWarning || bFiring)
 			? FLinearColor(0.84f, 0.38f, 1.f) : GuardPurple;
 		GuardArmor->SetVectorParameterValueOnMaterials(TintParameter, FVector(GuardColor));
+	}
+	if (bWarning && IsGuardDemonstration())
+	{
+		RoundAudio->RequestVoice(EScapegoatCue::Guards);
 	}
 }
 
@@ -360,9 +401,17 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 
 	// One direct health mutation per king damage event. The goat emits no damage event.
 	const float Actual = FMath::Min(Amount, Goat->ScapegoatHealth);
+	if (Actual <= 0.f)
+	{
+		return 0.f;
+	}
 	Goat->ScapegoatHealth -= Actual;
-	ShowFeedback(FString::Printf(TEXT("BOND DAMAGE  -%.0f HP"), Actual), FLinearColor(1.f, 0.26f, 0.16f));
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT bond transferred %.0f; goat health %.0f"), Actual, Goat->ScapegoatHealth);
+	LastBondTransferAt = GetWorld()->GetTimeSeconds();
+	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.7f);
+	RoundAudio->PlayEffect(EScapegoatCue::GoatPain, 0.9f);
+	RoundAudio->RequestVoice(EScapegoatCue::Damage);
+	ShowFeedback(FString::Printf(TEXT("BOND DAMAGE  -%.0f HP"), Actual), FLinearColor(1.f, 0.26f, 0.16f));
 	if (Goat->ScapegoatHealth <= 0.f)
 	{
 		FinishRound(EScapegoatRound::Defeat);
@@ -379,6 +428,10 @@ void AScapegoatGameMode::FinishRound(EScapegoatRound Result)
 		King->GetCharacterMovement()->StopMovementImmediately();
 	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT %s"), Result == EScapegoatRound::Victory ? TEXT("victory") : TEXT("defeat"));
+	if (Result == EScapegoatRound::Victory)
+	{
+		RoundAudio->RequestVoice(EScapegoatCue::Victory);
+	}
 }
 
 void AScapegoatGameMode::ShowFeedback(const FString& Message, const FLinearColor& Color)
@@ -393,6 +446,8 @@ void AScapegoatGameMode::RestartRound()
 	if (RoundState != EScapegoatRound::Restarting)
 	{
 		RoundState = EScapegoatRound::Restarting;
+		RoundAudio->StopRound();
+		LastBondTransferAt = -1.0;
 		UGameplayStatics::OpenLevel(this, FName(ArenaMap), true, TEXT("game=Scapegoat"));
 	}
 }

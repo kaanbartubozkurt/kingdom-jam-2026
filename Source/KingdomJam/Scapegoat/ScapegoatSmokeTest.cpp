@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMeshActor.h"
@@ -15,6 +16,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "KingdomJamCharacter.h"
+#include "ScapegoatAudio.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatKing.h"
 
@@ -54,6 +56,11 @@ namespace
 				return false;
 			}
 
+			UScapegoatAudio* Audio = Mode->FindComponentByClass<UScapegoatAudio>();
+			if (!Test.TestNotNull(TEXT("Round audio component"), Audio))
+			{
+				return true;
+			}
 			const double Now = World->GetTimeSeconds();
 			const EScapegoatKingState KingState = King->GetDemonstrationState();
 			switch (Step)
@@ -62,11 +69,22 @@ namespace
 				// Engine startup can consume part of the opening round before automation starts.
 				PreviousMode = Mode;
 				Tap(*Controller, EKeys::R);
-				Advance(EStep::Start, Now);
+				Advance(EStep::AudioPriority, Now);
+				break;
+			case EStep::AudioPriority:
+				if (PreviousMode.Get() != Mode)
+				{
+					CheckAudioPriority(*Audio);
+					PreviousMode = Mode;
+					PreviousAudio = Audio;
+					Tap(*Controller, EKeys::R);
+					Advance(EStep::Start, Now);
+				}
 				break;
 			case EStep::Start:
 				if (PreviousMode.Get() != Mode)
 				{
+					CheckAudioRestart(*Audio);
 					PreviousMode = Mode;
 					PlayerStart = Goat->GetActorLocation();
 					Capture(TEXT("SG04-Approach.png"));
@@ -117,6 +135,8 @@ namespace
 					const double Moved = Prop.IsValid() ? FVector::Dist2D(PropStart, Prop->GetActorLocation()) : 0.0;
 					Test.TestTrue(TEXT("A03: LMB moves the simulated prop"), Moved > 30.0);
 					Test.TestTrue(TEXT("Impact shakes the camera while preserving control rotation"), bSawImpactShake);
+					Test.TestEqual(TEXT("One headbutt sound for the prop strike"), Audio->GetEffectCount(EScapegoatCue::Headbutt), 1);
+					Test.TestEqual(TEXT("One crash sound for the prop strike"), Audio->GetEffectCount(EScapegoatCue::PropCrash), 1);
 					Test.AddInfo(FString::Printf(TEXT("Practice prop moved %.0f cm"), Moved));
 					Advance(EStep::Warning, Now);
 				}
@@ -153,6 +173,9 @@ namespace
 					Test.TestTrue(TEXT("A04: Headbutt interrupts the warning"), KingState == EScapegoatKingState::Interrupted);
 					Test.TestTrue(TEXT("A04: Headbutt displaces the king"), Moved > 30.0);
 					Test.TestEqual(TEXT("A06: Headbutt never transfers damage"), Goat->GetScapegoatHealth(), HealthBeforeAttack);
+					Test.TestEqual(TEXT("One king impact sound for the launch"), Audio->GetEffectCount(EScapegoatCue::KingImpact), 1);
+					Test.TestEqual(TEXT("First interruption gets one bleat"), Audio->GetEffectCount(EScapegoatCue::GoatBleat), 1);
+					Test.TestEqual(TEXT("First interruption gets one crowd reaction"), Audio->GetEffectCount(EScapegoatCue::Crowd), 1);
 					Test.TestTrue(TEXT("Stagger resistance starts after the interruption"), King->IsStaggerResistant());
 					Test.AddInfo(FString::Printf(TEXT("King knocked back %.0f cm"), Moved));
 					Advance(EStep::Recovery, Now);
@@ -164,6 +187,7 @@ namespace
 				{
 					Test.TestTrue(TEXT("A07: King resumes approaching a hazard"), KingState == EScapegoatKingState::Approach);
 					Test.TestEqual(TEXT("A06: Cancelled warning dealt no delayed damage"), Goat->GetScapegoatHealth(), HealthBeforeAttack);
+					Test.TestEqual(TEXT("A cancelled warning produces no transfer sound"), Audio->GetEffectCount(EScapegoatCue::BondTransfer), 0);
 					Test.TestTrue(TEXT("The king was pushed against both corner walls"), bReachedCorner);
 					Test.TestTrue(TEXT("Resistance expires after approximately 1.5 seconds"),
 						ResistanceObserved > 1.4 && ResistanceObserved < 1.65 && !King->IsStaggerResistant());
@@ -192,14 +216,14 @@ namespace
 					}
 					Test.TestTrue(TEXT("Guard warning opens with about two seconds"),
 						King->GetStateTimeRemaining() >= 1.95f && King->GetStateTimeRemaining() <= 2.3f);
+					Test.TestTrue(TEXT("Guard command starts before hazard damage"), Audio->GetActiveVoice() == EScapegoatCue::Guards);
 					Test.TestEqual(TEXT("No damage during recovery"), Goat->GetScapegoatHealth(), HealthBeforeAttack);
 					Test.AddInfo(FString::Printf(TEXT("King reached the guard warning under %d legal follow-up headbutts; %d braced hits, maximum step %.1f cm"),
 						SpamCount, BracedHits, LargestKingStep));
 					if (bCaptureWarnings)
 					{
-						Goat->SetActorLocation(FVector(1080.f, 460.f, 98.f), false, nullptr, ETeleportType::TeleportPhysics);
+						Goat->SetActorLocation(FVector(1100.f, 520.f, 98.f), false, nullptr, ETeleportType::TeleportPhysics);
 						Controller->SetControlRotation(FRotator(-7.f, 90.f, 0.f));
-						Capture(TEXT("SG04-GuardWarning.png"));
 					}
 					Advance(EStep::Bond, Now);
 				}
@@ -209,26 +233,50 @@ namespace
 				}
 				break;
 			case EStep::Bond:
+				if (bCaptureWarnings && !bCapturedGuardWarning && Now - StepStarted > 0.25)
+				{
+					bCapturedGuardWarning = true;
+					Capture(TEXT("SG05-GuardWarning.png"));
+				}
 				if (Goat->GetScapegoatHealth() < HealthBeforeAttack || Now - StepStarted > 8.0)
 				{
 					Test.TestEqual(TEXT("A05: One hazard hit costs exactly 25 HP"), Goat->GetScapegoatHealth(), HealthBeforeAttack - 25.f);
 					Test.TestTrue(TEXT("Guard warning completes before execution"),
 						KingState == EScapegoatKingState::Demonstrate && Now - StepStarted >= 2.0);
-					Capture(TEXT("SG04-Execution.png"));
+					Test.TestEqual(TEXT("A damage event submits exactly one transfer sound"), Audio->GetEffectCount(EScapegoatCue::BondTransfer), 1);
+					Test.TestEqual(TEXT("A damage event submits exactly one pain sound"), Audio->GetEffectCount(EScapegoatCue::GoatPain), 1);
+					Test.TestTrue(TEXT("Damage line begins when the transfer succeeds"), Audio->GetActiveVoice() == EScapegoatCue::Damage);
+					float Progress;
+					FLinearColor Color;
+					Test.TestTrue(TEXT("A real transfer starts the bond visual"), Mode->GetBondVisual(Progress, Color));
 					Advance(EStep::BondSettled, Now);
 				}
 				break;
 			case EStep::BondSettled:
+				if (bCaptureWarnings && !bCapturedBond && Now - StepStarted > 0.23)
+				{
+					bCapturedBond = true;
+					Capture(TEXT("SG05-Bond.png"));
+				}
 				if (Now - StepStarted > 0.8)
 				{
 					Test.TestEqual(TEXT("A05: The same demonstration gives no second damage event"),
 						Goat->GetScapegoatHealth(), HealthBeforeAttack - 25.f);
+					Test.TestEqual(TEXT("No duplicate transfer sound after the same hit"), Audio->GetEffectCount(EScapegoatCue::BondTransfer), 1);
+					Test.TestEqual(TEXT("No duplicate pain sound after the same hit"), Audio->GetEffectCount(EScapegoatCue::GoatPain), 1);
+					float Progress;
+					FLinearColor Color;
+					Test.TestFalse(TEXT("The bond visual expires"), Mode->GetBondVisual(Progress, Color));
 					Advance(EStep::RestartDuringWarning, Now);
 				}
 				break;
 			case EStep::RestartDuringWarning:
 				if (KingState == EScapegoatKingState::Telegraph)
 				{
+					Audio->RequestVoice(EScapegoatCue::Guards);
+					Audio->RequestVoice(EScapegoatCue::Recover);
+					Test.TestTrue(TEXT("A low priority line is queued just before restart"), Audio->GetPendingVoice() == EScapegoatCue::Recover);
+					PreviousAudio = Audio;
 					Tap(*Controller, EKeys::R);
 					Advance(EStep::CheckResetForLoss, Now);
 				}
@@ -236,6 +284,7 @@ namespace
 			case EStep::CheckResetForLoss:
 				if (PreviousMode.Get() != Mode)
 				{
+					CheckAudioRestart(*Audio);
 					CheckReset(*World, *Mode, *Goat);
 					Test.TestTrue(TEXT("A10: Old warning is gone"), KingState == EScapegoatKingState::Approach);
 					Advance(EStep::NoStaleWarning, Now);
@@ -271,6 +320,7 @@ namespace
 					Test.TestEqual(TEXT("A09: Victory countdown is zero"), Mode->GetTimeRemaining(), 0.f);
 					Test.TestTrue(TEXT("A09: Goat has health on victory"), Goat->GetScapegoatHealth() > 0.f);
 					Test.TestTrue(TEXT("Guard was intercepted and its scheduled damage was cancelled"), bGuardVerified);
+					Test.TestTrue(TEXT("Victory selects the victory line"), Audio->GetActiveVoice() == EScapegoatCue::Victory);
 					return true;
 				}
 				if (bCheckGuardHit && KingState == EScapegoatKingState::Interrupted && Now - GuardHitAt > 0.25 && !bSawGuardKnockback)
@@ -321,7 +371,7 @@ namespace
 	private:
 		enum class EStep
 		{
-			ResetForTest, Start, Move, Jump, Land, Prop, Warning, Strike, Knockback, Recovery, Pursuit, Bond, BondSettled,
+			ResetForTest, AudioPriority, Start, Move, Jump, Land, Prop, Warning, Strike, Knockback, Recovery, Pursuit, Bond, BondSettled,
 			RestartDuringWarning, CheckResetForLoss, NoStaleWarning, Lose, CheckResetForWin, Survive
 		};
 
@@ -403,6 +453,39 @@ namespace
 			}
 		}
 
+		void CheckAudioPriority(UScapegoatAudio& Audio)
+		{
+			Test.TestEqual(TEXT("All runtime SoundWaves load with valid durations"), Audio.GetLoadedCueCount(), 14);
+			Test.TestTrue(TEXT("Round opens with the intro line"), Audio.GetActiveVoice() == EScapegoatCue::Intro);
+			const UAudioComponent* Player = Audio.GetVoicePlayer();
+			if (GEngine->UseSound())
+			{
+				Test.TestTrue(TEXT("The intro starts a real audio player"), Player && Player->IsPlaying());
+			}
+
+			Audio.RequestVoice(EScapegoatCue::Recover);
+			Test.TestTrue(TEXT("Recovery waits while the intro is active"), Audio.GetPendingVoice() == EScapegoatCue::Recover);
+			Audio.RequestVoice(EScapegoatCue::Guards);
+			Test.TestTrue(TEXT("The guard command takes over from intro"), Audio.GetActiveVoice() == EScapegoatCue::Guards);
+			Audio.RequestVoice(EScapegoatCue::Damage);
+			Audio.RequestVoice(EScapegoatCue::Headbutted);
+			Test.TestTrue(TEXT("An interruption quip cannot displace queued damage"), Audio.GetPendingVoice() == EScapegoatCue::Damage);
+			Audio.RequestVoice(EScapegoatCue::Victory);
+			Test.TestTrue(TEXT("Victory takes priority and clears queued chatter"),
+				Audio.GetActiveVoice() == EScapegoatCue::Victory && Audio.GetPendingVoice() == EScapegoatCue::None);
+			Test.TestTrue(TEXT("All dialogue plays through the same component"), Audio.GetVoicePlayer() == Player);
+		}
+
+		void CheckAudioRestart(const UScapegoatAudio& FreshAudio)
+		{
+			const UScapegoatAudio* OldAudio = PreviousAudio.Get();
+			const UAudioComponent* OldPlayer = OldAudio ? OldAudio->GetVoicePlayer() : nullptr;
+			Test.TestTrue(TEXT("Restart clears previous audio, including any queued line"),
+				!OldAudio || (OldAudio->IsStopped() && (!OldPlayer || !OldPlayer->IsPlaying())));
+			Test.TestTrue(TEXT("Restart opens with a new intro and an empty queue"),
+				FreshAudio.GetActiveVoice() == EScapegoatCue::Intro && FreshAudio.GetPendingVoice() == EScapegoatCue::None);
+		}
+
 		static AStaticMeshActor* FindPracticeCrate(UWorld& World)
 		{
 			for (TActorIterator<AStaticMeshActor> Actor(&World); Actor; ++Actor)
@@ -456,6 +539,8 @@ namespace
 		bool bReachedCorner = false;
 		bool bObservedDetour = false;
 		bool bPendingSpam = false;
+		bool bCapturedGuardWarning = false;
+		bool bCapturedBond = false;
 		bool bSawImpactShake = false;
 		bool bSawGuardKnockback = false;
 		bool bGuardVerified = false;
@@ -463,6 +548,7 @@ namespace
 		bool bCheckGuardHit = false;
 		TWeakObjectPtr<AStaticMeshActor> Prop;
 		TWeakObjectPtr<AScapegoatGameMode> PreviousMode;
+		TWeakObjectPtr<UScapegoatAudio> PreviousAudio;
 	};
 }
 
