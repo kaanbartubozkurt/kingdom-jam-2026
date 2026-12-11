@@ -29,6 +29,23 @@ class AKingdomJamCharacter : public ACharacter
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Scapegoat", meta=(AllowPrivateAccess="true"))
 	float ScapegoatHealth = 100.f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Scapegoat|Sprint", meta=(AllowPrivateAccess="true", ClampMin="0", Units="cm/s"))
+	float SprintSpeed = 760.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Scapegoat|Sprint", meta=(AllowPrivateAccess="true", ClampMin="0", Units="cm/s^2"))
+	float SprintAcceleration = 2950.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Scapegoat|Sprint", meta=(AllowPrivateAccess="true", ClampMin="0", Units="cm/s^2"))
+	float SprintBraking = 2450.f;
+
+	void StartSprint();
+	void StopSprint();
+
+	float WalkSpeedBeforeSprint = 0.f;
+	float AccelerationBeforeSprint = 0.f;
+	float BrakingBeforeSprint = 0.f;
+	bool bSprinting = false;
+
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	USpringArmComponent* CameraBoom;
@@ -66,6 +83,7 @@ protected:
 
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	virtual void UnPossessed() override;
 
 protected:
 

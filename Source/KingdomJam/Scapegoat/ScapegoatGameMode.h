@@ -22,6 +22,34 @@ enum class EScapegoatRound : uint8
 	Restarting
 };
 
+USTRUCT(BlueprintType)
+struct FScapegoatHeadbuttImpact
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Headbutt")
+	TObjectPtr<AActor> Attacker = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category="Headbutt")
+	TObjectPtr<AActor> Target = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category="Headbutt")
+	FVector Point = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category="Headbutt")
+	FVector Direction = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category="Headbutt")
+	float ForwardSpeed = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Headbutt")
+	bool bStrong = false;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatHeadbuttEvent, const FScapegoatHeadbuttImpact&, Impact);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FScapegoatBondRecoilEvent, AActor*, King, AActor*, Goat, float, Damage, FVector, Direction);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatBleatEvent, AActor*, Goat);
+
 UCLASS()
 class AScapegoatGameMode : public AGameModeBase
 {
@@ -33,6 +61,16 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	void TryHeadbutt();
 	void RestartRound();
+	void TryBleat();
+
+	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
+	FScapegoatHeadbuttEvent OnHeadbuttImpact;
+
+	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
+	FScapegoatBondRecoilEvent OnBondRecoil;
+
+	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
+	FScapegoatBleatEvent OnGoatBleat;
 
 	EScapegoatRound GetRoundState() const { return RoundState; }
 	float GetTimeRemaining() const;
@@ -48,9 +86,11 @@ public:
 	virtual const TCHAR* GetArenaPhaseName() const { return nullptr; }
 	virtual bool CanApproachStation() const { return true; }
 	virtual bool CanBeginWarning() const { return true; }
+	virtual bool CanWarnAwayFromStation() const { return false; }
 	virtual bool DrivesKingForSequence() const { return false; }
 	virtual bool UsesSpatialDemonstrations() const { return false; }
 	float GetImpactFlash() const;
+	bool WasLastImpactStrong() const { return bLastImpactStrong; }
 	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
 	FVector GetHazardLocation() const;
 	virtual const TCHAR* GetHazardName() const;
@@ -75,6 +115,27 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
 	float CharacterKnockback = 620.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="1", Units="cm/s"))
+	float FullMomentumSpeed = 760.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="cm/s"))
+	float MaxMomentumKnockback = 880.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="cm/s"))
+	float MaxMomentumPropImpulse = 1120.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="1"))
+	float ImpactDirectionBlend = 0.28f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="1"))
+	float StrongImpactThreshold = 0.72f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="2"))
+	float StrongImpactShakeScale = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0.5", ClampMax="2"))
+	float StrongImpactPitch = 0.84f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
 	float HeadbuttCooldown = 0.65f;
@@ -106,7 +167,7 @@ protected:
 	virtual FTransform GetGoatStart() const;
 	virtual void UpdateGuards();
 	virtual void FireHazard(AScapegoatKing& Target);
-	virtual void OnBondRecoil(const AScapegoatKing& Target) {}
+	virtual void ApplyBondRecoil(const FVector& Direction) {}
 	virtual void AdvanceHazard();
 	virtual void OnKingPhaseChanged();
 	virtual bool TryInterruptGuard(ACharacter& Attacker);
@@ -163,6 +224,7 @@ private:
 	double NextHeadbuttAt = 0.0;
 	double FeedbackEndsAt = 0.0;
 	double LastImpactAt = -1.0;
+	bool bLastImpactStrong = false;
 	double LastBondTransferAt = -1.0;
 	FString Feedback;
 	FLinearColor FeedbackColor = FLinearColor::White;

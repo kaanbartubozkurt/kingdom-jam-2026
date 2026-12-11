@@ -133,8 +133,10 @@ void AScapegoatHUD::DrawHUD()
 	CenterText(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60),
 		TimerX, Margin + 29.f * S, Seconds <= 10 ? Alert : Cream, 1.5f);
 
-	DrawRect(Panel, CenterX - 224.f * S, H - 55.f * S, 448.f * S, 32.f * S);
-	CenterText(TEXT("WASD  Move     Space  Jump     LMB  Headbutt     R  Restart"),
+	const float ControlsWidth = bCourtyard ? 570.f : 480.f;
+	DrawRect(Panel, CenterX - ControlsWidth * S / 2.f, H - 55.f * S, ControlsWidth * S, 32.f * S);
+	CenterText(bCourtyard ? TEXT("WASD  Move    LShift  Sprint    Space  Jump    LMB  Headbutt    Q  Bleat    R  Restart")
+		: TEXT("WASD  Move    Space  Jump    LMB  Headbutt    Q  Bleat    R  Restart"),
 		CenterX, H - 49.f * S, Cream, 0.9f);
 
 	const AScapegoatKing* King = Prototype->GetKing();
@@ -177,13 +179,16 @@ void AScapegoatHUD::DrawHUD()
 	const float Impact = Prototype->GetImpactFlash();
 	if (Impact > 0.f)
 	{
-		const FLinearColor Spark = Mint.CopyWithNewOpacity(Impact);
+		const bool bStrong = Prototype->WasLastImpactStrong();
+		const FLinearColor Spark = (bStrong ? Gold : Mint).CopyWithNewOpacity(Impact);
+		const float Reach = bStrong ? 23.f : 16.f;
+		const float Thickness = bStrong ? 3.f : 2.f;
 		for (float X : { -1.f, 1.f })
 		{
 			for (float Y : { -1.f, 1.f })
 			{
 				DrawLine(CenterX + X * 7.f * S, CenterY + Y * 7.f * S,
-					CenterX + X * 16.f * S, CenterY + Y * 16.f * S, Spark, 2.f * S);
+					CenterX + X * Reach * S, CenterY + Y * Reach * S, Spark, Thickness * S);
 			}
 		}
 	}

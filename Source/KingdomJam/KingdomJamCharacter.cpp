@@ -76,7 +76,49 @@ void AKingdomJamCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 	{
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, Prototype, &AScapegoatGameMode::TryHeadbutt);
 		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, Prototype, &AScapegoatGameMode::RestartRound);
+		PlayerInputComponent->BindKey(EKeys::Q, IE_Pressed, Prototype, &AScapegoatGameMode::TryBleat);
+		if (Prototype->UsesSpatialDemonstrations())
+		{
+			PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Pressed, this, &AKingdomJamCharacter::StartSprint);
+			PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Released, this, &AKingdomJamCharacter::StopSprint);
+		}
 	}
+}
+
+void AKingdomJamCharacter::StartSprint()
+{
+	const AScapegoatGameMode* Prototype = GetWorld()->GetAuthGameMode<AScapegoatGameMode>();
+	if (bSprinting || !Prototype || Prototype->GetRoundState() != EScapegoatRound::Playing)
+	{
+		return;
+	}
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	WalkSpeedBeforeSprint = Movement->MaxWalkSpeed;
+	AccelerationBeforeSprint = Movement->MaxAcceleration;
+	BrakingBeforeSprint = Movement->BrakingDecelerationWalking;
+	Movement->MaxWalkSpeed = FMath::Max(WalkSpeedBeforeSprint, SprintSpeed);
+	Movement->MaxAcceleration = SprintAcceleration;
+	Movement->BrakingDecelerationWalking = SprintBraking;
+	bSprinting = true;
+}
+
+void AKingdomJamCharacter::StopSprint()
+{
+	if (bSprinting)
+	{
+		UCharacterMovementComponent* Movement = GetCharacterMovement();
+		Movement->MaxWalkSpeed = WalkSpeedBeforeSprint;
+		Movement->MaxAcceleration = AccelerationBeforeSprint;
+		Movement->BrakingDecelerationWalking = BrakingBeforeSprint;
+		bSprinting = false;
+	}
+}
+
+void AKingdomJamCharacter::UnPossessed()
+{
+	StopSprint();
+	Super::UnPossessed();
 }
 
 void AKingdomJamCharacter::Move(const FInputActionValue& Value)

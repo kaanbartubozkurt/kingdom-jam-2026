@@ -98,7 +98,8 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 			break;
 		}
 		const FVector ToHazard = Hazard - GetActorLocation();
-		if (ToHazard.SizeSquared2D() <= FMath::Square(45.f) && GetCharacterMovement()->IsMovingOnGround())
+		const bool bAtStation = ToHazard.SizeSquared2D() <= FMath::Square(45.f);
+		if (GetCharacterMovement()->IsMovingOnGround() && (bAtStation || Prototype->CanWarnAwayFromStation()))
 		{
 			GetCharacterMovement()->StopMovementImmediately();
 			if (Prototype->CanBeginWarning())
@@ -337,6 +338,25 @@ void AScapegoatKing::PlanDetour()
 			{
 				BestScore = Score;
 				Detour = { Back, Entry, Exit, Pad };
+			}
+		}
+	}
+
+	if (Detour.IsEmpty() && Prototype->UsesSpatialDemonstrations())
+	{
+		// A displaced prop can block the whole row through the station. Look for a bend off that row.
+		const FVector TowardPad = (Pad - Here).GetSafeNormal2D();
+		for (const float Distance : { 210.f, 335.f, 455.f })
+		{
+			for (const float Angle : { 35.f, -35.f, 60.f, -60.f, 90.f, -90.f, 125.f, -125.f })
+			{
+				const FVector Turn = Here + TowardPad.RotateAngleAxis(Angle, FVector::UpVector) * Distance;
+				const double Score = Distance + FVector::Dist2D(Turn, Pad);
+				if (Score < BestScore && IsClear(Here, Turn) && IsClear(Turn, Pad))
+				{
+					BestScore = Score;
+					Detour = { Turn, Pad };
+				}
 			}
 		}
 	}

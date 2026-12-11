@@ -38,7 +38,8 @@ class UScapegoatAudio : public UActorComponent
 public:
 	UScapegoatAudio();
 
-	void PlayEffect(EScapegoatCue Cue, float Gain = 1.f);
+	void PlayEffect(EScapegoatCue Cue, float Gain = 1.f, float Pitch = 1.f);
+	bool TryBleat(float Gain = 1.f);
 	void RequestVoice(EScapegoatCue Cue);
 	void PlayInterruption(bool bGuard);
 	void StopRound();
@@ -77,6 +78,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Audio", meta=(ClampMin="0", Units="s"))
 	float CrowdCooldown = 6.f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Audio", meta=(ClampMin="0", Units="s"))
+	float BleatCooldown = 1.5f;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> VoicePlayer;
 
@@ -88,6 +92,7 @@ private:
 	double PendingExpiresAt = 0.0;
 	double NextInterruptionVoiceAt = 0.0;
 	double NextCrowdAt = 0.0;
+	double NextBleatAt = 0.0;
 	int32 Interruptions = 0;
 	bool bUseInsult = false;
 	bool bStopped = false;

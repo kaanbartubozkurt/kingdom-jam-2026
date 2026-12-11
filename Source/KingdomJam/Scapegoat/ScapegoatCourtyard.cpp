@@ -278,12 +278,10 @@ void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActo
 		*HitComponent->GetOwner()->GetName(), *Target->GetName(), ApproachSpeed);
 }
 
-void AScapegoatCourtyard::OnBondRecoil(const AScapegoatKing& Target)
+void AScapegoatCourtyard::ApplyBondRecoil(const FVector& Direction)
 {
-	const FVector Away = (Goat->GetActorLocation() - Target.GetActorLocation()).GetSafeNormal2D();
-	const FVector Direction = Away.IsNearlyZero() ? -Goat->GetActorForwardVector() : Away;
 	UCharacterMovementComponent* Movement = Goat->GetCharacterMovement();
-	const float Lift = Movement->IsMovingOnGround() ? 94.f : 0.f;
+	const float Lift = Movement->IsMovingOnGround() ? BondRecoilLift : 0.f;
 	Movement->AddImpulse(Direction * BondRecoilSpeed + FVector(0.f, 0.f, Lift), true);
 }
 
@@ -331,6 +329,7 @@ void AScapegoatCourtyard::UpdateGuards()
 		Phase = static_cast<ECourtyardPhase>(static_cast<uint8>(Phase) + 1);
 		ActiveHazard = Phase == ECourtyardPhase::Fire || Phase == ECourtyardPhase::Finale ? 1 : 0;
 		NextWarningAt = Elapsed;
+		PursuitAvailableAt = Elapsed + GuardPursuitDelay;
 		WindingGuards.Reset();
 		RefreshSignals();
 		UE_LOG(LogKingdomJam, Display, TEXT("SG06 phase %.2fs: %s"), Elapsed, GetArenaPhaseName());
@@ -351,15 +350,27 @@ void AScapegoatCourtyard::UpdateGuards()
 		}
 	}
 
+	const bool bPursuing = ShouldPursueKing();
 	if (IsValid(Guard) && !IsGuardWindingUp(*Guard))
 	{
-		WalkTo(*Guard, GuardPost);
+		if (bPursuing)
+		{
+			WalkToKing(*Guard);
+		}
+		else
+		{
+			WalkTo(*Guard, GuardPost);
+		}
 	}
 	if (IsValid(PatrolGuard) && !IsGuardWindingUp(*PatrolGuard))
 	{
 		const FVector Position = PatrolGuard->GetActorLocation();
 		const FVector Flank = Hazards[0]->GetActorLocation() + FVector(0.f, GuardPostDistance, 0.f);
-		if (IsGuardDemonstration())
+		if (bPursuing)
+		{
+			WalkToKing(*PatrolGuard);
+		}
+		else if (IsGuardDemonstration())
 		{
 			WalkTo(*PatrolGuard, Flank);
 		}
@@ -371,6 +382,44 @@ void AScapegoatCourtyard::UpdateGuards()
 				bPatrolReturning = !bPatrolReturning;
 			}
 			WalkTo(*PatrolGuard, bPatrolReturning ? PatrolStart : PatrolTurn);
+		}
+	}
+}
+
+bool AScapegoatCourtyard::ShouldPursueKing() const
+{
+	return Phase != ECourtyardPhase::Practice && IsGuardDemonstration() && GetElapsed() >= PursuitAvailableAt;
+}
+
+void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
+{
+	const UCapsuleComponent* Capsule = Attacker.GetCapsuleComponent();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const FVector Position = Attacker.GetActorLocation();
+	const FVector Delta = King->GetActorLocation() - Position;
+	const float Distance = Delta.Size2D();
+	const float StopDistance = FMath::Max(Radius * 2.f, GuardReach * 0.67f);
+	if (Distance <= StopDistance)
+	{
+		return;
+	}
+
+	// Try the direct route, then a short sidestep along whatever blocks the capsule.
+	const FVector Heading = Delta.GetSafeNormal2D();
+	const float LookAhead = FMath::Clamp(Distance - StopDistance, 24.f, 135.f);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardPursuit), false, &Attacker);
+	Query.AddIgnoredActor(King);
+	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius - 2.f, Capsule->GetScaledCapsuleHalfHeight() - 3.f);
+	const FVector Start = Position + FVector(0.f, 0.f, 4.f);
+	for (float Angle : { 0.f, 55.f, -55.f, 90.f, -90.f })
+	{
+		const FVector Travel = Heading.RotateAngleAxis(Angle, FVector::UpVector);
+		if (!GetWorld()->SweepTestByChannel(Start, Start + Travel * LookAhead, FQuat::Identity,
+			Capsule->GetCollisionObjectType(), Shape, Query, Responses))
+		{
+			Attacker.AddMovementInput(Travel);
+			return;
 		}
 	}
 }
@@ -404,6 +453,11 @@ bool AScapegoatCourtyard::CanBeginWarning() const
 		&& (!IsGuardDemonstration() || GuardInReach(Guard, *King) || GuardInReach(PatrolGuard, *King));
 }
 
+bool AScapegoatCourtyard::CanWarnAwayFromStation() const
+{
+	return ShouldPursueKing() && CanBeginWarning();
+}
+
 bool AScapegoatCourtyard::IsGuardWindingUp(const ACharacter& Attacker) const
 {
 	return King->GetDemonstrationState() == EScapegoatKingState::Telegraph && WindingGuards.Contains(&Attacker);
@@ -414,6 +468,7 @@ void AScapegoatCourtyard::OnKingPhaseChanged()
 	const EScapegoatKingState State = King->GetDemonstrationState();
 	if (State == EScapegoatKingState::Telegraph && IsGuardDemonstration())
 	{
+		bGuardWarningAtStation = FVector::DistSquared2D(King->GetActorLocation(), GetHazardLocation()) <= FMath::Square(45.f);
 		for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
 		{
 			if (GuardInReach(Attacker, *King))
@@ -449,7 +504,8 @@ void AScapegoatCourtyard::RefreshSignals()
 	for (int32 Index = 0; Index < Hazards.Num(); ++Index)
 	{
 		const FLinearColor Idle = Index == 0 ? FLinearColor(0.10f, 0.33f, 0.57f) : FLinearColor(0.43f, 0.12f, 0.02f);
-		const bool bActive = Index == ActiveHazard && Phase != ECourtyardPhase::Practice;
+		const bool bActive = Index == ActiveHazard && Phase != ECourtyardPhase::Practice
+			&& (Index != 0 || bGuardWarningAtStation);
 		const FLinearColor Signal = bActive && bWarning ? SignalGold : bActive && bFired ? SignalFire : Idle;
 		Hazards[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(Tint, FVector(Signal));
 	}
@@ -563,6 +619,7 @@ void AScapegoatCourtyard::AdvanceHazard()
 			ActiveHazard = 1 - ActiveHazard;
 		}
 		NextWarningAt = GetElapsed() + (Phase == ECourtyardPhase::Finale ? 0.15f : DemonstrationRest);
+		PursuitAvailableAt = NextWarningAt + GuardPursuitDelay;
 	}
 	RoundAudio->RequestVoice(EScapegoatCue::Recover);
 }

@@ -29,6 +29,7 @@ public:
 	virtual const TCHAR* GetArenaPhaseName() const override;
 	virtual bool CanApproachStation() const override { return Phase != ECourtyardPhase::Practice; }
 	virtual bool CanBeginWarning() const override;
+	virtual bool CanWarnAwayFromStation() const override;
 	ECourtyardPhase GetPhase() const { return Phase; }
 
 protected:
@@ -36,7 +37,7 @@ protected:
 	virtual FTransform GetGoatStart() const override;
 	virtual void UpdateGuards() override;
 	virtual void FireHazard(AScapegoatKing& Target) override;
-	virtual void OnBondRecoil(const AScapegoatKing& Target) override;
+	virtual void ApplyBondRecoil(const FVector& Direction) override;
 	virtual void AdvanceHazard() override;
 	virtual void OnKingPhaseChanged() override;
 	virtual bool TryInterruptGuard(ACharacter& Attacker) override;
@@ -64,6 +65,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard", meta=(ClampMin="1"))
 	float GuardReach = 238.f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Courtyard|Guards", meta=(ClampMin="0", Units="s"))
+	float GuardPursuitDelay = 3.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="1", Units="cm/s"))
 	float MinimumPropImpactSpeed = 255.f;
 
@@ -71,7 +75,10 @@ protected:
 	float MaxPropShoveSpeed = 440.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="0", Units="cm/s"))
-	float BondRecoilSpeed = 210.f;
+	float BondRecoilSpeed = 260.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Courtyard|Physics", meta=(ClampMin="0", Units="cm/s"))
+	float BondRecoilLift = 108.f;
 
 	FVector FindAnchor(FName Tag) const;
 	FVector AtFloor(const FVector& Point, float HalfHeight) const;
@@ -89,6 +96,8 @@ private:
 
 	double GetPhaseEnd() const;
 	void RefreshSignals();
+	bool ShouldPursueKing() const;
+	void WalkToKing(ACharacter& Attacker) const;
 	bool GuardInReach(const ACharacter* Attacker, const AScapegoatKing& Target) const;
 	bool GuardHasClearStrike(const ACharacter& Attacker, const AScapegoatKing& Target) const;
 	void RegisterImpactProp(AStaticMeshActor& Prop);
@@ -118,7 +127,9 @@ private:
 	FVector PatrolStart;
 	FVector PatrolTurn;
 	double NextWarningAt = 0.0;
+	double PursuitAvailableAt = 0.0;
 	bool bPatrolReturning = false;
+	bool bGuardWarningAtStation = false;
 	ECourtyardPhase Phase = ECourtyardPhase::Practice;
 	ECourtyardPhase WarningPhase = ECourtyardPhase::Practice;
 };

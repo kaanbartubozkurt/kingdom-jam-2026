@@ -253,6 +253,12 @@ void AScapegoatGameMode::TryHeadbutt()
 
 	NextHeadbuttAt = GetWorld()->GetTimeSeconds() + HeadbuttCooldown;
 	const FVector Forward = FRotator(0.f, Goat->GetControlRotation().Yaw, 0.f).Vector();
+	const bool bSpatial = UsesSpatialDemonstrations();
+	const float ForwardSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(Goat->GetVelocity(), Forward)));
+	const float Momentum = bSpatial ? FMath::Clamp(ForwardSpeed / FMath::Max(FullMomentumSpeed, 1.f), 0.f, 1.f) : 0.f;
+	const float CharacterSpeed = FMath::Lerp(CharacterKnockback, FMath::Max(CharacterKnockback, MaxMomentumKnockback), Momentum);
+	const float PropSpeed = FMath::Lerp(PropImpulseStrength, FMath::Max(PropImpulseStrength, MaxMomentumPropImpulse), Momentum);
+	const bool bFastApproach = bSpatial && Momentum >= StrongImpactThreshold;
 	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
 	const FVector Start = Origin + Forward * 34.f;
 	const FVector End = Origin + Forward * HeadbuttRange;
@@ -266,12 +272,14 @@ void AScapegoatGameMode::TryHeadbutt()
 		FCollisionShape::MakeSphere(HeadbuttRadius), Query);
 
 	TSet<AActor*> HitActors;
+	TArray<FScapegoatHeadbuttImpact, TInlineAllocator<4>> Impacts;
 	bool bKingLaunched = false;
 	const bool bKingWasWarning = King->GetDemonstrationState() == EScapegoatKingState::Telegraph;
 	bool bGuardInterrupted = false;
 	bool bKingHit = false;
 	bool bPropHit = false;
 	bool bInteractionHit = false;
+	bool bStrongImpact = false;
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* Target = Hit.GetActor();
@@ -289,50 +297,67 @@ void AScapegoatGameMode::TryHeadbutt()
 			continue;
 		}
 
+		const FVector Direction = bSpatial
+			? FMath::Lerp(Forward, (TargetLocation - Origin).GetSafeNormal2D(), ImpactDirectionBlend).GetSafeNormal()
+			: Forward;
+		bool bFullImpact = false;
 		if (TryHeadbuttInteraction(*Target))
 		{
 			bInteractionHit = true;
-			HitActors.Add(Target);
-			continue;
 		}
-
-		if (Character)
+		else if (Character)
 		{
-			const FVector Knockback = Forward * CharacterKnockback + FVector(0.f, 0.f, 205.f);
+			const FVector Knockback = Direction * CharacterSpeed + FVector(0.f, 0.f, 205.f);
 			if (Character == King.Get())
 			{
 				bKingHit = true;
 				bKingLaunched = King->ReceiveHeadbutt(Knockback);
+				bFullImpact = bKingLaunched;
 			}
 			else if (Character->ActorHasTag(TEXT("ScapegoatGuard")))
 			{
 				if (TryInterruptGuard(*Character))
 				{
 					bGuardInterrupted = true;
+					bFullImpact = true;
 					Character->LaunchCharacter(Knockback, true, true);
 				}
 				else
 				{
-					Character->GetCharacterMovement()->AddImpulse(Forward * (CharacterKnockback * 0.28f), true);
+					Character->GetCharacterMovement()->AddImpulse(Direction * (CharacterSpeed * 0.28f), true);
 				}
 			}
 			else
 			{
+				bFullImpact = true;
 				Character->LaunchCharacter(Knockback, true, true);
 			}
 		}
 		else if (Component->IsSimulatingPhysics(Hit.BoneName))
 		{
 			const float Weight = Target->ActorHasTag(TEXT("ScapegoatTable")) ? 0.6f : 1.f;
-			const FVector Impulse = (Forward + FVector(0.f, 0.f, 0.27f)).GetSafeNormal() * (PropImpulseStrength * Weight);
+			const FVector Impulse = (Direction + FVector(0.f, 0.f, 0.27f)).GetSafeNormal() * (PropSpeed * Weight);
 			Component->AddImpulse(Impulse, Hit.BoneName, true);
 			bPropHit = true;
+			bFullImpact = true;
 		}
 		else
 		{
 			continue;
 		}
 		HitActors.Add(Target);
+		const bool bStrongHit = bFastApproach && bFullImpact;
+		bStrongImpact |= bStrongHit;
+		if (OnHeadbuttImpact.IsBound())
+		{
+			FScapegoatHeadbuttImpact& Impact = Impacts.AddDefaulted_GetRef();
+			Impact.Attacker = Goat;
+			Impact.Target = Target;
+			Impact.Point = Hit.ImpactPoint;
+			Impact.Direction = Direction;
+			Impact.ForwardSpeed = ForwardSpeed;
+			Impact.bStrong = bStrongHit;
+		}
 	}
 
 	if (HitActors.IsEmpty())
@@ -341,7 +366,9 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 
 	LastImpactAt = GetWorld()->GetTimeSeconds();
-	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bKingLaunched ? 1.f : 0.9f);
+	bLastImpactStrong = bStrongImpact;
+	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bStrongImpact ? 1.1f : (bKingLaunched ? 1.f : 0.9f),
+		bStrongImpact ? StrongImpactPitch : 1.f);
 	if (bPropHit)
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.85f);
@@ -356,17 +383,18 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 	if (ImpactShake)
 	{
-		ImpactShake->Play(ImpactShakeDegrees, ImpactShakeDuration);
+		ImpactShake->Play(ImpactShakeDegrees * (bStrongImpact ? StrongImpactShakeScale : 1.f), ImpactShakeDuration);
 	}
 
+	const FLinearColor ImpactColor = bStrongImpact ? FLinearColor(1.f, 0.67f, 0.21f) : Cyan;
 	if (bGuardInterrupted)
 	{
-		ShowFeedback(TEXT("GUARD INTERRUPTED"), Cyan);
+		ShowFeedback(TEXT("GUARD INTERRUPTED"), ImpactColor);
 		UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT headbutt intercepted the guard"));
 	}
-	else if (bKingLaunched && UsesSpatialDemonstrations())
+	else if (bKingLaunched && bSpatial)
 	{
-		ShowFeedback(TEXT("KING SHOVED"), Cyan);
+		ShowFeedback(bStrongImpact ? TEXT("RUNNING HEADBUTT!  KING SHOVED") : TEXT("KING SHOVED"), ImpactColor);
 	}
 	else if (bKingLaunched)
 	{
@@ -377,18 +405,34 @@ void AScapegoatGameMode::TryHeadbutt()
 	{
 		ShowFeedback(TEXT("CLONK!  THE KING IS BRACED"), Cyan);
 	}
-	else if (!UsesSpatialDemonstrations() && bKingHit && IsGuardDemonstration()
+	else if (!bSpatial && bKingHit && IsGuardDemonstration()
 		&& King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
 	{
 		ShowFeedback(TEXT("CLONK!  HEADBUTT THE GUARD"), Cyan);
 	}
 	else if (!bInteractionHit)
 	{
-		ShowFeedback(TEXT("HEADBUTT LANDED"), Cyan);
+		ShowFeedback(bStrongImpact ? TEXT("RUNNING HEADBUTT!") : TEXT("HEADBUTT LANDED"), ImpactColor);
 	}
 	if (bKingHit)
 	{
 		OnKingHeadbutted(bKingLaunched);
+	}
+	for (const FScapegoatHeadbuttImpact& Impact : Impacts)
+	{
+		OnHeadbuttImpact.Broadcast(Impact);
+	}
+}
+
+void AScapegoatGameMode::TryBleat()
+{
+	if (RoundState == EScapegoatRound::Playing && IsValid(Goat) && RoundAudio->TryBleat())
+	{
+		if (Feedback.IsEmpty())
+		{
+			ShowFeedback(TEXT("BLEAT!"), Cyan);
+		}
+		OnGoatBleat.Broadcast(Goat);
 	}
 }
 
@@ -457,7 +501,12 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 		return 0.f;
 	}
 	Goat->ScapegoatHealth -= Actual;
-	OnBondRecoil(Target);
+	FVector RecoilDirection = (Goat->GetActorLocation() - Target.GetActorLocation()).GetSafeNormal2D();
+	if (RecoilDirection.IsNearlyZero())
+	{
+		RecoilDirection = -Goat->GetActorForwardVector();
+	}
+	ApplyBondRecoil(RecoilDirection);
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT bond transferred %.0f; goat health %.0f"), Actual, Goat->ScapegoatHealth);
 	LastBondTransferAt = GetWorld()->GetTimeSeconds();
 	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.7f);
@@ -468,6 +517,7 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 	{
 		FinishRound(EScapegoatRound::Defeat);
 	}
+	OnBondRecoil.Broadcast(King, Goat, Actual, RecoilDirection);
 	return Actual;
 }
 
@@ -475,6 +525,10 @@ void AScapegoatGameMode::FinishRound(EScapegoatRound Result)
 {
 	FinalTimeRemaining = GetTimeRemaining();
 	RoundState = Result;
+	if (IsValid(Goat))
+	{
+		Goat->StopSprint();
+	}
 	if (IsValid(King))
 	{
 		King->GetCharacterMovement()->StopMovementImmediately();

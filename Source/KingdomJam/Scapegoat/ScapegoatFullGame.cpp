@@ -340,7 +340,7 @@ void AScapegoatFullGame::OnKingHeadbutted(bool bLaunched)
 	if (Stage == EScapegoatFinaleStage::Ending && !bFinalHeadbutt)
 	{
 		bFinalHeadbutt = true;
-		RoundAudio->PlayEffect(EScapegoatCue::GoatBleat, 0.65f);
+		RoundAudio->TryBleat(0.65f);
 		RoundAudio->PlayEffect(EScapegoatCue::Crowd, 0.65f);
 		ShowFeedback(TEXT("ONE LAST HEADBUTT"), Mint);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG08 last headbutt %.2fs"), GetElapsed());

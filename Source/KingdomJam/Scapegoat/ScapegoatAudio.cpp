@@ -56,7 +56,7 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::FinalBeat, TEXT("VO_King_Final"));
 }
 
-void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain)
+void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
 {
 	USoundBase* Wave = Cues.FindRef(Cue);
 	if (bStopped || !Wave || VoicePriority(Cue) > 0)
@@ -68,7 +68,7 @@ void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain)
 	UAudioComponent* Player = nullptr;
 	if (EffectsVolume * Gain > 0.f)
 	{
-		Player = UGameplayStatics::SpawnSound2D(GetOwner(), Wave, EffectsVolume * Gain);
+		Player = UGameplayStatics::SpawnSound2D(GetOwner(), Wave, EffectsVolume * Gain, Pitch);
 		if (Player)
 		{
 			Player->bStopWhenOwnerDestroyed = true;
@@ -79,6 +79,18 @@ void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain)
 	++EffectCounts.FindOrAdd(Cue);
 #endif
 	UE_LOG(LogKingdomJam, Verbose, TEXT("SG05 AUDIO SFX %s submitted=%d"), *Wave->GetName(), Player != nullptr);
+}
+
+bool UScapegoatAudio::TryBleat(float Gain)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bStopped || Now < NextBleatAt)
+	{
+		return false;
+	}
+	NextBleatAt = Now + BleatCooldown;
+	PlayEffect(EScapegoatCue::GoatBleat, Gain);
+	return true;
 }
 
 void UScapegoatAudio::RequestVoice(EScapegoatCue Cue)
@@ -163,7 +175,7 @@ void UScapegoatAudio::PlayInterruption(bool bGuard)
 	const bool bComedyBeat = Interruptions++ % 3 == 0;
 	if (bComedyBeat)
 	{
-		PlayEffect(EScapegoatCue::GoatBleat, 0.65f);
+		TryBleat(0.65f);
 	}
 	if ((bGuard || bComedyBeat) && Now >= NextCrowdAt)
 	{
