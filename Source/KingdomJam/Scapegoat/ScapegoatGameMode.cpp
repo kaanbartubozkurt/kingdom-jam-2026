@@ -32,6 +32,7 @@ namespace
 	const FVector GuardPost(980.f, 760.f, 92.f);
 	const FName TintParameter(TEXT("Color"));
 	constexpr float ImpactFlashDuration = 0.14f;
+	constexpr double FeedbackDuration = 1.8;
 }
 
 AScapegoatGameMode::AScapegoatGameMode()
@@ -901,7 +902,12 @@ void AScapegoatGameMode::ShowFeedback(const FString& Message, const FLinearColor
 {
 	Feedback = Message;
 	FeedbackColor = Color;
-	FeedbackEndsAt = GetWorld()->GetTimeSeconds() + 1.8;
+	FeedbackEndsAt = GetWorld()->GetTimeSeconds() + FeedbackDuration;
+}
+
+double AScapegoatGameMode::GetFeedbackAge() const
+{
+	return GetWorld()->GetTimeSeconds() - (FeedbackEndsAt - FeedbackDuration);
 }
 
 void AScapegoatGameMode::PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction)

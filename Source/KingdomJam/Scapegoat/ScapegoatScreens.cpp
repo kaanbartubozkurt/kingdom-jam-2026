@@ -12,6 +12,7 @@
 #include "Rendering/DrawElements.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
+#include "ScapegoatPalette.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Widgets/Input/SButton.h"
@@ -35,12 +36,12 @@ namespace
 	const FLinearColor Brass(0.87f, 0.57f, 0.25f);
 	const FLinearColor Laurel(0.58f, 0.84f, 0.49f);
 	const FLinearColor Carmine(0.97f, 0.36f, 0.29f);
-	const FLinearColor MenuInk(FColor::FromHex(TEXT("261019")));
-	const FLinearColor MenuBurgundy(FColor::FromHex(TEXT("421E2A")));
-	const FLinearColor MenuGold(FColor::FromHex(TEXT("E5B86C")));
-	const FLinearColor MenuIvory(FColor::FromHex(TEXT("FFF1DB")));
-	const FLinearColor MenuQuiet(FColor::FromHex(TEXT("DAC1AE")));
-	const FLinearColor MenuRule(FColor::FromHex(TEXT("6E4850")));
+	const FLinearColor& MenuInk = ScapegoatPalette::Ink;
+	const FLinearColor& MenuBurgundy = ScapegoatPalette::Burgundy;
+	const FLinearColor& MenuGold = ScapegoatPalette::Gold;
+	const FLinearColor& MenuIvory = ScapegoatPalette::Ivory;
+	const FLinearColor& MenuQuiet = ScapegoatPalette::Quiet;
+	const FLinearColor& MenuRule = ScapegoatPalette::Rule;
 
 	const FSlateBrush* WhiteBrush()
 	{
@@ -332,11 +333,13 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 		{
 			UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
 		}), false);
+#if !UE_BUILD_SHIPPING
 		Content->AddSlot().AutoHeight().Padding(0, 17, 0, 4)[MenuLine(MenuRule)];
 		AddButton(TEXT("Comparison modes"), FSimpleDelegate::CreateWeakLambda(this, [this]
 		{
 			ShowScreen(EScapegoatScreen::Comparisons);
 		}), false, true);
+#endif
 	}
 	else if (bControls)
 	{
@@ -369,6 +372,7 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 		Content->AddSlot().AutoHeight().Padding(0, 15, 0, 0)[SNew(SBox)];
 		AddButton(TEXT("Back"), Back, true);
 	}
+#if !UE_BUILD_SHIPPING
 	else
 	{
 		AddButton(TEXT("SG-21C · Dynamic Festival"), PlayFestival(TEXT("game=ScapegoatFull?SG21C")), false);
@@ -376,6 +380,7 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 		Content->AddSlot().AutoHeight().Padding(0, 13, 0, 6)[MenuLine(MenuRule)];
 		AddButton(TEXT("Back"), Back, true);
 	}
+#endif
 
 	return SNew(SFestivalScreen).OnBack(Back)
 	[

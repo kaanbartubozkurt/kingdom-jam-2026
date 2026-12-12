@@ -121,6 +121,7 @@ public:
 	bool CanHeadbutt() const;
 	const FString& GetFeedback() const { return Feedback; }
 	FLinearColor GetFeedbackColor() const { return FeedbackColor; }
+	double GetFeedbackAge() const;
 	const AScapegoatKing* GetKing() const { return King; }
 	const ACharacter* GetGuard() const { return Guard; }
 	virtual const ACharacter* GetSecondGuard() const { return nullptr; }
