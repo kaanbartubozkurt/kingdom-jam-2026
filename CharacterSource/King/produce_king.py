@@ -387,10 +387,16 @@ def apply(rig, legs, pose):
     angles(bones["cape_lower"], .34 * cape + .62 * hem, hem, 0)
     for (side, sign), (drop, forward, flex) in zip((("l", 1), ("r", -1)), pose.get("arms", REST_ARMS)):
         angles(bones[f"clavicle_{side}"], 0, -sign * forward * .085, sign * (drop - 71) * .10)
-        angles(bones[f"upperarm_{side}"], -forward * .44, -sign * forward * .62, sign * drop)
-        angles(bones[f"forearm_{side}"], -6, -sign * flex, sign * -.13 * flex)
-        angles(bones[f"hand_{side}"], 0, sign * 5, sign * 6)
-        angles(bones[f"fingers_{side}"], 0, -sign * (9 + flex * .27), sign * 11)
+        if pose.get("articulated_arms", False):
+            angles(bones[f"upperarm_{side}"], -forward * .84, -sign * forward * .20, sign * drop)
+            angles(bones[f"forearm_{side}"], -5, -sign * flex, sign * (flex * -.06))
+            angles(bones[f"hand_{side}"], 3, sign * (4 + forward * .13), sign * 4)
+            angles(bones[f"fingers_{side}"], 0, -sign * (8 + flex * .31), sign * 8)
+        else:
+            angles(bones[f"upperarm_{side}"], -forward * .44, -sign * forward * .62, sign * drop)
+            angles(bones[f"forearm_{side}"], -6, -sign * flex, sign * -.13 * flex)
+            angles(bones[f"hand_{side}"], 0, sign * 5, sign * 6)
+            angles(bones[f"fingers_{side}"], 0, -sign * (9 + flex * .27), sign * 11)
     bpy.context.view_layer.update()
     ankles = [plant_foot(rig, leg, *foot) for leg, foot in zip(legs, pose.get("feet", [(0, 0, 0)] * 2))]
     if pose.get("folded_legs", 0) > 0.:

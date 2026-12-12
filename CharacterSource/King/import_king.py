@@ -1,6 +1,7 @@
 """Import the SG-22 rig without reimporting DevB's static mesh or textures."""
 
 from pathlib import Path
+import sys
 
 import unreal as ue
 
@@ -11,6 +12,7 @@ ANIMATION = ROOT + "/Animation"
 SOURCE = Path(ue.Paths.project_dir()).resolve() / "CharacterSource" / "King" / "Generated"
 CLIPS = ("Idle", "Walk", "Run", "Speech", "Celebration", "Angry", "LightHit", "HeavyHit",
          "GetUpFront", "GetUpBack", "CatapultLaunch", "CatapultLand")
+POLISHED_CLIPS = ("Idle", "Walk", "Run", "Speech", "Celebration")
 
 
 def save(asset):
@@ -18,7 +20,7 @@ def save(asset):
         raise RuntimeError(f"Could not save {asset}")
 
 
-def import_fbx(name, folder, skeleton=None):
+def import_fbx(name, folder, skeleton=None, update_reference=True):
     task = ue.AssetImportTask()
     task.filename = str(SOURCE / (name + ".fbx"))
     task.destination_path = folder
@@ -47,7 +49,7 @@ def import_fbx(name, folder, skeleton=None):
     else:
         options.create_physics_asset = False
         settings = options.skeletal_mesh_import_data
-        settings.set_editor_property("update_skeleton_reference_pose", True)
+        settings.set_editor_property("update_skeleton_reference_pose", update_reference)
         settings.set_editor_property("use_t0_as_ref_pose", False)
         settings.set_editor_property("normal_import_method", ue.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS)
     settings.set_editor_property("convert_scene", True)
@@ -63,6 +65,7 @@ def import_fbx(name, folder, skeleton=None):
 
 
 def main():
+    polish = "--polish" in sys.argv[1:] or "-SG22APolish" in ue.SystemLibrary.get_command_line().split()
     ue.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
     if ue.SystemLibrary.get_console_variable_bool_value("Interchange.FeatureFlags.Import.FBX"):
         raise RuntimeError("The king export requires Unreal's legacy FBX importer")
@@ -71,9 +74,10 @@ def main():
         material = ue.load_asset(material_path)
     else:
         material = ue.EditorAssetLibrary.duplicate_asset(ROOT + "/Materials/M_King", material_path)
-    ue.MaterialEditingLibrary.set_material_usage(material, ue.MaterialUsage.MATUSAGE_SKELETAL_MESH)
-    save(material)
-    mesh = import_fbx("SK_King", RIG)
+    if not polish:
+        ue.MaterialEditingLibrary.set_material_usage(material, ue.MaterialUsage.MATUSAGE_SKELETAL_MESH)
+        save(material)
+    mesh = import_fbx("SK_King", RIG, update_reference=not polish)
     if not isinstance(mesh.get_editor_property("asset_import_data"), ue.FbxSkeletalMeshImportData):
         raise RuntimeError("The king mesh must be imported with the legacy FBX pipeline")
     materials = mesh.get_editor_property("materials")
@@ -84,9 +88,10 @@ def main():
     materials[0] = slot
     mesh.set_editor_property("materials", materials)
     skeleton = mesh.get_editor_property("skeleton")
-    save(skeleton)
+    if not polish:
+        save(skeleton)
     save(mesh)
-    for clip in CLIPS:
+    for clip in POLISHED_CLIPS if polish else CLIPS:
         sequence = import_fbx("A_King_" + clip, ANIMATION, skeleton)
         sequence.set_editor_property("enable_root_motion", False)
         save(sequence)

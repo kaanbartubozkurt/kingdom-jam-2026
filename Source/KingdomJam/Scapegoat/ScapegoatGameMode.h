@@ -61,6 +61,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FScapegoatBondRecoilEvent, AActor*
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatBleatEvent, AActor*, Goat);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FScapegoatGoatHealthEvent, float, NormalizedHealth, EScapegoatGoatCondition, Condition);
 
+#if WITH_DEV_AUTOMATION_TESTS
+DECLARE_MULTICAST_DELEGATE_FiveParams(FScapegoatGoatContactSample, const FHitResult&, FName, const FVector&, float, double);
+#endif
+
 UCLASS()
 class AScapegoatGameMode : public AGameModeBase
 {
@@ -78,6 +82,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
 	FScapegoatHeadbuttEvent OnHeadbuttImpact;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	FScapegoatGoatContactSample OnGoatContactSample;
+#endif
 
 	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
 	FScapegoatBondRecoilEvent OnBondRecoil;

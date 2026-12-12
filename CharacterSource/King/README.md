@@ -22,3 +22,15 @@ $import = (Resolve-Path CharacterSource/King/import_king.py).Path.Replace('\','/
 ```
 
 The import updates the derived `Rig` and `Animation` assets. The asset commandlet creates the blend space, `ABP_King`, and `PA_King` on a clean import and reuses their existing authored graphs and bodies on subsequent imports. To regenerate those three assets from their C++ definitions, remove only those three derived assets in the Unreal Content Browser before running the commandlet. See [the validation record](../../Docs/SG22_KING_VALIDATION.md) for playable modes and test coverage.
+
+## Reproduce the SG-22A polish
+
+Run the polish on the existing SG-22 armature. It transfers source corner normals and UVs from DevB's `SM_King.fbx`, keeps the existing material maps, and rewrites five actions in the editable rig. The other seven actions and exports stay in place. The original FBX references external textures. Its geometry and corner data are sufficient for the transfer.
+
+```powershell
+$original = (Resolve-Path '../SCAPEGOAT_CharacterSources/King/SM_King.fbx').Path
+$rig = (Resolve-Path 'CharacterSource/King/Generated/King_Rig.blend').Path
+& $blender --background --disable-autoexec --python-exit-code 1 --python CharacterSource/King/polish_king.py -- --original-fbx $original --rig $rig --out CharacterSource/King/Generated
+& $ue $project -run=pythonscript "-script=$import" -SG22APolish -EnablePlugins=PythonScriptPlugin -NullRHI -unattended -nop4 -stdout -FullStdOutLogOutput
+& $ue $project -run=ScapegoatKingAssets -RoyalMeshOnly -NullRHI -unattended -nop4 -stdout -FullStdOutLogOutput
+```

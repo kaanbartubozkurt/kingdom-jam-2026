@@ -20,7 +20,10 @@ void UScapegoatKingAnimation::NativeUpdateAnimation(float DeltaSeconds)
 	const float Walk = FMath::GetMappedRangeValueClamped(FVector2f(4.f, 95.f), FVector2f(0.f, 1.f), Speed);
 	const float Run = FMath::GetMappedRangeValueClamped(FVector2f(140.f, 255.f), FVector2f(0.f, 1.f), Speed);
 	GroundGait = Walk + Run;
-	StrideRate = FMath::Lerp(1.f, FMath::Clamp(Speed / FMath::Lerp(140.f, 300.f, Run), .45f, 1.65f), Walk);
+	// Match blended distance per cycle to the duration of the two authored clips.
+	const float CycleTime = FMath::Lerp(46.f, 28.f, Run) / 60.f;
+	const float CycleDistance = FMath::Lerp(140.f * 46.f, 300.f * 28.f, Run) / 60.f;
+	StrideRate = FMath::Lerp(1.f, FMath::Clamp(Speed * CycleTime / CycleDistance, .24f, 1.65f), Walk);
 	if (RecoveryRemaining > 0.f)
 	{
 		RecoveryRemaining = FMath::Max(0.f, RecoveryRemaining - DeltaSeconds);

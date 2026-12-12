@@ -1,0 +1,26 @@
+{
+  "bones": 25,
+  "corners_restored": 10692,
+  "max_source_position_error_cm": 1.2377833513710357e-05,
+  "clips": {
+    "Idle": {
+      "seconds": 3.1
+    },
+    "Walk": {
+      "seconds": 0.7666666666666667,
+      "speed_cm_s": 140,
+      "stance_velocity_rms_cm_s": 0.00012705589285093945
+    },
+    "Run": {
+      "seconds": 0.4666666666666667,
+      "speed_cm_s": 300,
+      "stance_velocity_rms_cm_s": 5.93058727447164e-05
+    },
+    "Speech": {
+      "seconds": 2.5
+    },
+    "Celebration": {
+      "seconds": 2.033333333333333
+    }
+  }
+}

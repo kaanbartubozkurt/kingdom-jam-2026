@@ -5,6 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -19,6 +20,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatAudio.h"
@@ -39,6 +41,13 @@ namespace
 	{
 	public:
 		explicit FExerciseRoyalCharacter(FAutomationTestBase& InTest) : Test(InTest) {}
+		~FExerciseRoyalCharacter() override
+		{
+			if (AScapegoatPlayground* Mode = SampleMode.Get())
+			{
+				Mode->OnGoatContactSample.RemoveAll(this);
+			}
+		}
 
 		bool Update() override
 		{
@@ -59,7 +68,7 @@ namespace
 
 	private:
 		enum class EStage { Start, Front, Side, Walk, Run, Speech, Angry, Celebrate, Light, Strong, Reverse,
-			Glancing, Wall, Props, FlankProp, Restart, Done };
+			Glancing, Wall, Props, FlankProp, MissingPhysics, Pursuit, Obstructed, Restart, Done };
 
 		static void Place(ACharacter& Character, FVector Position, float Yaw)
 		{
@@ -72,7 +81,11 @@ namespace
 		{
 			if (FParse::Param(FCommandLine::Get(), TEXT("SG22Capture")))
 			{
-				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG22/Evidence"));
+				FString Label;
+				FParse::Value(FCommandLine::Get(), TEXT("SG22AEvidence="), Label);
+				const FString Folder = (Label == TEXT("Before") || Label == TEXT("After"))
+					? TEXT("SG22A/Evidence/Unreal-") + Label : TEXT("SG22/Evidence");
+				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Folder);
 				IFileManager::Get().MakeDirectory(*Dir, true);
 				FScreenshotRequest::RequestScreenshot(Dir / Filename, false, false);
 			}
@@ -97,10 +110,19 @@ namespace
 			return Animation.IsPlayingSlotAnimation(Animation.Actions.FindRef(Action), Animation.ActionSlot);
 		}
 
-#if WITH_EDITOR
-		void MeasureRenderedContact(USkeletalMeshComponent& KingMesh, const USkeletalMeshComponent& GoatMesh)
+		void MeasureRenderedContact(const FHitResult& Hit, FName Bone, const FVector& Horn, float Radius, double Age)
 		{
+			const AScapegoatKing* Royal = Cast<AScapegoatKing>(Hit.GetActor());
+			if (!Royal || (Stage != EStage::Light && Stage != EStage::Strong && Stage != EStage::Reverse))
+			{
+				return;
+			}
+			USkeletalMeshComponent& KingMesh = *Royal->GetMesh();
 			const FSkeletalMeshLODRenderData& LOD = KingMesh.GetSkeletalMeshRenderData()->LODRenderData[0];
+			if (!Test.TestNotNull(TEXT("Cooked king contact can read its LOD0 positions"), LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData()))
+			{
+				return;
+			}
 			const FSkinWeightVertexBuffer& Weights = *KingMesh.GetSkinWeightBuffer(0);
 			TArray<FMatrix44f> RefToLocal;
 			KingMesh.CacheRefToLocalMatrices(RefToLocal);
@@ -113,7 +135,6 @@ namespace
 			}
 			TArray<uint32> Triangles;
 			LOD.MultiSizeIndexContainer.GetIndexBuffer(Triangles);
-			const FVector Horn = GoatMesh.GetSocketLocation(TEXT("horn_contact"));
 			double Distance = TNumericLimits<double>::Max();
 			for (int32 Index = 0; Index + 2 < Triangles.Num(); Index += 3)
 			{
@@ -121,10 +142,14 @@ namespace
 					Vertices[Triangles[Index + 1]], Vertices[Triangles[Index + 2]]);
 				Distance = FMath::Min(Distance, FVector::DistSquared(Horn, Closest));
 			}
-			Test.AddInfo(FString::Printf(TEXT("SG-22 standing horn probe to nearest posed king triangle at the cue sample: %.2f cm"),
-				FMath::Sqrt(Distance)));
+			const double Gap = FMath::Sqrt(Distance) - Radius;
+			Test.TestTrue(TEXT("A centered horn probe meets the rendered king on the impact tick"), Gap >= -.35 && Gap < 1.5);
+			Test.AddInfo(FString::Printf(TEXT("SG-22A impact tick %s %s at %.1f ms: probe %.2f cm to mesh, radius %.2f cm, surface gap %.2f cm"),
+				Stage == EStage::Light ? TEXT("standing") : Stage == EStage::Strong ? TEXT("sprint-front") : TEXT("sprint-back"),
+				*Bone.ToString(), Age * 1000., FMath::Sqrt(Distance), Radius, Gap));
+			Capture(Stage == EStage::Light ? TEXT("08-impact-tick-standing.png") : Stage == EStage::Strong
+				? TEXT("09-impact-tick-sprint-front.png") : TEXT("10-impact-tick-sprint-back.png"));
 		}
-#endif
 
 		void ViewKing(const FVector& Position, const FVector& Offset) const
 		{
@@ -187,6 +212,8 @@ namespace
 			case EStage::Front:
 				if (!Camera && Now > .18)
 				{
+					SampleMode = Mode;
+					Mode->OnGoatContactSample.AddRaw(this, &FExerciseRoyalCharacter::MeasureRenderedContact);
 					// Use a clean impact lane. The festival suite separately exercises guard pursuit and relay.
 					for (const ACharacter* Guard : { Mode->GetGuard(), Mode->GetSecondGuard() })
 					{
@@ -259,11 +286,12 @@ namespace
 					King->GetCharacterMovement()->MaxAcceleration = 0.f;
 					King->GetCharacterMovement()->StopMovementImmediately();
 					ViewKing(King->GetActorLocation(), FVector(385, -100, 34));
+					Anim->StopSlotAnimation(0.f, Anim->ActionSlot);
 					King->PresentRoyalAction(Action);
+					Test.TestTrue(TEXT("The selected royal gesture starts on KingAction"), Playing(*Anim, Action));
 				}
 				if (Age > .47)
 				{
-					Test.TestTrue(TEXT("The selected royal gesture plays on KingAction"), Playing(*Anim, Action));
 					Capture(Stage == EStage::Speech ? TEXT("05-speech.png") : Stage == EStage::Angry
 						? TEXT("06-frustration.png") : TEXT("07-celebration.png"));
 					Advance(Stage == EStage::Speech ? EStage::Angry : Stage == EStage::Angry ? EStage::Celebrate : EStage::Light, Now);
@@ -277,12 +305,16 @@ namespace
 			case EStage::Wall:
 			case EStage::Props:
 			case EStage::FlankProp:
+			case EStage::MissingPhysics:
+			case EStage::Pursuit:
+			case EStage::Obstructed:
 			case EStage::Restart:
 			{
 				const bool bLight = Stage == EStage::Light;
 				const bool bGlancing = Stage == EStage::Glancing;
 				const bool bChecked = Stage == EStage::Wall || Stage == EStage::Props;
 				const bool bFlankProp = Stage == EStage::FlankProp;
+				const bool bMissingPhysics = Stage == EStage::MissingPhysics;
 				if (Age > .12 && !bFired)
 				{
 					if (Stage == EStage::Wall)
@@ -298,6 +330,14 @@ namespace
 						Obstacle = AddFixture(World, StrikeMark + FVector(112, -86, -54), FVector(.55, .42, .72), true);
 						Obstacle->GetStaticMeshComponent()->SetSimulatePhysics(false);
 					}
+					if (bMissingPhysics)
+					{
+						USkeletalMeshComponent& Visual = *King->GetMesh();
+						SavedPhysics.Reset(Visual.GetPhysicsAsset());
+						Visual.GetSkeletalMeshAsset()->SetPhysicsAsset(nullptr);
+						Visual.SetPhysicsAsset(nullptr, true);
+						Test.TestNull(TEXT("The fixture removes the physics asset"), Visual.GetPhysicsAsset());
+					}
 					PrepareHit(*Mode, *King, *Goat, *Controller, !bLight, Stage == EStage::Reverse);
 					PokedAt = Now;
 				}
@@ -311,9 +351,6 @@ namespace
 				{
 					bScreenshot = true;
 					Test.TestTrue(TEXT("Light contact plays the controlled animated response"), Playing(*Anim, EScapegoatKingAction::LightHit));
-#if WITH_EDITOR
-					MeasureRenderedContact(*King->GetMesh(), *Goat->GetMesh());
-#endif
 					Capture(TEXT("08-light-contact.png"));
 				}
 				if (bLight && SinceHit > .20 && SinceHit < .60 && !bGameplayScreenshot)
@@ -333,6 +370,33 @@ namespace
 					}
 					bSawPhysics = true;
 					const FVector Pelvis = King->GetMesh()->GetSocketLocation(TEXT("pelvis"));
+					if (Stage == EStage::Pursuit)
+					{
+						if (!Pursuer)
+						{
+							Pursuer = const_cast<ACharacter*>(Mode->GetGuard());
+							PursuitStart = FVector(Pelvis.X, Pelvis.Y + 240, 90);
+							Place(*Pursuer, PursuitStart, -90);
+							Pursuer->GetCharacterMovement()->Velocity = FVector(0, -235, 0);
+						}
+						const FVector GuardPosition = Pursuer->GetActorLocation();
+						PursuitTravel = FMath::Max(PursuitTravel, FVector::Dist2D(PursuitStart, GuardPosition));
+						NearestGuard = FMath::Min(NearestGuard,
+							FVector::Dist2D(GuardPosition, King->GetRoyalGroundBodyPoint(GuardPosition)));
+					}
+					if (Stage == EStage::Obstructed && SinceHit > .43 && !bPlacedCeiling)
+					{
+						bPlacedCeiling = true;
+						BlockedAnchor = King->GetActorLocation();
+						Obstacle = AddFixture(World, StrikeMark + FVector(100, 0, 35), FVector(6.6, 3.8, .26), false);
+						UStaticMeshComponent& Ceiling = *Obstacle->GetStaticMeshComponent();
+						Ceiling.SetCollisionObjectType(ECC_WorldDynamic);
+						Ceiling.SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+					}
+					if (Stage == EStage::Obstructed && bPlacedCeiling && !bCheckedBlockage)
+					{
+						ViewKing(Pelvis + FVector(0, 0, 14), FVector(-34, -260, 37));
+					}
 					MinPelvis = FMath::Min(MinPelvis, Pelvis.Z);
 					MaxJointGap = FMath::Max(MaxJointGap, FVector::Dist(Pelvis, King->GetMesh()->GetSocketLocation(TEXT("chest"))));
 					if (Stage == EStage::Restart && SinceHit > .20)
@@ -357,10 +421,43 @@ namespace
 					if (SinceHit > .39 && !bScreenshot)
 					{
 						bScreenshot = true;
-						ViewKing(King->GetMesh()->GetSocketLocation(TEXT("pelvis")), FVector(-56, -212, 185));
-						Capture(bFlankProp ? TEXT("15-ragdoll-near-prop.png") : Stage == EStage::Reverse
-							? TEXT("10-reverse-ragdoll.png") : TEXT("09-centered-ragdoll.png"));
+						if (Stage == EStage::Pursuit)
+						{
+							ViewKing(Pelvis + FVector(0, 82, 25), FVector(-360, -80, 230));
+						}
+						else
+						{
+							ViewKing(Pelvis, FVector(-80, -235, 192));
+						}
+						if (Stage != EStage::Obstructed)
+						{
+							Capture(Stage == EStage::Pursuit ? TEXT("19-guard-pursuit.png") : bFlankProp ? TEXT("15-ragdoll-near-prop.png")
+								: Stage == EStage::Reverse ? TEXT("10-reverse-ragdoll.png") : TEXT("09-centered-ragdoll.png"));
+						}
 					}
+				}
+				if (bMissingPhysics && SinceHit > .24 && !bScreenshot)
+				{
+					ViewKing(King->GetMesh()->GetSocketLocation(TEXT("pelvis")), FVector(-40, -350, 128));
+				}
+				if (bMissingPhysics && SinceHit > .33 && !bScreenshot)
+				{
+					bScreenshot = true;
+					Test.TestTrue(TEXT("A missing physics asset plays the animated knockdown"), Playing(*Anim, EScapegoatKingAction::HeavyHit));
+					Capture(TEXT("17-no-physics-animated-knockdown.png"));
+				}
+				if (Stage == EStage::Obstructed && SinceHit > 1.19 && Obstacle && !bCheckedBlockage)
+				{
+					bCheckedBlockage = true;
+					Test.TestTrue(TEXT("Both obstructed recovery areas keep the body down without moving the capsule"),
+						King->IsRoyalRagdoll() && King->GetCapsuleComponent()->GetCollisionEnabled() == ECollisionEnabled::QueryOnly
+						&& King->GetActorLocation().Equals(BlockedAnchor, 1.));
+					Capture(TEXT("18-recovery-obstructed.png"));
+				}
+				if (Stage == EStage::Obstructed && SinceHit > 1.40 && Obstacle)
+				{
+					Obstacle->Destroy();
+					Obstacle = nullptr;
 				}
 				if (bSawPhysics && !King->IsRoyalRagdoll() && SinceHit < 1.3)
 				{
@@ -390,7 +487,31 @@ namespace
 				{
 					Test.TestEqual(TEXT("One impact cue for the attack, including a repeated request within cooldown"),
 						Audio->GetEffectCount(EScapegoatCue::Headbutt) - ContactCues, 1);
-					Test.TestEqual(TEXT("Only centered open sprint impacts simulate"), bSawPhysics, !bLight && !bChecked && !bGlancing);
+					Test.TestEqual(TEXT("Only centered open sprint impacts with physics simulate"), bSawPhysics,
+						!bLight && !bChecked && !bGlancing && !bMissingPhysics);
+					if (bMissingPhysics)
+					{
+						USkeletalMeshComponent& Visual = *King->GetMesh();
+						Visual.GetSkeletalMeshAsset()->SetPhysicsAsset(SavedPhysics.Get());
+						Visual.SetPhysicsAsset(SavedPhysics.Get(), true);
+						SavedPhysics.Reset();
+						Test.TestTrue(TEXT("The animated fallback lands and restores movement"), King->GetCharacterMovement()->IsMovingOnGround());
+					}
+					if (Stage == EStage::Pursuit)
+					{
+						Test.TestTrue(TEXT("The pursuing guard approached without crossing the downed body"), PursuitTravel > 42. && NearestGuard > 62.);
+						Test.AddInfo(FString::Printf(TEXT("SG-22A pursuit travelled %.1f cm, stayed %.1f cm from the body segment"), PursuitTravel, NearestGuard));
+						if (Pursuer)
+						{
+							Place(*Pursuer, FVector(590, 260, 90), 0);
+							Pursuer->GetCharacterMovement()->DisableMovement();
+							Pursuer = nullptr;
+						}
+					}
+					if (Stage == EStage::Obstructed)
+					{
+						Test.TestTrue(TEXT("Removing the overhead obstruction allows recovery"), bCheckedBlockage && !King->IsRoyalRagdoll());
+					}
 					if (bLight || bChecked || bGlancing)
 					{
 						Test.TestFalse(TEXT("Controlled impacts keep the king on the ground"), bLeftGround);
@@ -433,8 +554,15 @@ namespace
 		const double Deadline = FPlatformTime::Seconds() + 85.;
 		EStage Stage = EStage::Start;
 		TWeakObjectPtr<AScapegoatPlayground> PreviousRound;
+		TWeakObjectPtr<AScapegoatPlayground> SampleMode;
 		ACameraActor* Camera = nullptr;
 		AStaticMeshActor* Obstacle = nullptr;
+		ACharacter* Pursuer = nullptr;
+		TStrongObjectPtr<UPhysicsAsset> SavedPhysics;
+		FVector PursuitStart = FVector::ZeroVector;
+		FVector BlockedAnchor = FVector::ZeroVector;
+		double PursuitTravel = 0.;
+		double NearestGuard = 10000.;
 		UScapegoatAudio* Audio = nullptr;
 		double StageAt = 0;
 		double PokedAt = 0;
@@ -449,6 +577,8 @@ namespace
 		bool bLeftGround = false;
 		bool bSawFront = false;
 		bool bSawBack = false;
+		bool bPlacedCeiling = false;
+		bool bCheckedBlockage = false;
 	};
 }
 

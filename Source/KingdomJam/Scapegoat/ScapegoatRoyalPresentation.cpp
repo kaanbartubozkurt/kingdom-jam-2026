@@ -2,6 +2,7 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -16,6 +17,8 @@ namespace
 	const FName RoyalPelvis(TEXT("pelvis"));
 	const FName RoyalChest(TEXT("chest"));
 	const FName RoyalHead(TEXT("head"));
+	const FName RoyalLeftFoot(TEXT("foot_l"));
+	const FName RoyalRightFoot(TEXT("foot_r"));
 	const FName RoyalRagdollProfile(TEXT("Ragdoll"));
 	const FName RoyalNoCollisionProfile(TEXT("NoCollision"));
 }
@@ -33,17 +36,22 @@ bool AScapegoatKing::EnableRoyalPresentation()
 	}
 	const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
 	const int32 ChestIndex = Ref.FindBoneIndex(RoyalChest);
-	if (ChestIndex == INDEX_NONE)
+	const int32 HeadIndex = Ref.FindBoneIndex(RoyalHead);
+	if (ChestIndex == INDEX_NONE || HeadIndex == INDEX_NONE)
 	{
 		return false;
 	}
-	FTransform ChestBind = Ref.GetRefBonePose()[ChestIndex];
-	for (int32 Index = Ref.GetParentIndex(ChestIndex); Index != INDEX_NONE; Index = Ref.GetParentIndex(Index))
+	const auto ComponentBind = [&Ref](int32 Index)
 	{
-		ChestBind *= Ref.GetRefBonePose()[Index];
-	}
+		FTransform Bind = Ref.GetRefBonePose()[Index];
+		for (Index = Ref.GetParentIndex(Index); Index != INDEX_NONE; Index = Ref.GetParentIndex(Index))
+		{
+			Bind *= Ref.GetRefBonePose()[Index];
+		}
+		return Bind;
+	};
 	// The exporter uses +Y for the king's front in skeletal component space.
-	RoyalChestFront = ChestBind.InverseTransformVectorNoScale(FVector::RightVector);
+	RoyalChestFront = ComponentBind(ChestIndex).InverseTransformVectorNoScale(FVector::RightVector);
 	USkeletalMeshComponent& Visual = *GetMesh();
 	Visual.AttachToComponent(PresentationRoot, FAttachmentTransformRules::KeepRelativeTransform);
 	Visual.SetSkeletalMeshAsset(Asset);
@@ -57,6 +65,24 @@ bool AScapegoatKing::EnableRoyalPresentation()
 	GetCapsuleComponent()->SetCapsuleSize(40.f, HalfHeight);
 	RoyalMeshRest = FTransform(FRotator(0, -90, 0), FVector(0, 0, -HalfHeight));
 	Visual.SetRelativeTransform(RoyalMeshRest);
+	Visual.SetLightingChannels(true, true, false);
+	// The thick authored brows shadow both eyes under the greybox's high key.
+	// A close, unshadowed fill restores the eye whites without editing the atlas.
+	USpotLightComponent* FaceFill = NewObject<USpotLightComponent>(this, TEXT("RoyalFaceFill"));
+	FaceFill->SetupAttachment(&Visual, RoyalHead);
+	FaceFill->SetMobility(EComponentMobility::Movable);
+	FaceFill->SetRelativeTransform(FTransform(FRotator(0, -90, 0), FVector(0, 80, 153))
+		.GetRelativeTransform(ComponentBind(HeadIndex)));
+	FaceFill->SetIntensityUnits(ELightUnits::Candelas);
+	FaceFill->SetIntensity(1.15f);
+	FaceFill->SetAttenuationRadius(110.f);
+	FaceFill->SetInnerConeAngle(14.f);
+	FaceFill->SetOuterConeAngle(24.f);
+	FaceFill->SetCastShadows(false);
+	FaceFill->SetLightingChannels(false, true, false);
+	FaceFill->SetMaxDrawDistance(850.f);
+	FaceFill->SetIndirectLightingIntensity(0.f);
+	FaceFill->RegisterComponent();
 	TInlineComponentArray<UStaticMeshComponent*> Shapes(this);
 	for (UStaticMeshComponent* Shape : Shapes)
 	{
@@ -138,6 +164,7 @@ bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity)
 	const double Now = GetWorld()->GetTimeSeconds();
 	RoyalSimEndsAt = Now + .62;
 	RoyalSimTimeout = Now + .94;
+	bRoyalRecoveryWaiting = false;
 	UE_LOG(LogKingdomJam, Display, TEXT("SG-22 physical reaction at %s, planar %.0f cm/s"),
 		*From.GetLocation().ToCompactString(), Planar.Size());
 	return true;
@@ -147,7 +174,7 @@ bool AScapegoatKing::FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot)
 {
 	const UCapsuleComponent& Capsule = *GetCapsuleComponent();
 	const FCollisionShape Standing = FCollisionShape::MakeCapsule(
-		Capsule.GetScaledCapsuleRadius() - 1.f, Capsule.GetScaledCapsuleHalfHeight() - 1.f);
+		Capsule.GetScaledCapsuleRadius(), Capsule.GetScaledCapsuleHalfHeight());
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatRoyalRecovery), false, this);
 	const FCollisionObjectQueryParams FloorTypes(ECC_WorldStatic);
 	FCollisionObjectQueryParams Obstacles = FloorTypes;
@@ -162,7 +189,8 @@ bool AScapegoatKing::FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot)
 		const FVector Point = Pelvis + Offset;
 		FHitResult Floor;
 		if (GetWorld()->LineTraceSingleByObjectType(Floor, Point + FVector(0, 0, 55),
-				Point - FVector(0, 0, 175), FloorTypes, Query) && Floor.ImpactNormal.Z > .70)
+				Point - FVector(0, 0, 175), FloorTypes, Query) && Floor.ImpactNormal.Z > .70
+			&& Floor.ImpactPoint.Z <= Pelvis.Z + 8.0)
 		{
 			const FVector Candidate = Floor.ImpactPoint + FVector(0, 0, Capsule.GetScaledCapsuleHalfHeight() + 2.0);
 			if (!GetWorld()->OverlapAnyTestByObjectType(Candidate, FQuat::Identity, Obstacles, Standing, Query))
@@ -175,12 +203,22 @@ bool AScapegoatKing::FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot)
 	return false;
 }
 
+FVector AScapegoatKing::GetRoyalGroundBodyPoint(const FVector& Observer) const
+{
+	const USkeletalMeshComponent& Visual = *GetMesh();
+	FVector Head = Visual.GetSocketLocation(RoyalHead);
+	FVector Feet = (Visual.GetSocketLocation(RoyalLeftFoot) + Visual.GetSocketLocation(RoyalRightFoot)) * .5;
+	Head.Z = Feet.Z = Observer.Z;
+	return FMath::ClosestPointOnSegment(Observer, Head, Feet);
+}
+
 void AScapegoatKing::UpdateRoyalPhysics()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (IsRoyalRagdoll() && Now >= RoyalSimEndsAt)
+	if (IsRoyalRagdoll() && Now >= RoyalSimEndsAt && !FinishRoyalRagdoll(true, Now >= RoyalSimTimeout))
 	{
-		FinishRoyalRagdoll(true, Now >= RoyalSimTimeout);
+		// Remain down while the body and takeoff area have no standing clearance.
+		RoyalSimEndsAt = Now + .10;
 	}
 	if (RoyalBlendStartedAt >= 0.0)
 	{
@@ -195,22 +233,25 @@ void AScapegoatKing::UpdateRoyalPhysics()
 	}
 }
 
-void AScapegoatKing::FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback)
+bool AScapegoatKing::FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback)
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
 	const FVector Pelvis = Visual.GetSocketLocation(RoyalPelvis);
-	FVector Spot;
-	if (!FindRoyalRecoverySpot(Pelvis, Spot))
+	FVector Spot = GetActorLocation();
+	if (bPlayGetUp && !FindRoyalRecoverySpot(Pelvis, Spot))
 	{
 		if (!bAllowFallback)
 		{
-			return;
+			return false;
 		}
 		if (!FindRoyalRecoverySpot(RoyalStandingAnchor, Spot))
 		{
-			// Keep the encounter recoverable if new geometry blocks every sampled spot.
-			Spot = RoyalStandingAnchor;
-			UE_LOG(LogKingdomJam, Warning, TEXT("SG-22 recovery found no clear standing spot around the body or takeoff point."));
+			if (!bRoyalRecoveryWaiting)
+			{
+				UE_LOG(LogKingdomJam, Display, TEXT("SG-22A recovery deferred while the body and takeoff area are obstructed"));
+				bRoyalRecoveryWaiting = true;
+			}
+			return false;
 		}
 	}
 	const FVector ChestFront = Visual.GetSocketQuaternion(RoyalChest).RotateVector(RoyalChestFront);
@@ -230,7 +271,10 @@ void AScapegoatKing::FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback)
 	Visual.SetAllBodiesPhysicsBlendWeight(0.f);
 	Visual.SetCollisionProfileName(RoyalNoCollisionProfile);
 	Visual.SetWorldTransform(Visible, false, nullptr, ETeleportType::TeleportPhysics);
-	SetActorLocationAndRotation(Spot, Yaw, false, nullptr, ETeleportType::TeleportPhysics);
+	if (bPlayGetUp)
+	{
+		SetActorLocationAndRotation(Spot, Yaw, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 	Visual.AttachToComponent(PresentationRoot, FAttachmentTransformRules::KeepWorldTransform);
 	RoyalRecoveryStart = Visual.GetRelativeTransform();
 	RoyalBlendStartedAt = GetWorld()->GetTimeSeconds();
@@ -238,6 +282,10 @@ void AScapegoatKing::FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback)
 	RoyalWalkLockedUntil = RoyalBlendStartedAt + (bPlayGetUp ? .84 : 0.);
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-	UE_LOG(LogKingdomJam, Display, TEXT("SG-22 recovery %s, clearance offset %.0f cm"),
-		bOnFront ? TEXT("front") : TEXT("back"), FVector::Dist2D(Pelvis, Spot));
+	if (bPlayGetUp)
+	{
+		UE_LOG(LogKingdomJam, Display, TEXT("SG-22 recovery %s, clearance offset %.0f cm"),
+			bOnFront ? TEXT("front") : TEXT("back"), FVector::Dist2D(Pelvis, Spot));
+	}
+	return true;
 }

@@ -393,12 +393,26 @@ namespace
 				return;
 			}
 			const AActor* Control = Mode.GetAimControl(Lever);
-			if (Test.TestNotNull(TEXT("Headbuttable lever"), Control)
-				&& WalkNear(Controller, Goat.GetActorLocation(), Control->GetActorLocation(), 151.f) && Mode.CanHeadbutt())
+			if (!Test.TestNotNull(TEXT("Headbuttable lever"), Control))
 			{
-				Tap(Controller, EKeys::LeftMouseButton);
-				LeverHitAt = Elapsed;
+				return;
 			}
+			const bool bFocused = Mode.UsesDynamicInteractions();
+			const bool bInReach = WalkNear(Controller, Goat.GetActorLocation(), Control->GetActorLocation(), bFocused ? 125.f : 151.f);
+			if (!bInReach || !Mode.CanHeadbutt())
+			{
+				return;
+			}
+			// Use the same target preview as a player. Props on an approach can catch
+			// the horn before the lever even when the lever is within the old radius.
+			const bool bSameLever = LeverStep > 0 && (Run == 1 || SafeLevers[LeverStep - 1] == Lever);
+			if (bFocused && !bSameLever && Mode.GetHeadbuttFocus() != Control)
+			{
+				SetWalking(Controller, true);
+				return;
+			}
+			Tap(Controller, EKeys::LeftMouseButton);
+			LeverHitAt = Elapsed;
 		}
 
 		void CheckResult(const AScapegoatFullGame& Mode, const AKingdomJamCharacter& Goat, const AScapegoatKing& King,

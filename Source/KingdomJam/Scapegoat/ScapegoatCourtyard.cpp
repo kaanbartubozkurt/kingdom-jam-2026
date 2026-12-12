@@ -643,16 +643,27 @@ void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
 	const UCapsuleComponent* Capsule = Attacker.GetCapsuleComponent();
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const FVector Position = Attacker.GetActorLocation();
-	const FVector Delta = King->GetActorLocation() - Position;
+	const bool bRoyalDown = King->IsRoyalRagdoll();
+	const FVector Target = bRoyalDown ? King->GetRoyalGroundBodyPoint(Position) : King->GetActorLocation();
+	const FVector Delta = Target - Position;
 	const float Distance = Delta.Size2D();
-	const float StopDistance = FMath::Max(Radius * 2.f, GuardReach * 0.67f);
+	const float StopDistance = FMath::Max(Radius * 2.f, GuardReach * 0.67f) + (bRoyalDown ? 8.f : 0.f);
+	FVector Heading = Delta.GetSafeNormal2D();
 	if (Distance <= StopDistance)
 	{
+		if (bRoyalDown)
+		{
+			FVector& Velocity = Attacker.GetCharacterMovement()->Velocity;
+			Velocity -= Heading * FMath::Max(0., FVector::DotProduct(Velocity, Heading));
+			if (Distance < StopDistance - 14.f)
+			{
+				Attacker.AddMovementInput(-Heading);
+			}
+		}
 		return;
 	}
 
 	// Try the direct route, then a short sidestep along whatever blocks the capsule.
-	FVector Heading = Delta.GetSafeNormal2D();
 	if (bFocusedHeadbutt)
 	{
 		const ACharacter* Neighbor = &Attacker == Guard.Get() ? PatrolGuard.Get() : Guard.Get();

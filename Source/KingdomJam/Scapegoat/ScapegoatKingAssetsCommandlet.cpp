@@ -17,6 +17,7 @@
 #include "K2Node_VariableGet.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -243,6 +244,14 @@ int32 UScapegoatKingAssetsCommandlet::Main(const FString& Params)
 	{
 		UE_LOG(LogTemp, Error, TEXT("SG-22 import the king before constructing its animation graph."));
 		return 1;
+	}
+	if (FSkeletalMeshLODInfo* LOD = Mesh->GetLODInfo(0))
+	{
+		LOD->bAllowCPUAccess = true;
+	}
+	if (FParse::Param(*Params, TEXT("RoyalMeshOnly")))
+	{
+		return BuildKingPhysics(*Mesh) && SaveKingAsset(*Mesh) ? 0 : 1;
 	}
 	USkeleton* Skeleton = Mesh->GetSkeleton();
 	Skeleton->RegisterSlotNode(UScapegoatKingAnimation::ActionSlot);

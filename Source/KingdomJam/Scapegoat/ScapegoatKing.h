@@ -40,6 +40,7 @@ public:
 	void PresentRoyalAction(EScapegoatKingAction Action, float Duration = 0.f);
 	bool TryStartRoyalRagdoll(const FVector& LaunchVelocity);
 	bool IsRoyalRagdoll() const { return RoyalSimEndsAt >= 0.0; }
+	FVector GetRoyalGroundBodyPoint(const FVector& Observer) const;
 	float GetStateTimeRemaining() const;
 	float GetWarningFraction() const;
 	float GetWarningDuration() const { return TelegraphDuration; }
@@ -85,7 +86,7 @@ private:
 	bool IsMovementBlocked(const FVector& Destination);
 	void PlanDetour();
 	void UpdateRoyalPhysics();
-	void FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback);
+	bool FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback);
 	bool FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot) const;
 
 	UPROPERTY(Transient)
@@ -109,4 +110,5 @@ private:
 	double RoyalSimTimeout = 0.0;
 	double RoyalBlendStartedAt = -1.0;
 	double RoyalWalkLockedUntil = 0.0;
+	bool bRoyalRecoveryWaiting = false;
 };

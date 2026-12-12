@@ -12,7 +12,7 @@ namespace
 {
 	const FLinearColor CleanImpact(0.39f, 0.97f, 0.77f);
 	const FLinearColor BracedImpact(0.98f, 0.69f, 0.20f);
-	const FLinearColor RelayColor(0.38f, 0.96f, 0.78f);
+	const FLinearColor DynamicRelayColor(0.38f, 0.96f, 0.78f);
 	constexpr float MinimumRunout = 78.f;
 }
 
@@ -233,7 +233,7 @@ bool AScapegoatCourtyard::ResolveGuardRelay(ACharacter& Source, ACharacter& Rece
 	bool bInterrupted = false;
 	ResolveDynamicHit(Receiver, Direction, Closing * 0.72f, &Source, true, false, bInterrupted);
 	Source.GetCharacterMovement()->Velocity *= FVector(0.64f, 0.64f, 1.f);
-	ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), RelayColor);
+	ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), DynamicRelayColor);
 	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.72f, 0.89f);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG20 guard contact: %s to %s, closing %.0f cm/s"), *Source.GetName(), *Receiver.GetName(), Closing);
 	return true;
