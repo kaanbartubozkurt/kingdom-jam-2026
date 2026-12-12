@@ -2,6 +2,18 @@
 
 Set the final map’s **World Settings → GameMode Override** to `ScapegoatFullGame` or a Blueprint derived from it. Use a derived Blueprint to assign a **Festival Bell** sound or tune **Festival Transition Duration**. The default banner lasts 1.6 seconds and gameplay continues under it. Pressing **R** reloads the same map with the active festival GameMode class.
 
+The player sees **Act I–V**. Keep the `Day01`–`Day05` Actor Tags and Blueprint hooks below. To reposition the opening and result scenes, place one optional `ScapegoatStoryStage` Target Point on clear courtyard floor. Its forward axis points from the camera toward the cast. Leave about four metres clear behind the point for the camera and two metres across for the cast. With no point, the camera and actors stage relative to `GoatStart`.
+
+For Editor launch, pass the desired URL as the first map argument to `UnrealEditor.exe` after the project file. Append `-game` to open a standalone Editor session.
+
+| Route | Map URL |
+|---|---|
+| Production Play | `/Game/Scapegoat/Lvl_ScapegoatCourtyard?game=ScapegoatFull?SG21C?SG22?SG27Story` |
+| SG-21C comparison | `/Game/Scapegoat/Lvl_ScapegoatCourtyard?game=ScapegoatFull?SG21C` |
+| SG-21B comparison | `/Game/Scapegoat/Lvl_ScapegoatCourtyard?game=ScapegoatFull?SG21B` |
+
+In production, **Esc** starts the festival immediately during the opening. **R** reloads directly into Act I and keeps the story endings. Append `?SG27SkipOpening` to the production URL for the same direct start when testing an Editor session.
+
 ## Actor Tags
 
 Set these exact values under **Details → Actor → Tags**. They are Unreal Actor Tags.

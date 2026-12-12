@@ -18,6 +18,7 @@ class UStaticMeshComponent;
 
 enum class EScapegoatRound : uint8
 {
+	Opening,
 	Playing,
 	Victory,
 	Defeat,
@@ -144,6 +145,8 @@ public:
 
 protected:
 	virtual void StartPlay() override;
+	virtual bool WantsOpening() const { return false; }
+	void StartRound(bool bPlayIntroVoice = true);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Round", meta=(ClampMin="1"))
 	float RoundDuration = 45.f;

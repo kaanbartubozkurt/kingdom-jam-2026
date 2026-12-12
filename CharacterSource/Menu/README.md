@@ -8,4 +8,6 @@ The front-end Slate screens layer `T_MenuCharacters` over `T_MenuCourtyard`. Bot
 & 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe' --background --disable-autoexec --python-exit-code 1 --python CharacterSource/Menu/render_menu_art.py -- --out Saved/SG27A/Source
 ```
 
+Pass `--cast-only` after `--` to render the king and goat without rebuilding the courtyard plate.
+
 Reimport the PNGs over their existing texture assets with UI compression, the UI texture group, no mipmaps, and Never Stream enabled. The character rig files and gameplay courtyard are shared inputs and stay in their existing locations.

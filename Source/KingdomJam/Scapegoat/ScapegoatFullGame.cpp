@@ -45,6 +45,9 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	bFocusedHeadbutt = bGreybox && UGameplayStatics::HasOption(Options, TEXT("SG21C"));
 	bUseSkeletalGuards = bFocusedHeadbutt && UGameplayStatics::HasOption(Options, TEXT("SG22"));
 	bPlayerExperience = bFocusedHeadbutt || UGameplayStatics::HasOption(Options, TEXT("SG21B"));
+	bStory = bPlayerExperience && UGameplayStatics::HasOption(Options, TEXT("SG22"))
+		&& UGameplayStatics::HasOption(Options, TEXT("SG27Story"));
+	bSkipOpening = UGameplayStatics::HasOption(Options, TEXT("SG27SkipOpening"));
 	bBleatDistraction = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
 	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
 	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
@@ -74,7 +77,7 @@ void AScapegoatFullGame::StartPlay()
 	const bool bHasAuthoredGroups = DiscoverFestivalSets();
 	RoundAudio->EnableFestivalAudio(FestivalCrowdGain);
 	Super::StartPlay();
-	if (GetRoundState() == EScapegoatRound::Playing)
+	if (GetRoundState() == EScapegoatRound::Playing || GetRoundState() == EScapegoatRound::Opening)
 	{
 		if (bPlayerExperience)
 		{
@@ -98,7 +101,23 @@ void AScapegoatFullGame::StartPlay()
 		{
 			DisableFestivalSet(Set);
 		}
-		BeginFestivalDay(1, GetElapsed());
+		if (GetRoundState() == EScapegoatRound::Opening)
+		{
+			OpeningStartedAt = GetWorld()->GetTimeSeconds();
+			if (StageStoryScene())
+			{
+				RoundAudio->RequestVoice(EScapegoatCue::Intro);
+				TickOpening(0.0);
+			}
+			else
+			{
+				SkipOpening();
+			}
+		}
+		else
+		{
+			BeginFestivalDay(1, GetElapsed());
+		}
 	}
 }
 
@@ -115,6 +134,7 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	Options += bKingFrustration ? TEXT("") : TEXT("?SG15NoFrustration");
 	Options += bFestivalSabotage ? TEXT("") : TEXT("?SG17ClassicFestival");
 	Options += bFocusedHeadbutt ? TEXT("?SG21C") : bPlayerExperience ? TEXT("?SG21B") : TEXT("");
+	Options += bStory ? TEXT("?SG27Story?SG27SkipOpening") : TEXT("");
 	return Options;
 }
 
@@ -129,6 +149,12 @@ FText AScapegoatFullGame::GetFestivalEventTitle() const
 	case 5: return NSLOCTEXT("ScapegoatFestival", "Finale", "The Grand Finale");
 	default: return FText::GetEmpty();
 	}
+}
+
+const TCHAR* AScapegoatFullGame::GetFestivalActLabel() const
+{
+	static const TCHAR* Acts[] = { TEXT(""), TEXT("ACT I"), TEXT("ACT II"), TEXT("ACT III"), TEXT("ACT IV"), TEXT("ACT V") };
+	return Acts[FMath::Clamp(FestivalDay, 0, 5)];
 }
 
 float AScapegoatFullGame::GetFestivalTransitionRemaining() const

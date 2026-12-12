@@ -41,7 +41,7 @@ bool UScapegoatImpactShake::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOu
 }
 
 void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage,
-	const FLinearColor& Color, float Scale)
+	const FLinearColor& Color, float Scale, bool bPreview)
 {
 	const FVector Source = Project(King.GetActorLocation() + FVector(0.f, 0.f, 48.f), false);
 	const FVector Target = Project(Goat.GetActorLocation() + FVector(0.f, 0.f, 24.f), false);
@@ -141,7 +141,44 @@ void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, flo
 	};
 	Badge(bCrowded ? Start + FVector2D(Side * 55.0, -61.0) * Scale : Start, TEXT("KING"), 1.f);
 	Badge(End + FVector2D(0.f, (31.f - Progress * 25.f) * Scale),
-		FString::Printf(TEXT("GOAT  -%.0f HP"), Damage), 1.f);
+		bPreview ? TEXT("GOAT") : FString::Printf(TEXT("GOAT  -%.0f HP"), Damage), 1.f);
+}
+
+void AScapegoatHUD::DrawStoryFrame(const AScapegoatFullGame& Festival, const AActor& Goat, float S)
+{
+	using namespace ScapegoatPalette;
+	const bool bOpening = Festival.GetRoundState() == EScapegoatRound::Opening;
+	const float W = Canvas->ClipX;
+	const float H = Canvas->ClipY;
+	const float FooterHeight = (bOpening ? 89.f : 39.f) * S;
+	const float Footer = H - FooterHeight;
+	DrawRect(Ink, 0.f, 0.f, W, 27.f * S);
+	DrawRect(Ink, 0.f, Footer, W, FooterHeight);
+	DrawRect(Rule, 0.f, Footer, W, S);
+	const auto Caption = [&](const TCHAR* Text, float Y, float Size, const FLinearColor& Tint)
+	{
+		UFont* Font = GEngine->GetMediumFont();
+		float Width = 0.f, Height = 0.f;
+		GetTextSize(Text, Width, Height, Font, Size * S);
+		DrawText(Text, Tint, (W - Width) * .5f, Y, Font, Size * S);
+	};
+	if (bOpening)
+	{
+		const double Age = Festival.GetOpeningElapsed();
+		float Progress = 0.f;
+		FLinearColor Color;
+		const AScapegoatKing* King = Festival.GetKing();
+		if (IsValid(King) && Festival.GetOpeningBond(Progress, Color))
+		{
+			DrawBondTransfer(*King, Goat, Progress, 0.f, Color, S, true);
+		}
+		const TCHAR* Line = Age < 3.1 ? TEXT("The king is immortal.")
+			: Age < 6.7 ? TEXT("His wounds pass to you.")
+			: Age < 8.6 ? TEXT("He insists on doing his own stunts.")
+			: TEXT("Protect the King. Save yourself.");
+		Caption(Line, Footer + 13.f * S, 2.05f, Age >= 8.6 ? Gold : Ivory);
+	}
+	Caption(bOpening ? TEXT("ESC  Skip      R  Restart") : TEXT("R  Restart"), H - 31.f * S, .93f, Quiet);
 }
 
 void AScapegoatHUD::DrawSoftParticle(const FVector& Position, float Radius, const FLinearColor& Tint)
@@ -321,7 +358,7 @@ void AScapegoatHUD::DrawFestivalStatus(const AScapegoatFullGame& Festival, float
 	float TimerWidth = 0.f, TextHeight = 0.f;
 	GetTextSize(Timer, TimerWidth, TextHeight, Font, 1.67f * S);
 	DrawPanel(Right, Gold);
-	DrawText(FString::Printf(TEXT("DAY %d  /  5"), Day), Gold,
+	DrawText(Festival.GetFestivalActLabel(), Gold,
 		Right + 12.f * S, Y + 13.f * S, Font, 1.03f * S);
 	DrawText(Timer, Seconds <= 10 ? FestivalDanger : Ivory,
 		Right + (PanelWidth - 12.f) * S - TimerWidth, Y + 7.f * S, Font, 1.67f * S);
@@ -431,6 +468,11 @@ void AScapegoatHUD::DrawHUD()
 	const float H = Canvas->ClipY;
 	const float S = bCandidate ? FMath::Min3(W / 1280.f, H / 720.f, 1.5f)
 		: FMath::Clamp(W / 1280.f, 0.64f, 1.5f);
+	if (Full && (Prototype->GetRoundState() == EScapegoatRound::Opening || Full->IsShowingEndingPresentation()))
+	{
+		DrawStoryFrame(*Full, *Goat, S);
+		return;
+	}
 	const float Margin = 24.f * S;
 	const float CenterX = W * 0.5f;
 	const float CenterY = H * 0.5f;
@@ -481,7 +523,7 @@ void AScapegoatHUD::DrawHUD()
 			{
 				DrawRect(Gold, CenterX - 190.f * S, BannerY, 380.f * S, 2.f * S);
 			}
-			CenterText(FString::Printf(TEXT("DAY %d  /  %s"), Full->GetFestivalDay(), *Full->GetFestivalEventTitle().ToString()),
+			CenterText(FString::Printf(TEXT("%s  /  %s"), Full->GetFestivalActLabel(), *Full->GetFestivalEventTitle().ToString()),
 				CenterX, BannerY + 6.f * S, bDayOpening ? Gold : Cream, bDayOpening ? 1.18f : 1.0f);
 		}
 
@@ -516,7 +558,7 @@ void AScapegoatHUD::DrawHUD()
 		const bool bRestarting = Prototype->GetRoundState() == EScapegoatRound::Restarting;
 		if (bCandidate)
 		{
-			if (!bRestarting && !bShowingBond)
+			if (!bRestarting && !bShowingBond && !Full->IsEndingPresentationPending())
 			{
 				ShowScreen(bWin ? EScapegoatScreen::Victory : EScapegoatScreen::Defeat);
 			}
@@ -686,6 +728,17 @@ void AScapegoatHUD::DrawHUD()
 	{
 		return;
 	}
+	const float Transition = bCandidate && Full->GetFestivalDay() > 1 ? Full->GetFestivalTransitionRemaining() : 0.f;
+	const bool bActTitle = Transition > 0.f && King->GetDemonstrationState() != EScapegoatKingState::Telegraph
+		&& (Finale == EScapegoatFinaleStage::Dormant || Finale == EScapegoatFinaleStage::Approach || Finale == EScapegoatFinaleStage::Boarding);
+	if (bActTitle)
+	{
+		const float Opacity = FMath::Clamp(Transition / .34f, 0.f, 1.f);
+		DrawRect(Panel.CopyWithNewOpacity(.95f * Opacity), CenterX - 153.f * S, Margin, 306.f * S, 51.f * S);
+		DrawRect(Gold.CopyWithNewOpacity(Opacity), CenterX - 153.f * S, Margin, 306.f * S, 2.f * S);
+		CenterText(Full->GetFestivalActLabel(), CenterX, Margin + 7.f * S, Gold.CopyWithNewOpacity(Opacity), .9f);
+		CenterText(Full->GetFestivalEventTitle().ToString(), CenterX, Margin + 24.f * S, Cream.CopyWithNewOpacity(Opacity), 1.24f);
+	}
 
 	TArray<FBox2D, TInlineAllocator<5>> LabelSlots;
 	const float ReticleHalfWidth = (Focus ? 82.f : 12.f) * S;
@@ -740,9 +793,12 @@ void AScapegoatHUD::DrawHUD()
 	{
 		const bool bAim = Finale == EScapegoatFinaleStage::Aiming;
 		const FLinearColor AimColor = Full->IsSafeLanding() ? (bCandidate ? Gold : Mint) : (bCandidate ? FestivalDanger : Alert);
-		DrawRect(Panel, CenterX - 228.f * S, Margin, 456.f * S, 56.f * S);
-		CenterText(Full->GetFinaleStatus(), CenterX, Margin + 7.f * S,
-			Finale == EScapegoatFinaleStage::Ending ? Gold : AimColor, 1.06f);
+		if (!bActTitle)
+		{
+			DrawRect(Panel, CenterX - 228.f * S, Margin, 456.f * S, 56.f * S);
+			CenterText(Full->GetFinaleStatus(), CenterX, Margin + 7.f * S,
+				Finale == EScapegoatFinaleStage::Ending ? Gold : AimColor, 1.06f);
+		}
 		const bool bLastHit = Finale == EScapegoatFinaleStage::Ending && !Full->HasFinalHeadbutt();
 		if (bCandidate && (bAim || bLastHit))
 		{

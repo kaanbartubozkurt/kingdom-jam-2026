@@ -4,6 +4,7 @@
 #include "ScapegoatFullGame.generated.h"
 
 class USoundBase;
+class ACameraActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FScapegoatDayStarted, int32, Day, const FText&, EventTitle);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatDaySettled, int32, Day);
@@ -28,6 +29,7 @@ class AScapegoatFullGame : public AScapegoatCourtyard
 public:
 	AScapegoatFullGame();
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	virtual bool DrivesKingForSequence() const override;
 	virtual const TCHAR* GetArenaPhaseName() const override;
@@ -39,6 +41,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
 	FText GetFestivalEventTitle() const;
+	const TCHAR* GetFestivalActLabel() const;
+	void SkipOpening();
+	double GetOpeningElapsed() const;
+	bool GetOpeningBond(float& Progress, FLinearColor& Color) const;
+	bool IsEndingPresentationPending() const;
+	bool IsShowingEndingPresentation() const;
 
 	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
 	float GetFestivalTransitionRemaining() const;
@@ -75,6 +83,7 @@ public:
 
 protected:
 	virtual void StartPlay() override;
+	virtual bool WantsOpening() const override;
 	virtual void SpawnArena() override;
 	virtual void UpdateGuards() override;
 	virtual bool TryHeadbuttInteraction(AActor& Target) override;
@@ -178,6 +187,10 @@ private:
 
 	void AdvanceFestival(double Elapsed);
 	void BeginFestivalDay(int32 Day, double Elapsed);
+	bool StageStoryScene();
+	void SetStoryShot(float Side, float Distance, float Height, float LookSide, float LookHeight, float FieldOfView);
+	void TickOpening(double Elapsed);
+	void TickEnding(double Now);
 	bool DiscoverFestivalSets();
 	void SpawnFestivalPlaceholders();
 	void UpdateFestivalActors(double Elapsed);
@@ -245,4 +258,20 @@ private:
 	double FestivalTransitionEndsAt = 0.0;
 	double NextFestivalActivationCheck = 0.0;
 	bool bFestivalTransitionPending = false;
+	bool bStory = false;
+	bool bSkipOpening = false;
+	bool bOpeningImpact = false;
+	bool bOpeningBoast = false;
+	bool bEndingGoatBeat = false;
+	bool bOpeningGoatCollision = true;
+	bool bOpeningKingCollision = true;
+	double OpeningStartedAt = 0.0;
+	double EndingStartedAt = -1.0;
+	FTransform StoryStage = FTransform::Identity;
+	FTransform OpeningGoatStart = FTransform::Identity;
+	FTransform OpeningKingStart = FTransform::Identity;
+	FRotator OpeningControlRotation = FRotator::ZeroRotator;
+	FTransform EndingGoatMesh = FTransform::Identity;
+	UPROPERTY(Transient)
+	TObjectPtr<ACameraActor> StoryCamera;
 };

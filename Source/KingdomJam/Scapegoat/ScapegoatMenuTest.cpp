@@ -9,6 +9,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "Input/Events.h"
+#include "Kismet/GameplayStatics.h"
 #include "Layout/Children.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -98,7 +99,7 @@ namespace ScapegoatMenuFixture
 		{
 			if (FParse::Param(FCommandLine::Get(), TEXT("SG27Capture")))
 			{
-				const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG27A/Evidence"));
+				const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG27C/Evidence"));
 				IFileManager::Get().MakeDirectory(*Directory, true);
 				FScreenshotRequest::RequestScreenshot(Directory / Filename, true, false);
 			}
@@ -112,9 +113,11 @@ namespace ScapegoatMenuFixture
 				{
 					return false;
 				}
-				Test.TestEqual(TEXT("The chosen menu route preserves its dynamic interaction option"),
+				Test.TestEqual(TEXT("The chosen route preserves its dynamic interaction option"),
 					Festival->UsesDynamicInteractions(), Route != 1);
 				Test.TestEqual(TEXT("Only Play loads the production guard"), Festival->GetGuard()->IsA<AScapegoatGuard>(), Route == 2);
+				Test.TestEqual(TEXT("Only Play opens the story introduction"),
+					Festival->GetRoundState() == EScapegoatRound::Opening, Route == 2);
 				if (++Route == 3)
 				{
 					return true;
@@ -142,8 +145,8 @@ namespace ScapegoatMenuFixture
 				}
 				Music = Audio.GetMusicPlayer();
 				Test.TestTrue(TEXT("The looping menu music plays"), Music.IsValid() && Music->IsPlaying());
-				Test.TestTrue(TEXT("Comparison builds are separate from Play"),
-					!FindTag(Window.ToSharedRef(), TEXT("SG-21C · Dynamic Festival")) && FindTag(Window.ToSharedRef(), TEXT("Quit")));
+				Test.TestTrue(TEXT("The normal menu has Quit and no comparison entry"),
+					!FindTag(Window.ToSharedRef(), TEXT("Comparison modes")) && FindTag(Window.ToSharedRef(), TEXT("Quit")));
 				Capture(TEXT("01-main-menu.png"));
 				break;
 			case 1:
@@ -167,28 +170,18 @@ namespace ScapegoatMenuFixture
 				break;
 			case 5:
 				Test.TestTrue(TEXT("Escape returns from Controls"), Play.IsValid());
-				Test.TestTrue(TEXT("Comparison modes opens"), Activate(Window.ToSharedRef(), TEXT("Comparison modes")));
-				break;
-			case 6:
-				if (!FindTag(Window.ToSharedRef(), TEXT("SG-21C · Dynamic Festival")))
-				{
-					return false;
-				}
-				Test.TestTrue(TEXT("The two comparison builds are still available"),
-					FindTag(Window.ToSharedRef(), TEXT("SG-21B · Festival")).IsValid());
-				Capture(TEXT("04-comparison-modes.png"));
-				break;
-			case 7:
-				Test.TestTrue(TEXT("Back returns from comparison modes"), Activate(Window.ToSharedRef(), TEXT("Back")));
 				break;
 			default:
-				if (Route < 2 && Play)
+				if (Route < 2)
 				{
-					Activate(Window.ToSharedRef(), TEXT("Comparison modes"));
-					return false;
+					UGameplayStatics::OpenLevel(Menu, AScapegoatMenuMode::GetMenuMap(), true,
+						Route == 0 ? TEXT("game=ScapegoatFull?SG21C") : TEXT("game=ScapegoatFull?SG21B"));
+					bTravelling = true;
 				}
-				const TCHAR* Label = Route == 0 ? TEXT("SG-21C · Dynamic Festival") : Route == 1 ? TEXT("SG-21B · Festival") : TEXT("Play");
-				bTravelling = Activate(Window.ToSharedRef(), Label);
+				else
+				{
+					bTravelling = Activate(Window.ToSharedRef(), TEXT("Play"));
+				}
 				return false;
 			}
 			++Page;

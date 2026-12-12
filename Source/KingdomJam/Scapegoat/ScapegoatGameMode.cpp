@@ -107,11 +107,25 @@ void AScapegoatGameMode::StartPlay()
 			Controller->PlayerCameraManager->AddNewCameraModifier(UScapegoatImpactShake::StaticClass()));
 	}
 
+	if (WantsOpening())
+	{
+		FinalTimeRemaining = RoundDuration;
+		RoundState = EScapegoatRound::Opening;
+		return;
+	}
+	StartRound();
+}
+
+void AScapegoatGameMode::StartRound(bool bPlayIntroVoice)
+{
 	RoundEndsAt = GetWorld()->GetTimeSeconds() + RoundDuration;
 	RoundState = EScapegoatRound::Playing;
 	King->StartDemonstrating(*this);
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT round started: %.0f health, %.0f seconds"), StartingHealth, RoundDuration);
-	RoundAudio->RequestVoice(EScapegoatCue::Intro);
+	if (bPlayIntroVoice)
+	{
+		RoundAudio->RequestVoice(EScapegoatCue::Intro);
+	}
 	OnGoatHealthChanged.Broadcast(GetHealthFraction(), GetGoatCondition());
 }
 

@@ -35,6 +35,20 @@ def tilt(rig, bone, degrees):
     joint.rotation_quaternion @= Quaternion(axis, math.radians(degrees))
 
 
+def direct_bone(rig, bone, direction, palm_up=False):
+    joint = rig.pose.bones[bone]
+    bpy.context.view_layer.update()
+    forward = Vector(direction).normalized()
+    if palm_up:
+        rotation = forward.to_track_quat("Y", "Z") @ Quaternion((0, 1, 0), math.pi)
+    else:
+        current = joint.matrix.to_quaternion()
+        rotation = (current @ Vector((0, 1, 0))).rotation_difference(forward) @ current
+    transform = rotation.to_matrix().to_4x4()
+    transform.translation = joint.head
+    joint.matrix = transform
+
+
 def ground(rig, mesh):
     bpy.context.view_layer.update()
     evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -45,15 +59,13 @@ def stage_cast():
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / "King/Generated/King_Rig.blend"))
     king = bpy.data.objects["KingRig"]
     king_mesh = bpy.data.objects["SK_King"]
-    relaxed = pose(king, "A_King_Idle", 1)
-    proud = pose(king, "A_King_Celebration", 43)
-    for name in proud:
-        if name.endswith("_l"):
-            proud[name] = relaxed[name]
-    freeze(king, proud)
-    tilt(king, "head", -9)
+    freeze(king, pose(king, "A_King_Idle", 1))
+    direct_bone(king, "upperarm_r", (-.57, -.17, -.80))
+    direct_bone(king, "forearm_r", (-.88, -.45, .05))
+    direct_bone(king, "hand_r", (-.86, -.5, .10), palm_up=True)
+    tilt(king, "head", 7)
     king.location = (.67, .17, 0.)
-    king.rotation_euler.z = math.radians(-10)
+    king.rotation_euler.z = math.radians(-17)
     ground(king, king_mesh)
 
     with bpy.data.libraries.load(str(ROOT / "Goat/Generated/Goat_Rig.blend")) as (source, target):
@@ -155,6 +167,7 @@ def light(name, position, focus, watts, size, color):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--cast-only", action="store_true", help="Render just the characters and their contact shadows")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -191,6 +204,8 @@ def main():
     scene.render.film_transparent = True
     scene.render.filepath = str(args.out.resolve() / "T_MenuCharacters.png")
     bpy.ops.render.render(write_still=True)
+    if args.cast_only:
+        return
     for obj in (*cast, shadow):
         obj.hide_render = True
     courtyard()

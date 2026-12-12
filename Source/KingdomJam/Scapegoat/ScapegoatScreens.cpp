@@ -40,7 +40,6 @@ namespace
 	const FLinearColor& MenuBurgundy = ScapegoatPalette::Burgundy;
 	const FLinearColor& MenuGold = ScapegoatPalette::Gold;
 	const FLinearColor& MenuIvory = ScapegoatPalette::Ivory;
-	const FLinearColor& MenuQuiet = ScapegoatPalette::Quiet;
 	const FLinearColor& MenuRule = ScapegoatPalette::Rule;
 
 	const FSlateBrush* WhiteBrush()
@@ -102,7 +101,7 @@ namespace
 			[SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(Color).Padding(0)];
 	}
 
-	const FButtonStyle& MenuButtonStyle(bool bPrimary, bool bQuiet)
+	const FButtonStyle& MenuButtonStyle(bool bPrimary)
 	{
 		const auto MakeStyle = [](FLinearColor Normal, FLinearColor Hover, FLinearColor Press)
 		{
@@ -113,9 +112,7 @@ namespace
 			FLinearColor(FColor::FromHex(TEXT("D2A258"))));
 		static const FButtonStyle Secondary = MakeStyle(MenuBurgundy, FLinearColor(FColor::FromHex(TEXT("61303F"))),
 			FLinearColor(FColor::FromHex(TEXT("793B49"))));
-		static const FButtonStyle Quiet = MakeStyle(FLinearColor::Transparent, MenuBurgundy,
-			FLinearColor(FColor::FromHex(TEXT("61303F"))));
-		return bPrimary ? Primary : bQuiet ? Quiet : Secondary;
+		return bPrimary ? Primary : Secondary;
 	}
 
 	class SMenuArt : public SCompoundWidget
@@ -227,8 +224,7 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 	RemoveScreen();
 	ActiveScreen = Screen;
 	TSharedPtr<SButton> FirstButton;
-	const bool bFrontEnd = Screen == EScapegoatScreen::Main || Screen == EScapegoatScreen::Controls
-		|| Screen == EScapegoatScreen::Comparisons;
+	const bool bFrontEnd = Screen == EScapegoatScreen::Main || Screen == EScapegoatScreen::Controls;
 	ScreenWidget = bFrontEnd ? BuildMenuScreen(Screen, FirstButton) : BuildRoundScreen(Screen, FirstButton);
 	Viewport->AddViewportWidgetContent(ScreenWidget.ToSharedRef(), 20);
 	FInputModeUIOnly Input;
@@ -253,7 +249,6 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 
 	TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
 	const bool bMain = Screen == EScapegoatScreen::Main;
-	const bool bControls = Screen == EScapegoatScreen::Controls;
 	FSimpleDelegate Back;
 	if (bMain)
 	{
@@ -276,7 +271,7 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 	[
 		SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left)
 		[
-			MenuText(bMain ? TEXT("SCAPEGOAT") : bControls ? TEXT("Controls") : TEXT("Comparison modes"),
+			MenuText(bMain ? TEXT("SCAPEGOAT") : TEXT("Controls"),
 				Display, MenuGold, FVector2D(0, 2))
 		]
 	];
@@ -289,12 +284,12 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 	}
 	Content->AddSlot().AutoHeight().Padding(0, 0, 0, bMain ? 18 : 8)[MenuLine(MenuRule)];
 
-	const auto AddButton = [&](const TCHAR* Label, FSimpleDelegate Click, bool bPrimary, bool bQuiet = false)
+	const auto AddButton = [&](const TCHAR* Label, FSimpleDelegate Click, bool bPrimary)
 	{
-		const FLinearColor TextColor = bPrimary ? MenuInk : bQuiet ? MenuQuiet : MenuIvory;
-		const FSlateFontInfo LabelFont = FCoreStyle::GetDefaultFontStyle(bQuiet ? TEXT("Regular") : TEXT("Bold"), bPrimary ? 21 : 18);
+		const FLinearColor TextColor = bPrimary ? MenuInk : MenuIvory;
+		const FSlateFontInfo LabelFont = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), bPrimary ? 21 : 18);
 		TSharedRef<SButton> Button = SNew(SButton)
-			.ButtonStyle(&MenuButtonStyle(bPrimary, bQuiet)).HAlign(HAlign_Fill).VAlign(VAlign_Center)
+			.ButtonStyle(&MenuButtonStyle(bPrimary)).HAlign(HAlign_Fill).VAlign(VAlign_Center)
 			.OnClicked_Lambda([Click]
 			{
 				Click.ExecuteIfBound();
@@ -305,12 +300,12 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 				[MenuText(Label, LabelFont, TextColor)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[MenuText(bPrimary || bQuiet ? TEXT("→") : TEXT(""), LabelFont, TextColor)]
+				[MenuText(bPrimary ? TEXT("→") : TEXT(""), LabelFont, TextColor)]
 			];
 		Button->SetTag(FName(Label));
-		Content->AddSlot().AutoHeight().Padding(0, 0, 0, bQuiet ? 0.f : 8.f)
+		Content->AddSlot().AutoHeight().Padding(0, 0, 0, 8.f)
 		[
-			SNew(SBox).HeightOverride(bPrimary ? 55.f : bQuiet ? 43.f : 46.f)[Button]
+			SNew(SBox).HeightOverride(bPrimary ? 55.f : 46.f)[Button]
 		];
 		if (!FirstButton)
 		{
@@ -327,21 +322,14 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 
 	if (bMain)
 	{
-		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C?SG22")), true);
+		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C?SG22?SG27Story")), true);
 		AddButton(TEXT("Controls"), FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Controls); }), false);
 		AddButton(TEXT("Quit"), FSimpleDelegate::CreateWeakLambda(this, [this]
 		{
 			UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
 		}), false);
-#if !UE_BUILD_SHIPPING
-		Content->AddSlot().AutoHeight().Padding(0, 17, 0, 4)[MenuLine(MenuRule)];
-		AddButton(TEXT("Comparison modes"), FSimpleDelegate::CreateWeakLambda(this, [this]
-		{
-			ShowScreen(EScapegoatScreen::Comparisons);
-		}), false, true);
-#endif
 	}
-	else if (bControls)
+	else
 	{
 		const TCHAR* Keys[] = { TEXT("W  A  S  D"), TEXT("Mouse"), TEXT("Left Shift"), TEXT("Space"),
 			TEXT("Left Mouse"), TEXT("Q"), TEXT("Esc"), TEXT("R") };
@@ -372,15 +360,6 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 		Content->AddSlot().AutoHeight().Padding(0, 15, 0, 0)[SNew(SBox)];
 		AddButton(TEXT("Back"), Back, true);
 	}
-#if !UE_BUILD_SHIPPING
-	else
-	{
-		AddButton(TEXT("SG-21C · Dynamic Festival"), PlayFestival(TEXT("game=ScapegoatFull?SG21C")), false);
-		AddButton(TEXT("SG-21B · Festival"), PlayFestival(TEXT("game=ScapegoatFull?SG21B")), false);
-		Content->AddSlot().AutoHeight().Padding(0, 13, 0, 6)[MenuLine(MenuRule)];
-		AddButton(TEXT("Back"), Back, true);
-	}
-#endif
 
 	return SNew(SFestivalScreen).OnBack(Back)
 	[
@@ -442,8 +421,8 @@ TSharedRef<SWidget> AScapegoatHUD::BuildRoundScreen(EScapegoatScreen Screen, TSh
 	{
 		if (const AScapegoatFullGame* Festival = GetWorld()->GetAuthGameMode<AScapegoatFullGame>())
 		{
-			const FString Result = FString::Printf(TEXT("Day %d of 5   •   %d%% health left"),
-				Festival->GetFestivalDay(), FMath::RoundToInt(Festival->GetHealthFraction() * 100.f));
+			const FString Result = FString::Printf(TEXT("%s   •   %d%% health left"),
+				Festival->GetFestivalActLabel(), FMath::RoundToInt(Festival->GetHealthFraction() * 100.f));
 			Content->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 14, 0, 0)
 			[Lettering(*Result, 16, TEXT("Regular"), Soft)];
 		}
@@ -534,7 +513,12 @@ void AScapegoatHUD::RemoveScreen()
 
 void AScapegoatHUD::PauseFestival()
 {
-	const AScapegoatFullGame* Festival = GetWorld()->GetAuthGameMode<AScapegoatFullGame>();
+	AScapegoatFullGame* Festival = GetWorld()->GetAuthGameMode<AScapegoatFullGame>();
+	if (Festival && Festival->GetRoundState() == EScapegoatRound::Opening)
+	{
+		Festival->SkipOpening();
+		return;
+	}
 	if (!Festival || Festival->GetRoundState() != EScapegoatRound::Playing || ActiveScreen != EScapegoatScreen::None
 		|| !UGameplayStatics::SetGamePaused(this, true))
 	{
