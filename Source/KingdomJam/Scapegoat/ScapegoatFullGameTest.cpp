@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "Animation/AnimSequence.h"
+#include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -11,10 +12,12 @@
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "KingdomJamCharacter.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
+#include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
 #include "ScapegoatKingAnimation.h"
 #include "UnrealClient.h"
@@ -46,6 +49,10 @@ namespace
 				}
 			}
 			AScapegoatFullGame* Mode = World ? World->GetAuthGameMode<AScapegoatFullGame>() : nullptr;
+			if (bReturningToMenu)
+			{
+				return World && World->GetAuthGameMode<AScapegoatMenuMode>();
+			}
 			APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
 			AKingdomJamCharacter* Goat = Controller ? Cast<AKingdomJamCharacter>(Controller->GetPawn()) : nullptr;
 			if (!Mode || !Goat || !Mode->GetKing())
@@ -70,6 +77,17 @@ namespace
 					&& Mode->GetFinaleStage() == EScapegoatFinaleStage::Dormant && Mode->GetSelectedLanding() == 0);
 				if ((bCapture && !bFestivalAudioSmoke && Run == 1) || (bFestivalAudioSmoke && Run == 2))
 				{
+					if (bCheckAudioDevice)
+					{
+						const UScapegoatAudio& Audio = *Mode->FindComponentByClass<UScapegoatAudio>();
+						const UAudioComponent* Player = Audio.GetAmbiencePlayer();
+						Test.TestTrue(TEXT("Restart creates one playable festival bed"),
+							Player && Player->IsPlaying() && Audio.GetEffectCount(EScapegoatCue::FestivalAmbience) == 1);
+						Mode->LeaveForMainMenu();
+						Test.TestTrue(TEXT("Returning to the main menu stops the round mix"), Audio.IsStopped() && (!Player || !Player->IsPlaying()));
+						bReturningToMenu = true;
+						return false;
+					}
 					return true;
 				}
 				if (Run == 4)
@@ -97,6 +115,22 @@ namespace
 				return false;
 			}
 			const double Elapsed = 180.0 - Mode->GetTimeRemaining();
+			if (bCheckAudioDevice && Run == 0 && !bCheckedPause && Elapsed >= 4.0)
+			{
+				const UAudioComponent* Player = Audio.GetAmbiencePlayer();
+				if (PauseAt < 0.)
+				{
+					Test.TestTrue(TEXT("Festival ambience is playing on the game audio bus"),
+						Player && Player->IsPlaying() && !Player->bIsUISound);
+					Test.TestTrue(TEXT("The festival enters game pause"), UGameplayStatics::SetGamePaused(Mode, true));
+					PauseAt = Elapsed;
+					return false;
+				}
+				Test.TestTrue(TEXT("Pause holds festival time and keeps the same ambience instance"),
+					FMath::Abs(PauseAt - Elapsed) < .04 && Player && Audio.GetEffectCount(EScapegoatCue::FestivalAmbience) == 1);
+				Test.TestTrue(TEXT("Unpausing resumes the festival"), UGameplayStatics::SetGamePaused(Mode, false));
+				bCheckedPause = true;
+			}
 			const bool bFatalRun = Run == 2;
 			CheckFestivalDay(*Mode, *Goat, Audio, Elapsed);
 			if (Stage == EScapegoatFinaleStage::Dormant && Mode->GetRoundState() == EScapegoatRound::Playing)
@@ -212,6 +246,13 @@ namespace
 			Test.TestEqual(TEXT("One placeholder set is active on each full-game day"), ActivePieces, 1);
 			LastDay = Day;
 			Test.TestEqual(TEXT("Each day starts exactly one new bell"), Audio.GetEffectCount(EScapegoatCue::FestivalBell), Day);
+			Test.TestEqual(TEXT("A festival round starts only one continuous ambience loop"),
+				Audio.GetEffectCount(EScapegoatCue::FestivalAmbience), 1);
+			if (bCheckAudioDevice)
+			{
+				const UAudioComponent* Player = Audio.GetAmbiencePlayer();
+				Test.TestTrue(TEXT("The ambience survives festival day changes"), Player && Player->IsPlaying());
+			}
 			Test.TestEqual(TEXT("Only the opening schedules a fanfare, after the bell"),
 				Audio.GetEffectCount(EScapegoatCue::RoyalFanfare), Day == 1 ? 0 : 1);
 			Test.AddInfo(FString::Printf(TEXT("Day %d begins at %.2fs with %.0f HP and bell %d"),
@@ -528,6 +569,7 @@ namespace
 		const bool bPolishCapture = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCapturePolish"));
 		const bool bCapture = bPolishCapture || FParse::Param(FCommandLine::Get(), TEXT("ScapegoatCaptureFull"));
 		const bool bFestivalAudioSmoke = FParse::Param(FCommandLine::Get(), TEXT("ScapegoatFestivalAudioSmoke"));
+		const bool bCheckAudioDevice = FParse::Param(FCommandLine::Get(), TEXT("SG25BAudio"));
 		TWeakObjectPtr<AScapegoatFullGame> PreviousMode;
 		TSet<ECourtyardPhase> VisitedPhases;
 		TSet<ECourtyardPhase> WarningPhases;
@@ -546,6 +588,7 @@ namespace
 		double LaunchAt = 0.0;
 		double LaunchHeight = 0.0;
 		double HighestPoint = 0.0;
+		double PauseAt = -1.0;
 		bool bReady = false;
 		bool bWaitingForRestart = false;
 		bool bCheckingAbortedFlight = false;
@@ -558,6 +601,8 @@ namespace
 		bool bFlightCaptured = false;
 		bool bBonkCaptured = false;
 		bool bAtFlightView = false;
+		bool bCheckedPause = false;
+		bool bReturningToMenu = false;
 	};
 }
 

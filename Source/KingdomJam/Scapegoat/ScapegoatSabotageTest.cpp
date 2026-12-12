@@ -188,6 +188,8 @@ namespace
 					float Progress = 0.f;
 					Test.TestTrue(TEXT("A physical barrel douses the brazier and starts steam"),
 						(bFeelCapture || Elapsed < 55.0) && Mode->GetSteam(Origin, Progress) && Progress < 1.f);
+					Test.TestEqual(TEXT("Successful barrel use plays one splash"), Audio.GetEffectCount(EScapegoatCue::WaterSplash), 1);
+					Test.TestEqual(TEXT("The actual douse plays one hiss"), Audio.GetEffectCount(EScapegoatCue::FireExtinguish), 1);
 					if (bFeelCapture)
 					{
 						Test.TestTrue(TEXT("Water and steam use the same successful douse event"),
@@ -292,6 +294,8 @@ namespace
 				{
 					Test.TestTrue(TEXT("A physical douse removes fire while the guard warning stays live"),
 						!Mode->IsFireWindingUp() && WindingGuardCount(*Mode) == ChaosGuards);
+					Test.TestEqual(TEXT("The spare barrel plays a second splash"), Audio.GetEffectCount(EScapegoatCue::WaterSplash), 2);
+					Test.TestEqual(TEXT("The relit brazier plays a second hiss"), Audio.GetEffectCount(EScapegoatCue::FireExtinguish), 2);
 					BondsAtDouse = Audio.GetEffectCount(EScapegoatCue::BondTransfer);
 					Step = EStep::ResolveGuard;
 				}

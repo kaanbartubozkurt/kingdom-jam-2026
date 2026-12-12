@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "KingdomJam.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -47,9 +48,15 @@ UScapegoatAudio::UScapegoatAudio()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 
+	PhysicalAttenuation = CreateDefaultSubobject<USoundAttenuation>(TEXT("PhysicalSoundAttenuation"));
+	FSoundAttenuationSettings& Attenuation = PhysicalAttenuation->Attenuation;
+	Attenuation.AttenuationShapeExtents = FVector(400.f, 0.f, 0.f);
+	Attenuation.FalloffDistance = 1150.f;
+
 	const auto AddCue = [&](EScapegoatCue Cue, const TCHAR* Name)
 	{
-		const TCHAR* Folder = Cue >= EScapegoatCue::FestivalBell ? TEXT("Festival/") : TEXT("");
+		const TCHAR* Folder = Cue >= EScapegoatCue::ArmorImpact ? TEXT("Polish/")
+			: Cue >= EScapegoatCue::FestivalBell ? TEXT("Festival/") : TEXT("");
 		const FString Path = FString::Printf(TEXT("/Game/Scapegoat/Audio/%s%s.%s"), Folder, Name, Name);
 		Cues.Add(Cue, ConstructorHelpers::FObjectFinder<USoundWave>(*Path).Object);
 	};
@@ -79,6 +86,15 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::HayLanding, TEXT("SFX_Hay_Landing"));
 	AddCue(EScapegoatCue::KingFall, TEXT("SFX_King_Fall"));
 	AddCue(EScapegoatCue::GoatAngry, TEXT("SFX_Goat_Angry"));
+	AddCue(EScapegoatCue::ArmorImpact, TEXT("SFX_Armor_Impact"));
+	AddCue(EScapegoatCue::ArmorFall, TEXT("SFX_Armor_Fall"));
+	AddCue(EScapegoatCue::SpearClatter, TEXT("SFX_Spear_Clatter"));
+	AddCue(EScapegoatCue::KingGrunt, TEXT("SFX_King_Grunt"));
+	AddCue(EScapegoatCue::GuardSurprise, TEXT("SFX_Guard_Surprise"));
+	AddCue(EScapegoatCue::WaterSplash, TEXT("SFX_Water_Splash"));
+	AddCue(EScapegoatCue::FireExtinguish, TEXT("SFX_Fire_Extinguish"));
+	AddCue(EScapegoatCue::WoodCollapse, TEXT("SFX_Wood_Collapse"));
+	AddCue(EScapegoatCue::FestivalAmbience, TEXT("SFX_Festival_Ambience"));
 }
 
 void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
@@ -96,17 +112,62 @@ void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
 	UE_LOG(LogKingdomJam, Verbose, TEXT("SG05 AUDIO SFX %s submitted=%d"), *Wave->GetName(), Player != nullptr);
 }
 
-UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch)
+bool UScapegoatAudio::PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Location, float Gain, float Pitch)
+{
+	USoundBase* Wave = Cues.FindRef(Cue);
+	if (!bFestivalAudio || bStopped || !Wave || Cue < EScapegoatCue::ArmorImpact || Cue >= EScapegoatCue::FestivalAmbience
+		|| UGameplayStatics::IsGamePaused(this))
+	{
+		return false;
+	}
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bVocal = Cue == EScapegoatCue::KingGrunt || Cue == EScapegoatCue::GuardSurprise;
+	const bool bDialogue = ActiveVoice != EScapegoatCue::None
+		|| (PendingVoice != EScapegoatCue::None && PendingEarliestAt <= Now + .22);
+	if (Now < NextPhysicalEffectAt.FindRef(Cue) || (bVocal && (bDialogue || Now < NextPhysicalVoiceAt)))
+	{
+		return false;
+	}
+
+	// Contact classes have independent gates. Leave room for an armour fall and the spear in the same beat.
+	const float Duration = Wave->GetDuration() / Pitch;
+	NextPhysicalEffectAt.FindOrAdd(Cue) = Now + (Cue == EScapegoatCue::ArmorImpact ? .20f : Duration * .78f);
+	const float Volume = EffectsVolume * Gain * (bDialogue ? .68f : 1.f);
+	UAudioComponent* Player = PlaySound(*Wave, Volume, Pitch, &Location);
+	if (bVocal)
+	{
+		NextPhysicalVoiceAt = Now + FMath::Max(1.45f, Duration);
+		PhysicalVoice = Player;
+	}
+#if WITH_DEV_AUTOMATION_TESTS
+	++EffectCounts.FindOrAdd(Cue);
+#endif
+	UE_LOG(LogKingdomJam, Verbose, TEXT("SG25B PHYSICAL SFX %s submitted=%d volume=%.2f pitch=%.2f at %s"),
+		*Wave->GetName(), Player != nullptr, Volume, Pitch, *Location.ToCompactString());
+	return true;
+}
+
+UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location)
 {
 	Effects.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& Effect) { return !Effect.IsValid(); });
 	UAudioComponent* Player = nullptr;
 	if (Volume > 0.f)
 	{
-		Player = UGameplayStatics::SpawnSound2D(GetOwner(), &Wave, Volume, Pitch);
+		Player = Location
+			? UGameplayStatics::SpawnSoundAtLocation(GetOwner(), &Wave, *Location, FRotator::ZeroRotator,
+				Volume, Pitch, 0.f, PhysicalAttenuation)
+			: UGameplayStatics::CreateSound2D(GetOwner(), &Wave, Volume, Pitch);
 		if (Player)
 		{
 			Player->bStopWhenOwnerDestroyed = true;
 			Effects.Add(Player);
+			if (!Location)
+			{
+				// CreateSound2D defaults to UI playback, which bypasses world pause.
+				Player->bIsUISound = false;
+				Player->Play();
+			}
 		}
 	}
 	return Player;
@@ -120,6 +181,21 @@ void UScapegoatAudio::EnableFestivalAudio(float CrowdGain)
 
 void UScapegoatAudio::PlayFestivalDay(int32 Day, USoundBase* BellOverride, float BellGain)
 {
+	if (Day == 1 && bFestivalAudio && !bStopped && Ambience.Cue == EScapegoatCue::None)
+	{
+		if (USoundBase* Wave = Cues.FindRef(EScapegoatCue::FestivalAmbience))
+		{
+			const float Volume = EffectsVolume * .21f;
+			const float Duck = ActiveVoice != EScapegoatCue::None ? FestivalDialogueGain : 1.f;
+			UAudioComponent* Player = PlaySound(*Wave, Volume * Duck, 1.f);
+			Ambience = { Player, EScapegoatCue::FestivalAmbience, 0.0, Volume };
+#if WITH_DEV_AUTOMATION_TESTS
+			++EffectCounts.FindOrAdd(Ambience.Cue);
+#endif
+			UE_LOG(LogKingdomJam, Verbose, TEXT("SG25B FESTIVAL SFX %s submitted=%d volume=%.2f"),
+				*Wave->GetName(), Player != nullptr, Volume * Duck);
+		}
+	}
 	OpeningFanfareAt = -1.0;
 	PlayFestivalEffect(EScapegoatCue::FestivalBell, BellGain, BellOverride);
 	if (Day == 1 && !bStopped && bFestivalAudio)
@@ -136,7 +212,7 @@ bool UScapegoatAudio::PlayFestivalEffect(EScapegoatCue Cue, float Gain)
 bool UScapegoatAudio::PlayFestivalEffect(EScapegoatCue Cue, float Gain, USoundBase* Override)
 {
 	USoundBase* Wave = Override ? Override : Cues.FindRef(Cue).Get();
-	if (!bFestivalAudio || bStopped || !Wave || Cue < EScapegoatCue::FestivalBell)
+	if (!bFestivalAudio || bStopped || !Wave || Cue < EScapegoatCue::FestivalBell || Cue > EScapegoatCue::GoatAngry)
 	{
 		return false;
 	}
@@ -210,7 +286,7 @@ void UScapegoatAudio::UpdateFestivalMix()
 	{
 		bFestivalDucked = bDucked;
 		const float Gain = bDucked ? FestivalDialogueGain : 1.f;
-		for (const FFestivalPlayback* Channel : { &FestivalAccent, &FestivalCrowd })
+		for (const FFestivalPlayback* Channel : { &FestivalAccent, &FestivalCrowd, &Ambience })
 		{
 			if (UAudioComponent* Player = Channel->Player.Get())
 			{
@@ -296,12 +372,18 @@ void UScapegoatAudio::StartVoice(EScapegoatCue Cue, double Now)
 {
 	USoundBase* Wave = Cues.FindRef(Cue);
 	const EScapegoatCue PreviousVoice = ActiveVoice;
+	if (UAudioComponent* Reaction = PhysicalVoice.Get())
+	{
+		Reaction->FadeOut(.06f, 0.f);
+		PhysicalVoice.Reset();
+	}
 	if (!VoicePlayer && VoiceVolume > 0.f)
 	{
 		VoicePlayer = UGameplayStatics::CreateSound2D(GetOwner(), Wave, VoiceVolume, 1.f, 0.f, nullptr, false, false);
 		if (VoicePlayer)
 		{
 			VoicePlayer->bStopWhenOwnerDestroyed = true;
+			VoicePlayer->bIsUISound = false;
 		}
 	}
 	if (VoicePlayer)
@@ -436,6 +518,9 @@ void UScapegoatAudio::StopRound()
 	OpeningFanfareAt = -1.0;
 	FestivalAccent = {};
 	FestivalCrowd = {};
+	Ambience = {};
+	PhysicalVoice.Reset();
+	NextPhysicalEffectAt.Reset();
 	if (VoicePlayer)
 	{
 		VoicePlayer->Stop();

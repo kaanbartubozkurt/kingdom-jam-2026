@@ -40,6 +40,9 @@ private:
 	void DropSpear(const FVector& LaunchVelocity);
 	void RestoreSpear();
 	void UpdateSpearReturn(double Now);
+	UFUNCTION()
+	void HandleSpearHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent,
+		FVector NormalImpulse, const FHitResult& Hit);
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UCapsuleComponent> SpearBody;
@@ -65,4 +68,5 @@ private:
 	bool bRaisedRecoveryMesh = false;
 	bool bWaitingForClearance = false;
 	bool bWinding = false;
+	bool bSpearLandCuePlayed = false;
 };

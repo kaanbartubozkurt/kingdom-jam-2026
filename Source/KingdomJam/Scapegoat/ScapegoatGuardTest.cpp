@@ -273,6 +273,9 @@ namespace ScapegoatGuardFixtures
 				if (Age > .75)
 				{
 					Test.TestTrue(TEXT("Saw an animated light hit"), bSampled);
+					Test.TestEqual(TEXT("One confirmed light hit uses armour in place of the generic impact"),
+						Audio.GetEffectCount(EScapegoatCue::ArmorImpact), 1);
+					Test.TestEqual(TEXT("Light hits do not play an armour fall"), Audio.GetEffectCount(EScapegoatCue::ArmorFall), 0);
 					Advance(EStage::Heavy, Now);
 				}
 				break;
@@ -416,6 +419,10 @@ namespace ScapegoatGuardFixtures
 					{
 						Test.TestTrue(TEXT("One spear returns visibly before reattaching"), ReturnFrames >= 6);
 						Test.TestTrue(TEXT("A heavy fall creates a ground contact cue"), bCapturedFall);
+						Test.TestEqual(TEXT("Heavy contact adds one armour impact"), Audio.GetEffectCount(EScapegoatCue::ArmorImpact), 2);
+						Test.TestEqual(TEXT("One armour fall plays on landing"), Audio.GetEffectCount(EScapegoatCue::ArmorFall), 1);
+						Test.TestEqual(TEXT("The loose spear plays one ground clatter through recovery"),
+							Audio.GetEffectCount(EScapegoatCue::SpearClatter), 1);
 					}
 					Test.TestEqual(TEXT("Guard and loose spear impact transfer zero bond damage"), Goat->GetScapegoatHealth(), Health);
 					CheckGrip(*Guard);
@@ -489,6 +496,7 @@ namespace ScapegoatGuardFixtures
 				Test.TestTrue(TEXT("Restart destroys the detached body and opens with one fresh armed guard"),
 					!PreviousSpear.IsValid() && SpearOwners == 1 && !Guard->IsSpearLoose() && !Guard->IsGuardRagdoll()
 					&& Mode->GetFestivalDay() == 1 && Goat->GetScapegoatHealth() == 100.f);
+				Test.TestEqual(TEXT("Restart clears spear clatter"), Audio.GetEffectCount(EScapegoatCue::SpearClatter), 0);
 				CheckGrip(*Guard);
 				View(Guard->GetActorLocation(), FVector(-365, -235, 88));
 				return true;

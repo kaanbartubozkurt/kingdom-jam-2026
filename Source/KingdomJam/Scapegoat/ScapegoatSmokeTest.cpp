@@ -455,7 +455,7 @@ namespace
 
 		void CheckAudioPriority(UScapegoatAudio& Audio)
 		{
-			Test.TestEqual(TEXT("All runtime SoundWaves load with valid durations"), Audio.GetLoadedCueCount(), 26);
+			Test.TestEqual(TEXT("All runtime SoundWaves load with valid durations"), Audio.GetLoadedCueCount(), 35);
 			Test.TestTrue(TEXT("Round opens with the intro line"), Audio.GetActiveVoice() == EScapegoatCue::Intro);
 			const UAudioComponent* Player = Audio.GetVoicePlayer();
 			if (GEngine->UseSound())

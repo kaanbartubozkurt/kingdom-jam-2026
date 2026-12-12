@@ -563,6 +563,8 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 	bool bGuardLaunched = false;
 	bool bKingHit = false;
 	bool bPropHit = false;
+	bool bArmorImpact = false;
+	bool bKingGrunted = false;
 	bool bInteractionHit = false;
 	bool bStrongImpact = false;
 	bool bReportedFocusedCharacter = false;
@@ -662,6 +664,19 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 		PresentBurst(bStrongHit ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
 			Hit.ImpactPoint + Hit.ImpactNormal * 4., Direction);
 		bStrongKingHit |= bStrongHit && Character == King.Get();
+		if (bGuardHit && !bArmorImpact)
+		{
+			bArmorImpact = RoundAudio->PlayPhysicalEffect(EScapegoatCue::ArmorImpact, Hit.ImpactPoint,
+				bStrongHit ? .89f : .52f, bStrongHit ? .94f : 1.09f);
+			if (!bFocusedCharacter && (bGuardInterrupted || bStrongHit))
+			{
+				RoundAudio->PlayPhysicalEffect(EScapegoatCue::GuardSurprise, Hit.ImpactPoint, .48f);
+			}
+		}
+		else if (bKingHit && Character == King.Get() && bFullImpact)
+		{
+			bKingGrunted = RoundAudio->PlayPhysicalEffect(EScapegoatCue::KingGrunt, Hit.ImpactPoint, .66f);
+		}
 		if (!bFocusedCharacter && bStrongHit && Character && (Character == King.Get() || bGuardHit))
 		{
 			PlayVisualImpact(*Character, Direction, bFullImpact ? 1.f : 0.72f, bPowered && bFullImpact ? Lift : 0.f);
@@ -686,13 +701,16 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 
 	LastImpactAt = GetWorld()->GetTimeSeconds();
 	bLastImpactStrong = bStrongImpact;
-	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bStrongImpact ? 1.12f : 0.83f,
-		bStrongImpact ? StrongImpactPitch : 1.07f);
+	if (!bArmorImpact)
+	{
+		RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bStrongImpact ? 1.12f : 0.83f,
+			bStrongImpact ? StrongImpactPitch : 1.07f);
+	}
 	if (bPropHit)
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.85f);
 	}
-	if (bKingLaunched)
+	if (bKingLaunched && !bKingGrunted)
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, bStrongKingHit ? .90f : .65f,
 			bStrongKingHit ? .92f : 1.05f);
@@ -915,7 +933,25 @@ void AScapegoatGameMode::PresentGroundImpact(const AActor& Character, const FVec
 		{
 			RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall, .78f);
 		}
+		else if (Character.ActorHasTag(TEXT("ScapegoatGuard")))
+		{
+			RoundAudio->PlayPhysicalEffect(EScapegoatCue::ArmorFall, Floor.ImpactPoint, .74f);
+		}
 	}
+}
+
+void AScapegoatGameMode::PresentSpearLanding(const FVector& Point)
+{
+	if (RoundState == EScapegoatRound::Playing)
+	{
+		RoundAudio->PlayPhysicalEffect(EScapegoatCue::SpearClatter, Point, .63f);
+	}
+}
+
+bool AScapegoatGameMode::IsWoodenAudioProp(const AActor& Actor)
+{
+	return Actor.ActorHasTag(TEXT("PracticeCrate")) || Actor.ActorHasTag(TEXT("ScapegoatTable"))
+		|| Actor.ActorHasTag(TEXT("ScapegoatWoodenProp"));
 }
 
 void AScapegoatGameMode::RestartRound()

@@ -40,6 +40,8 @@ AScapegoatGuard::AScapegoatGuard()
 	SpearBody->SetCollisionResponseToAllChannels(ECR_Ignore);
 	SpearBody->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	SpearBody->SetGenerateOverlapEvents(false);
+	SpearBody->SetNotifyRigidBodyCollision(true);
+	SpearBody->OnComponentHit.AddDynamic(this, &AScapegoatGuard::HandleSpearHit);
 	SpearBody->SetCanEverAffectNavigation(false);
 	SpearBody->BodyInstance.bUseCCD = true;
 	SpearBody->SetLinearDamping(.72f);
@@ -326,6 +328,7 @@ void AScapegoatGuard::DropSpear(const FVector& LaunchVelocity)
 	}
 	RegripAt = -1.;
 	SpearReturnStartedAt = -1.;
+	bSpearLandCuePlayed = false;
 	SpearBody->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 	// Physics only, with static world response. Headbutt, prop and bond queries
 	// never see this detached component and it can't impart momentum to a pawn or prop.
@@ -344,6 +347,22 @@ void AScapegoatGuard::DropSpear(const FVector& LaunchVelocity)
 	SpearBody->SetPhysicsMaxAngularVelocityInRadians(7.f);
 	SpearBody->AddAngularImpulseInRadians(Spin * 4.2 + FVector(0, 0, 1.8), NAME_None, true);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s detached spear"), *GetName());
+}
+
+void AScapegoatGuard::HandleSpearHit(UPrimitiveComponent*, AActor*, UPrimitiveComponent* OtherComponent,
+	FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (bSpearLandCuePlayed || !IsSpearLoose() || !OtherComponent
+		|| OtherComponent->GetCollisionObjectType() != ECC_WorldStatic || Hit.ImpactNormal.Z < .55
+		|| NormalImpulse.Z <= UE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	bSpearLandCuePlayed = true;
+	if (AScapegoatGameMode* Mode = GetWorld()->GetAuthGameMode<AScapegoatGameMode>())
+	{
+		Mode->PresentSpearLanding(Hit.ImpactPoint);
+	}
 }
 
 void AScapegoatGuard::RestoreSpear()

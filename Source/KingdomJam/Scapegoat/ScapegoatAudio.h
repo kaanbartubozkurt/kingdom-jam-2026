@@ -5,6 +5,7 @@
 #include "ScapegoatAudio.generated.h"
 
 class UAudioComponent;
+class USoundAttenuation;
 class USoundBase;
 
 UENUM()
@@ -36,7 +37,16 @@ enum class EScapegoatCue : uint8
 	CatapultCrank,
 	HayLanding,
 	KingFall,
-	GoatAngry
+	GoatAngry,
+	ArmorImpact,
+	ArmorFall,
+	SpearClatter,
+	KingGrunt,
+	GuardSurprise,
+	WaterSplash,
+	FireExtinguish,
+	WoodCollapse,
+	FestivalAmbience
 };
 
 UCLASS()
@@ -48,7 +58,9 @@ public:
 	UScapegoatAudio();
 
 	void PlayEffect(EScapegoatCue Cue, float Gain = 1.f, float Pitch = 1.f);
+	bool PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Location, float Gain, float Pitch = 1.f);
 	void EnableFestivalAudio(float CrowdGain);
+	bool IsFestivalAudioEnabled() const { return bFestivalAudio; }
 	void PlayFestivalDay(int32 Day, USoundBase* BellOverride, float BellGain);
 	bool PlayFestivalEffect(EScapegoatCue Cue, float Gain = 1.f);
 	void ReactToBondDamage(float Damage, bool bFatal);
@@ -69,12 +81,14 @@ public:
 	EScapegoatCue GetActiveVoice() const { return ActiveVoice; }
 	EScapegoatCue GetPendingVoice() const { return PendingVoice; }
 	const UAudioComponent* GetVoicePlayer() const { return VoicePlayer; }
+	const UAudioComponent* GetAmbiencePlayer() const { return Ambience.Player.Get(); }
 	bool IsOpeningFanfarePending() const { return OpeningFanfareAt >= 0.0; }
 	bool IsStopped() const
 	{
 		return bStopped && ActiveVoice == EScapegoatCue::None && PendingVoice == EScapegoatCue::None
 			&& Effects.IsEmpty() && !IsOpeningFanfarePending()
-			&& FestivalAccent.Cue == EScapegoatCue::None && FestivalCrowd.Cue == EScapegoatCue::None;
+			&& FestivalAccent.Cue == EScapegoatCue::None && FestivalCrowd.Cue == EScapegoatCue::None
+			&& Ambience.Cue == EScapegoatCue::None;
 	}
 #endif
 
@@ -91,7 +105,7 @@ private:
 		float UnduckedVolume = 0.f;
 	};
 
-	UAudioComponent* PlaySound(USoundBase& Wave, float Volume, float Pitch);
+	UAudioComponent* PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location = nullptr);
 	bool PlayFestivalEffect(EScapegoatCue Cue, float Gain, USoundBase* Override);
 	void UpdateFestivalMix();
 	void StartVoice(EScapegoatCue Cue, double Now);
@@ -148,7 +162,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> VoicePlayer;
 
+	UPROPERTY()
+	TObjectPtr<USoundAttenuation> PhysicalAttenuation;
+
 	TArray<TWeakObjectPtr<UAudioComponent>> Effects;
+	TMap<EScapegoatCue, double> NextPhysicalEffectAt;
+	TWeakObjectPtr<UAudioComponent> PhysicalVoice;
+	double NextPhysicalVoiceAt = 0.0;
 	EScapegoatCue ActiveVoice = EScapegoatCue::None;
 	EScapegoatCue PendingVoice = EScapegoatCue::None;
 	double VoiceEndsAt = 0.0;
@@ -166,6 +186,7 @@ private:
 	double NextKingFallAt = 0.0;
 	FFestivalPlayback FestivalAccent;
 	FFestivalPlayback FestivalCrowd;
+	FFestivalPlayback Ambience;
 	float FestivalCrowdGain = 0.5f;
 	int32 Interruptions = 0;
 	int32 KingHits = 0;

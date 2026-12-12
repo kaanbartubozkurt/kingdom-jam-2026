@@ -85,6 +85,14 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 	const bool bGuardRelay = Source == Guard.Get() || Source == PatrolGuard.Get();
 	const float TransferScale = bGuardRelay ? 0.64f : 1.f;
 	bInterrupted = bGuard && bCanInterrupt && TryInterruptGuard(Target);
+	if (bGuard && (bInterrupted || Power >= KnockdownClosingSpeed))
+	{
+		RoundAudio->PlayPhysicalEffect(EScapegoatCue::GuardSurprise, Target.GetActorLocation(), .48f);
+	}
+	else if (&Target == King.Get() && Source != Goat && Power >= 270.f)
+	{
+		RoundAudio->PlayPhysicalEffect(EScapegoatCue::KingGrunt, Target.GetActorLocation(), .62f);
+	}
 	const float Strength = FMath::Clamp(Power / FullMomentumSpeed, 0.f, 1.f);
 	if (Power < KnockdownClosingSpeed)
 	{

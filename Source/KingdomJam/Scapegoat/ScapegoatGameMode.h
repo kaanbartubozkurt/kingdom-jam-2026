@@ -91,6 +91,7 @@ public:
 	void TryBleat();
 	void PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction = FVector::ZeroVector);
 	void PresentGroundImpact(const AActor& Character, const FVector& BodyPoint);
+	void PresentSpearLanding(const FVector& Point);
 	TConstArrayView<FScapegoatFeedbackBurst> GetFeedbackBursts() const { return FeedbackBursts; }
 
 	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
@@ -253,6 +254,7 @@ protected:
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
+	static bool IsWoodenAudioProp(const AActor& Actor);
 	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift = 0.f, float KnockdownSeconds = 0.f);
 	void ClearVisualImpact(USceneComponent& Visual);
 

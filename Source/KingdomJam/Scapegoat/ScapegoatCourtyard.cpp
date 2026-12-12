@@ -261,7 +261,7 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 }
 
 void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
-	UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult&)
+	UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit)
 {
 	if (GetRoundState() != EScapegoatRound::Playing || !IsValid(OtherActor)
 		|| !HitComponent->IsSimulatingPhysics() || !HitComponent->GetOwner()->GetActorEnableCollision())
@@ -315,7 +315,15 @@ void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActo
 		{
 			NextRelayFeedbackAt = Now + 0.42;
 			ShowFeedback(TEXT("PROP CHAIN!"), Cleared);
-			RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.52f, 1.12f);
+			if (RoundAudio->IsFestivalAudioEnabled()
+				&& (IsWoodenAudioProp(*HitComponent->GetOwner()) || IsWoodenAudioProp(*OtherActor)))
+			{
+				RoundAudio->PlayPhysicalEffect(EScapegoatCue::WoodCollapse, Hit.ImpactPoint, .69f);
+			}
+			else
+			{
+				RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.52f, 1.12f);
+			}
 			UE_LOG(LogKingdomJam, Display, TEXT("SG19 prop relay: %s to %s at %.0f cm/s"),
 				*OtherActor->GetName(), *HitComponent->GetOwner()->GetName(), RelayedSpeed);
 		}
@@ -353,16 +361,30 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	NextPropReactionAt.FindOrAdd(TargetKey) = Now + 0.48;
 	PresentBurst(ApproachSpeed >= 575.f ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
 		Body->GetComponentLocation() + Toward * 22., Toward);
+	const auto PlayPropContact = [&]()
+	{
+		if (RoundAudio->IsFestivalAudioEnabled() && ApproachSpeed >= 575.f && IsWoodenAudioProp(*Body->GetOwner()))
+		{
+			RoundAudio->PlayPhysicalEffect(EScapegoatCue::WoodCollapse, Body->GetComponentLocation(), .70f);
+		}
+		else
+		{
+			RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.75f);
+		}
+	};
 	if (&Target != Goat && ResolvePropCharacterHit(Target, Toward, ApproachSpeed, Body->GetOwner()))
 	{
-		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.75f);
+		PlayPropContact();
 		return;
 	}
 	const float Speed = FMath::Min(ApproachSpeed * 0.77f, MaxPropShoveSpeed);
 	const FVector Shove = Toward * Speed + FVector(0.f, 0.f, 126.f);
 	if (&Target == King)
 	{
-		King->ApplyPhysicalImpact(Shove);
+		if (King->ApplyPhysicalImpact(Shove))
+		{
+			RoundAudio->PlayPhysicalEffect(EScapegoatCue::KingGrunt, Target.GetActorLocation(), .60f);
+		}
 		ShowFeedback(bChain ? TEXT("CHAIN REACTION!  KING HIT") : TEXT("PROP HIT THE KING"), Cleared);
 	}
 	else if (&Target == Goat)
@@ -377,6 +399,7 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 		Target.LaunchCharacter(Shove, true, true);
 		if (bInterrupted)
 		{
+			RoundAudio->PlayPhysicalEffect(EScapegoatCue::GuardSurprise, Target.GetActorLocation(), .48f);
 			RoundAudio->PlayInterruption(true);
 		}
 		ShowFeedback(bChain ? (bInterrupted ? TEXT("CHAIN REACTION!  STRIKE STOPPED") : TEXT("CHAIN REACTION!  GUARD HIT"))
@@ -386,7 +409,7 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	{
 		PlayVisualImpact(Target, Toward, FMath::Clamp(Speed / 440.f, 0.45f, 1.f));
 	}
-	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.75f);
+	PlayPropContact();
 	if (bChain)
 	{
 		UE_LOG(LogKingdomJam, Display, TEXT("SG15 chain reaction: %s -> %s at %.0f cm/s"),
