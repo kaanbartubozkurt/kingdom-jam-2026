@@ -7,9 +7,11 @@
 #include "ScapegoatHUD.generated.h"
 
 class SWidget;
+class SButton;
 class AScapegoatGameMode;
 class UScapegoatAudio;
 class UTexture2D;
+class UFontFace;
 
 UCLASS()
 class AScapegoatMenuMode : public AGameModeBase
@@ -19,6 +21,9 @@ class AScapegoatMenuMode : public AGameModeBase
 public:
 	AScapegoatMenuMode();
 	static FName GetMenuMap();
+	const UTexture2D* GetMenuBackdrop() const { return MenuBackdrop; }
+	const UTexture2D* GetMenuCharacters() const { return MenuCharacters; }
+	const UFontFace* GetMenuDisplayFace() const { return MenuDisplayFace; }
 
 protected:
 	virtual void StartPlay() override;
@@ -26,6 +31,15 @@ protected:
 private:
 	UPROPERTY()
 	TObjectPtr<UScapegoatAudio> MenuAudio;
+
+	UPROPERTY(EditDefaultsOnly, Category="Menu|Art")
+	TObjectPtr<UTexture2D> MenuBackdrop;
+
+	UPROPERTY(EditDefaultsOnly, Category="Menu|Art")
+	TObjectPtr<UTexture2D> MenuCharacters;
+
+	UPROPERTY(EditDefaultsOnly, Category="Menu|Art")
+	TObjectPtr<UFontFace> MenuDisplayFace;
 };
 
 enum class EScapegoatScreen : uint8
@@ -33,6 +47,7 @@ enum class EScapegoatScreen : uint8
 	None,
 	Main,
 	Controls,
+	Comparisons,
 	Paused,
 	Victory,
 	Defeat
@@ -50,6 +65,8 @@ public:
 
 private:
 	void ShowScreen(EScapegoatScreen Screen);
+	TSharedRef<SWidget> BuildMenuScreen(EScapegoatScreen Screen, TSharedPtr<SButton>& FirstButton);
+	TSharedRef<SWidget> BuildRoundScreen(EScapegoatScreen Screen, TSharedPtr<SButton>& FirstButton);
 	void ResumeFestival();
 	void RemoveScreen();
 	void DrawFestivalStatus(const class AScapegoatFullGame& Festival, float Scale);

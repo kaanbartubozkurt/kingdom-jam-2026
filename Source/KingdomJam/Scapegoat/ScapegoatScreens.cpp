@@ -1,7 +1,11 @@
 #include "ScapegoatHUD.h"
 
+#include "Brushes/SlateColorBrush.h"
+#include "Engine/FontFace.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Fonts/CompositeFont.h"
 #include "Input/Reply.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -9,12 +13,14 @@
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
 #include "Styling/CoreStyle.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/SLeafWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -29,6 +35,12 @@ namespace
 	const FLinearColor Brass(0.87f, 0.57f, 0.25f);
 	const FLinearColor Laurel(0.58f, 0.84f, 0.49f);
 	const FLinearColor Carmine(0.97f, 0.36f, 0.29f);
+	const FLinearColor MenuInk(FColor::FromHex(TEXT("261019")));
+	const FLinearColor MenuBurgundy(FColor::FromHex(TEXT("421E2A")));
+	const FLinearColor MenuGold(FColor::FromHex(TEXT("E5B86C")));
+	const FLinearColor MenuIvory(FColor::FromHex(TEXT("FFF1DB")));
+	const FLinearColor MenuQuiet(FColor::FromHex(TEXT("DAC1AE")));
+	const FLinearColor MenuRule(FColor::FromHex(TEXT("6E4850")));
 
 	const FSlateBrush* WhiteBrush()
 	{
@@ -76,6 +88,77 @@ namespace
 		FLinearColor Tint;
 	};
 
+	TSharedRef<STextBlock> MenuText(const TCHAR* Text, const FSlateFontInfo& Font, FLinearColor Color,
+		const FVector2D& Shadow = FVector2D::ZeroVector)
+	{
+		return SNew(STextBlock).Text(FText::FromString(Text)).Font(Font).ColorAndOpacity(Color)
+			.ShadowOffset(Shadow).ShadowColorAndOpacity(MenuInk);
+	}
+
+	TSharedRef<SWidget> MenuLine(FLinearColor Color)
+	{
+		return SNew(SBox).HeightOverride(1.f)
+			[SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(Color).Padding(0)];
+	}
+
+	const FButtonStyle& MenuButtonStyle(bool bPrimary, bool bQuiet)
+	{
+		const auto MakeStyle = [](FLinearColor Normal, FLinearColor Hover, FLinearColor Press)
+		{
+			return FButtonStyle().SetNormal(FSlateColorBrush(Normal)).SetHovered(FSlateColorBrush(Hover))
+				.SetPressed(FSlateColorBrush(Press)).SetNormalPadding(FMargin(18, 8)).SetPressedPadding(FMargin(18, 9, 18, 7));
+		};
+		static const FButtonStyle Primary = MakeStyle(MenuGold, FLinearColor(FColor::FromHex(TEXT("FFDA90"))),
+			FLinearColor(FColor::FromHex(TEXT("D2A258"))));
+		static const FButtonStyle Secondary = MakeStyle(MenuBurgundy, FLinearColor(FColor::FromHex(TEXT("61303F"))),
+			FLinearColor(FColor::FromHex(TEXT("793B49"))));
+		static const FButtonStyle Quiet = MakeStyle(FLinearColor::Transparent, MenuBurgundy,
+			FLinearColor(FColor::FromHex(TEXT("61303F"))));
+		return bPrimary ? Primary : bQuiet ? Quiet : Secondary;
+	}
+
+	class SMenuArt : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SMenuArt) {}
+			SLATE_ARGUMENT(const UTexture2D*, Backdrop)
+			SLATE_ARGUMENT(const UTexture2D*, Characters)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& Args)
+		{
+			const auto SetImage = [](FSlateBrush& Brush, const UTexture2D* Texture)
+			{
+				Brush.SetResourceObject(const_cast<UTexture2D*>(Texture));
+				Brush.ImageSize = FVector2D(1140, 1080);
+				Brush.DrawAs = Texture ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
+			};
+			SetImage(BackdropBrush, Args._Backdrop);
+			SetImage(CharactersBrush, Args._Characters);
+			SetClipping(EWidgetClipping::ClipToBoundsAlways);
+			ChildSlot
+			[
+				SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(FColor::FromHex(TEXT("A77859"))))
+				.HAlign(HAlign_Fill).VAlign(VAlign_Fill).Padding(0)
+				[
+					SNew(SScaleBox).Stretch(EStretch::ScaleToFill)
+					[
+						SNew(SBox).WidthOverride(1140.f).HeightOverride(1080.f)
+						[
+							SNew(SOverlay)
+							+ SOverlay::Slot()[SNew(SImage).Image(&BackdropBrush)]
+							+ SOverlay::Slot()[SNew(SImage).Image(&CharactersBrush)]
+						]
+					]
+				]
+			];
+		}
+
+	private:
+		FSlateBrush BackdropBrush;
+		FSlateBrush CharactersBrush;
+	};
+
 	class SFestivalScreen : public SCompoundWidget
 	{
 	public:
@@ -113,6 +196,12 @@ AScapegoatMenuMode::AScapegoatMenuMode()
 	DefaultPawnClass = nullptr;
 	HUDClass = AScapegoatHUD::StaticClass();
 	MenuAudio = CreateDefaultSubobject<UScapegoatAudio>(TEXT("MenuAudio"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> Backdrop(TEXT("/Game/Scapegoat/UI/Menu/T_MenuCourtyard.T_MenuCourtyard"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> Characters(TEXT("/Game/Scapegoat/UI/Menu/T_MenuCharacters.T_MenuCharacters"));
+	static ConstructorHelpers::FObjectFinder<UFontFace> Face(TEXT("/Game/Scapegoat/UI/Fonts/DMSerifDisplay.DMSerifDisplay"));
+	MenuBackdrop = Backdrop.Object;
+	MenuCharacters = Characters.Object;
+	MenuDisplayFace = Face.Object;
 }
 
 void AScapegoatMenuMode::StartPlay()
@@ -136,14 +225,191 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 	}
 	RemoveScreen();
 	ActiveScreen = Screen;
-	const bool bFrontEnd = Screen == EScapegoatScreen::Main || Screen == EScapegoatScreen::Controls;
+	TSharedPtr<SButton> FirstButton;
+	const bool bFrontEnd = Screen == EScapegoatScreen::Main || Screen == EScapegoatScreen::Controls
+		|| Screen == EScapegoatScreen::Comparisons;
+	ScreenWidget = bFrontEnd ? BuildMenuScreen(Screen, FirstButton) : BuildRoundScreen(Screen, FirstButton);
+	Viewport->AddViewportWidgetContent(ScreenWidget.ToSharedRef(), 20);
+	FInputModeUIOnly Input;
+	Input.SetWidgetToFocus(FirstButton);
+	Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	Player->FlushPressedKeys();
+	Player->SetInputMode(Input);
+	Player->bShowMouseCursor = true;
+}
+
+TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSharedPtr<SButton>& FirstButton)
+{
+	const AScapegoatMenuMode* FrontEnd = GetWorld()->GetAuthGameMode<AScapegoatMenuMode>();
+	TSharedPtr<FCompositeFont> DisplayFamily;
+	if (FrontEnd && FrontEnd->GetMenuDisplayFace())
+	{
+		DisplayFamily = MakeShared<FCompositeFont>();
+		FTypefaceEntry& Face = DisplayFamily->DefaultTypeface.Fonts.AddDefaulted_GetRef();
+		Face.Name = TEXT("Regular");
+		Face.Font = FFontData(FrontEnd->GetMenuDisplayFace());
+	}
+
+	TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
+	const bool bMain = Screen == EScapegoatScreen::Main;
+	const bool bControls = Screen == EScapegoatScreen::Controls;
+	FSimpleDelegate Back;
+	if (bMain)
+	{
+		Content->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 17)
+		[
+			SNew(SBox).WidthOverride(52).HeightOverride(52)
+			[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SGoatSeal).Tint(MenuGold)]]
+		];
+	}
+	else
+	{
+		Back = FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Main); });
+	}
+
+	const int32 TitleSize = bMain ? 82 : 54;
+	FSlateFontInfo Display = DisplayFamily ? FSlateFontInfo(DisplayFamily, TitleSize)
+		: FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), TitleSize);
+	Display.LetterSpacing = bMain ? 45 : 0;
+	Content->AddSlot().AutoHeight().Padding(0, 0, 0, bMain ? 2 : 21)
+	[
+		SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left)
+		[
+			MenuText(bMain ? TEXT("SCAPEGOAT") : bControls ? TEXT("Controls") : TEXT("Comparison modes"),
+				Display, MenuGold, FVector2D(0, 2))
+		]
+	];
+	if (bMain)
+	{
+		Content->AddSlot().AutoHeight().Padding(0, 2, 0, 28)
+		[
+			MenuText(TEXT("He's immortal. You're not."), FCoreStyle::GetDefaultFontStyle(TEXT("Italic"), 25), MenuIvory)
+		];
+	}
+	Content->AddSlot().AutoHeight().Padding(0, 0, 0, bMain ? 18 : 8)[MenuLine(MenuRule)];
+
+	const auto AddButton = [&](const TCHAR* Label, FSimpleDelegate Click, bool bPrimary, bool bQuiet = false)
+	{
+		const FLinearColor TextColor = bPrimary ? MenuInk : bQuiet ? MenuQuiet : MenuIvory;
+		const FSlateFontInfo LabelFont = FCoreStyle::GetDefaultFontStyle(bQuiet ? TEXT("Regular") : TEXT("Bold"), bPrimary ? 21 : 18);
+		TSharedRef<SButton> Button = SNew(SButton)
+			.ButtonStyle(&MenuButtonStyle(bPrimary, bQuiet)).HAlign(HAlign_Fill).VAlign(VAlign_Center)
+			.OnClicked_Lambda([Click]
+			{
+				Click.ExecuteIfBound();
+				return FReply::Handled();
+			})
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[MenuText(Label, LabelFont, TextColor)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[MenuText(bPrimary || bQuiet ? TEXT("→") : TEXT(""), LabelFont, TextColor)]
+			];
+		Button->SetTag(FName(Label));
+		Content->AddSlot().AutoHeight().Padding(0, 0, 0, bQuiet ? 0.f : 8.f)
+		[
+			SNew(SBox).HeightOverride(bPrimary ? 55.f : bQuiet ? 43.f : 46.f)[Button]
+		];
+		if (!FirstButton)
+		{
+			FirstButton = Button;
+		}
+	};
+	const auto PlayFestival = [this](const TCHAR* Options)
+	{
+		return FSimpleDelegate::CreateWeakLambda(this, [this, Options]
+		{
+			UGameplayStatics::OpenLevel(this, AScapegoatMenuMode::GetMenuMap(), true, Options);
+		});
+	};
+
+	if (bMain)
+	{
+		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C?SG22")), true);
+		AddButton(TEXT("Controls"), FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Controls); }), false);
+		AddButton(TEXT("Quit"), FSimpleDelegate::CreateWeakLambda(this, [this]
+		{
+			UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
+		}), false);
+		Content->AddSlot().AutoHeight().Padding(0, 17, 0, 4)[MenuLine(MenuRule)];
+		AddButton(TEXT("Comparison modes"), FSimpleDelegate::CreateWeakLambda(this, [this]
+		{
+			ShowScreen(EScapegoatScreen::Comparisons);
+		}), false, true);
+	}
+	else if (bControls)
+	{
+		const TCHAR* Keys[] = { TEXT("W  A  S  D"), TEXT("Mouse"), TEXT("Left Shift"), TEXT("Space"),
+			TEXT("Left Mouse"), TEXT("Q"), TEXT("Esc"), TEXT("R") };
+		const TCHAR* Actions[] = { TEXT("Move"), TEXT("Look"), TEXT("Sprint"), TEXT("Jump"),
+			TEXT("Headbutt"), TEXT("Bleat"), TEXT("Pause"), TEXT("Restart") };
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Keys); ++Index)
+		{
+			Content->AddSlot().AutoHeight()
+			[
+				SNew(SBox).HeightOverride(42)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot().VAlign(VAlign_Bottom)[MenuLine(MenuRule)]
+					+ SOverlay::Slot()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+						[MenuText(Actions[Index], FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 19), MenuIvory)]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(MenuIvory).Padding(FMargin(11, 4))
+							[MenuText(Keys[Index], FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 15), MenuInk)]
+						]
+					]
+				]
+			];
+		}
+		Content->AddSlot().AutoHeight().Padding(0, 15, 0, 0)[SNew(SBox)];
+		AddButton(TEXT("Back"), Back, true);
+	}
+	else
+	{
+		AddButton(TEXT("SG-21C · Dynamic Festival"), PlayFestival(TEXT("game=ScapegoatFull?SG21C")), false);
+		AddButton(TEXT("SG-21B · Festival"), PlayFestival(TEXT("game=ScapegoatFull?SG21B")), false);
+		Content->AddSlot().AutoHeight().Padding(0, 13, 0, 6)[MenuLine(MenuRule)];
+		AddButton(TEXT("Back"), Back, true);
+	}
+
+	return SNew(SFestivalScreen).OnBack(Back)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(.438)
+		[
+			SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(MenuInk).Padding(FMargin(44, 24))
+			.HAlign(HAlign_Fill).VAlign(VAlign_Fill)
+			[
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[SNew(SBox).WidthOverride(440)[Content]]
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			SNew(SBox).WidthOverride(2)
+			[SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(MenuGold).Padding(0)]
+		]
+		+ SHorizontalBox::Slot().FillWidth(.562)
+		[
+			SNew(SMenuArt).Backdrop(FrontEnd ? FrontEnd->GetMenuBackdrop() : nullptr)
+				.Characters(FrontEnd ? FrontEnd->GetMenuCharacters() : nullptr)
+		]
+	];
+}
+
+TSharedRef<SWidget> AScapegoatHUD::BuildRoundScreen(EScapegoatScreen Screen, TSharedPtr<SButton>& FirstButton)
+{
 	const FLinearColor Accent = Screen == EScapegoatScreen::Victory ? Laurel
 		: Screen == EScapegoatScreen::Defeat ? Carmine : Brass;
 	const TCHAR* Title = TEXT("SCAPEGOAT");
 	const TCHAR* Subtitle = TEXT("He's immortal. You're not.");
 	switch (Screen)
 	{
-	case EScapegoatScreen::Controls: Title = TEXT("CONTROLS"); Subtitle = nullptr; break;
 	case EScapegoatScreen::Paused: Title = TEXT("PAUSED"); Subtitle = nullptr; break;
 	case EScapegoatScreen::Victory: Title = TEXT("VICTORY"); Subtitle = TEXT("The king lives. So does the goat."); break;
 	case EScapegoatScreen::Defeat: Title = TEXT("DEFEAT"); Subtitle = TEXT("The king's wounds were too much to bear."); break;
@@ -151,16 +417,13 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 	}
 
 	TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
-	if (Screen != EScapegoatScreen::Controls)
-	{
-		Content->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 11)
-		[
-			SNew(SGoatSeal).Tint(Accent)
-		];
-	}
+	Content->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 11)
+	[
+		SNew(SGoatSeal).Tint(Accent)
+	];
 	Content->AddSlot().AutoHeight().HAlign(HAlign_Center)
 	[
-		Lettering(Title, Screen == EScapegoatScreen::Main ? 60 : 46, TEXT("Bold"), Accent, 145)
+		Lettering(Title, 46, TEXT("Bold"), Accent, 145)
 	];
 	if (Subtitle)
 	{
@@ -168,28 +431,6 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 		[
 			Lettering(Subtitle, 22, TEXT("Italic"), Parchment)
 		];
-	}
-
-	if (Screen == EScapegoatScreen::Controls)
-	{
-		const TCHAR* Keys[] = { TEXT("W A S D"), TEXT("Mouse"), TEXT("Left Shift"), TEXT("Space"),
-			TEXT("Left Mouse"), TEXT("Q"), TEXT("Esc"), TEXT("R") };
-		const TCHAR* Actions[] = { TEXT("Move"), TEXT("Look"), TEXT("Sprint"), TEXT("Jump"),
-			TEXT("Headbutt"), TEXT("Bleat"), TEXT("Pause"), TEXT("Restart") };
-		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Keys); ++Index)
-		{
-			Content->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, Index == 0 ? 20.f : 2.f, 0, 2.f)
-			[
-				SNew(SBox).WidthOverride(348.f)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Left)
-					[Lettering(Keys[Index], 16, TEXT("Bold"), Accent)]
-					+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right)
-					[Lettering(Actions[Index], 17, TEXT("Regular"), Parchment)]
-				]
-			];
-		}
 	}
 
 	if (Screen == EScapegoatScreen::Victory || Screen == EScapegoatScreen::Defeat)
@@ -209,7 +450,6 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 		[SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(Accent.CopyWithNewOpacity(0.5f)).Padding(0)]
 	];
 
-	TSharedPtr<SButton> FirstButton;
 	const auto AddButton = [&](const TCHAR* Label, FSimpleDelegate Click)
 	{
 		const bool bPrimary = !FirstButton;
@@ -233,55 +473,28 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 	};
 
 	FSimpleDelegate Back;
-	FSimpleDelegate Restart;
-	if (Screen == EScapegoatScreen::Main)
+	if (Screen == EScapegoatScreen::Paused)
 	{
-		const auto PlayFestival = [this](const TCHAR* Options)
-		{
-			return FSimpleDelegate::CreateWeakLambda(this, [this, Options]
-			{
-				UGameplayStatics::OpenLevel(this, AScapegoatMenuMode::GetMenuMap(), true, Options);
-			});
-		};
-		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C?SG22")));
-		AddButton(TEXT("Play SG-21C"), PlayFestival(TEXT("game=ScapegoatFull?SG21C")));
-		AddButton(TEXT("Play SG-21B"), PlayFestival(TEXT("game=ScapegoatFull?SG21B")));
-		AddButton(TEXT("Controls"), FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Controls); }));
-		AddButton(TEXT("Quit"), FSimpleDelegate::CreateWeakLambda(this, [this]
-		{
-			UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
-		}));
+		Back = FSimpleDelegate::CreateUObject(this, &AScapegoatHUD::ResumeFestival);
+		AddButton(TEXT("Resume"), Back);
 	}
-	else if (Screen == EScapegoatScreen::Controls)
+	const FSimpleDelegate Restart = FSimpleDelegate::CreateWeakLambda(this, [this]
 	{
-		Back = FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Main); });
-		AddButton(TEXT("Back"), Back);
-	}
-	else
+		GetWorld()->GetAuthGameMode<AScapegoatFullGame>()->RestartRound();
+	});
+	AddButton(TEXT("Restart"), Restart);
+	AddButton(TEXT("Main Menu"), FSimpleDelegate::CreateWeakLambda(this, [this]
 	{
-		if (Screen == EScapegoatScreen::Paused)
-		{
-			Back = FSimpleDelegate::CreateUObject(this, &AScapegoatHUD::ResumeFestival);
-			AddButton(TEXT("Resume"), Back);
-		}
-		Restart = FSimpleDelegate::CreateWeakLambda(this, [this]
-		{
-			GetWorld()->GetAuthGameMode<AScapegoatFullGame>()->RestartRound();
-		});
-		AddButton(TEXT("Restart"), Restart);
-		AddButton(TEXT("Main Menu"), FSimpleDelegate::CreateWeakLambda(this, [this]
-		{
-			GetWorld()->GetAuthGameMode<AScapegoatFullGame>()->LeaveForMainMenu();
-		}));
-	}
+		GetWorld()->GetAuthGameMode<AScapegoatFullGame>()->LeaveForMainMenu();
+	}));
 
-	ScreenWidget = SNew(SFestivalScreen).OnBack(Back).OnRestart(Restart)
+	return SNew(SFestivalScreen).OnBack(Back).OnRestart(Restart)
 	[
 		SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
 			SNew(SBorder).BorderImage(WhiteBrush()).Padding(0)
-			.BorderBackgroundColor(Ink.CopyWithNewOpacity(bFrontEnd ? 1.f : 0.78f))
+			.BorderBackgroundColor(Ink.CopyWithNewOpacity(0.78f))
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(24.f)
 		[
@@ -299,13 +512,6 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 			]
 		]
 	];
-	Viewport->AddViewportWidgetContent(ScreenWidget.ToSharedRef(), 20);
-	FInputModeUIOnly Input;
-	Input.SetWidgetToFocus(FirstButton);
-	Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	Player->FlushPressedKeys();
-	Player->SetInputMode(Input);
-	Player->bShowMouseCursor = true;
 }
 
 void AScapegoatHUD::RemoveScreen()
