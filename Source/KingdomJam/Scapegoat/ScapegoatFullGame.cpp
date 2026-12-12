@@ -36,6 +36,15 @@ AScapegoatFullGame::AScapegoatFullGame()
 	DemonstrationRest = 3.2f;
 }
 
+void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	const bool bGreybox = GetArenaMap() == Super::GetArenaMap();
+	bBleatDistraction = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
+	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
+	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
+}
+
 void AScapegoatFullGame::StartPlay()
 {
 	const bool bHasAuthoredGroups = DiscoverFestivalSets();
@@ -64,7 +73,11 @@ FName AScapegoatFullGame::GetArenaMap() const
 
 FString AScapegoatFullGame::GetArenaOptions() const
 {
-	return FString::Printf(TEXT("game=%s"), *GetClass()->GetPathName());
+	FString Options = FString::Printf(TEXT("game=%s"), *GetClass()->GetPathName());
+	Options += bBleatDistraction ? TEXT("") : TEXT("?SG15NoBleat");
+	Options += bPropChainReactions ? TEXT("") : TEXT("?SG15ClassicProps");
+	Options += bKingFrustration ? TEXT("") : TEXT("?SG15NoFrustration");
+	return Options;
 }
 
 FText AScapegoatFullGame::GetFestivalEventTitle() const

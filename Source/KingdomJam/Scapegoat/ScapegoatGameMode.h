@@ -202,6 +202,7 @@ protected:
 	virtual void AdvanceHazard();
 	virtual void OnKingPhaseChanged();
 	virtual bool TryInterruptGuard(ACharacter& Attacker);
+	virtual bool OnManualBleat() { return false; }
 	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
 	virtual void OnKingHeadbutted(bool bLaunched) {}
 	virtual FName GetArenaMap() const;

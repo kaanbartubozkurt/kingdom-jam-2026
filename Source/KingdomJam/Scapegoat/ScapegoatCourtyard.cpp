@@ -195,26 +195,45 @@ void AScapegoatCourtyard::RegisterImpactProp(AStaticMeshActor& Prop, bool bConfi
 
 void AScapegoatCourtyard::ResetImpactProp(const UPrimitiveComponent& Body)
 {
-	for (FPropMotion& Motion : PropMotion)
+	if (FPropMotion* Motion = FindPropMotion(&Body))
 	{
-		if (Motion.Body.Get() == &Body)
-		{
-			Motion.IncomingVelocity = FVector::ZeroVector;
-			Motion.RestSeconds = 0.f;
-			Motion.StruckActors.Reset();
-			break;
-		}
+		const auto RegisteredBody = Motion->Body;
+		*Motion = FPropMotion{};
+		Motion->Body = RegisteredBody;
 	}
+}
+
+AScapegoatCourtyard::FPropMotion* AScapegoatCourtyard::FindPropMotion(const UPrimitiveComponent* Body)
+{
+	return PropMotion.FindByPredicate([Body](const FPropMotion& Motion)
+	{
+		return Motion.Body.Get() == Body;
+	});
 }
 
 void AScapegoatCourtyard::Tick(float DeltaSeconds)
 {
 	if (GetRoundState() == EScapegoatRound::Playing)
 	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (bFrustrationVoicePending && (Now >= FrustrationEndsAt || RoundAudio->TryPlayKingFrustration()))
+		{
+			bFrustrationVoicePending = false;
+		}
 		for (FPropMotion& Motion : PropMotion)
 		{
 			if (UStaticMeshComponent* Body = Motion.Body.Get())
 			{
+				// Chaos may report the prop relay after the character contact from the same step.
+				for (const TWeakObjectPtr<ACharacter>& Contact : Motion.PendingContacts)
+				{
+					if (ACharacter* Target = Contact.Get(); IsValid(Target))
+					{
+						ReactToPropContact(Motion, *Target);
+					}
+				}
+				Motion.PendingContacts.Reset();
+				Motion.RelayedVelocity = FVector::ZeroVector;
 				// Sample before the physics step so a contact can use the velocity before the solver slowed the body.
 				Motion.IncomingVelocity = Body->GetPhysicsLinearVelocity();
 				if (Motion.IncomingVelocity.SizeSquared2D() < FMath::Square(110.f))
@@ -236,46 +255,95 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 }
 
 void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
-	UPrimitiveComponent* OtherComponent, FVector, const FHitResult&)
+	UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult&)
 {
 	if (GetRoundState() != EScapegoatRound::Playing || !IsValid(OtherActor)
 		|| !HitComponent->IsSimulatingPhysics() || !HitComponent->GetOwner()->GetActorEnableCollision())
 	{
 		return;
 	}
-	ACharacter* Target = Cast<ACharacter>(OtherActor);
-	if (!Target || OtherComponent != Target->GetCapsuleComponent())
+	FPropMotion* Motion = FindPropMotion(HitComponent);
+	if (!Motion)
 	{
 		return;
 	}
-	FPropMotion* Motion = PropMotion.FindByPredicate([HitComponent](const FPropMotion& Candidate)
+	if (ACharacter* Target = Cast<ACharacter>(OtherActor))
 	{
-		return Candidate.Body.Get() == HitComponent;
-	});
+		if (OtherComponent == Target->GetCapsuleComponent())
+		{
+			if (bPropChainReactions)
+			{
+				Motion->PendingContacts.Add(Target);
+			}
+			else
+			{
+				ReactToPropContact(*Motion, *Target);
+			}
+		}
+		return;
+	}
+
+	if (!bPropChainReactions || !OtherComponent || !OtherComponent->IsSimulatingPhysics())
+	{
+		return;
+	}
+	const FPropMotion* Source = FindPropMotion(OtherComponent);
+	if (!Source || Source == Motion)
+	{
+		return;
+	}
+	const FVector Direction = (HitComponent->GetComponentLocation() - OtherComponent->GetComponentLocation()).GetSafeNormal2D();
+	const float SourceSpeed = FVector::DotProduct(Source->IncomingVelocity, Direction);
+	// Estimate what the solver already passed to this body. This never adds another physics impulse.
+	const float Evidence = FMath::Max(FVector::DotProduct(HitComponent->GetPhysicsLinearVelocity(), Direction),
+		NormalImpulse.Size2D() / FMath::Max(1.f, HitComponent->GetMass()));
+	const float RelayedSpeed = FMath::Min(SourceSpeed * 0.9f, Evidence);
+	if (RelayedSpeed >= MinimumPropImpactSpeed)
+	{
+		if (RelayedSpeed > Motion->RelayedVelocity.Size2D())
+		{
+			Motion->RelayedVelocity = Direction * RelayedSpeed;
+		}
+		Motion->LastRelayAt = GetWorld()->GetTimeSeconds();
+	}
+}
+
+void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Target)
+{
+	const UStaticMeshComponent* Body = Motion.Body.Get();
+	if (!Body || !Body->IsSimulatingPhysics() || !Body->GetOwner()->GetActorEnableCollision()
+		|| !Target.GetActorEnableCollision())
+	{
+		return;
+	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	const TWeakObjectPtr<ACharacter> TargetKey(Target);
-	if (!Motion || Motion->StruckActors.Contains(TargetKey) || Now < NextPropReactionAt.FindRef(TargetKey))
+	const TWeakObjectPtr<ACharacter> TargetKey(&Target);
+	if (Motion.StruckActors.Contains(TargetKey) || Now < NextPropReactionAt.FindRef(TargetKey))
 	{
 		return;
 	}
 
-	const FVector Toward = (Target->GetActorLocation() - HitComponent->GetComponentLocation()).GetSafeNormal2D();
-	const float ApproachSpeed = FVector::DotProduct(Motion->IncomingVelocity, Toward);
-	if (ApproachSpeed < MinimumPropImpactSpeed)
+	const FVector Toward = (Target.GetActorLocation() - Body->GetComponentLocation()).GetSafeNormal2D();
+	const float ApproachSpeed = FMath::Max(FVector::DotProduct(Motion.IncomingVelocity, Toward),
+		FVector::DotProduct(Motion.RelayedVelocity, Toward));
+	const bool bChain = Motion.LastRelayAt >= 0.0 && Now - Motion.LastRelayAt <= 0.55;
+	// A corroborated relay can shed some speed before reaching the character.
+	const float ImpactThreshold = bChain ? MinimumRelayedImpactSpeed : MinimumPropImpactSpeed;
+	if (ApproachSpeed < ImpactThreshold)
 	{
 		return;
 	}
 	// One reaction per body and recipient until the body settles, plus a short shared receiver cooldown.
-	Motion->StruckActors.Add(TargetKey);
+	Motion.StruckActors.Add(TargetKey);
 	NextPropReactionAt.FindOrAdd(TargetKey) = Now + 0.48;
 	const float Speed = FMath::Min(ApproachSpeed * 0.77f, MaxPropShoveSpeed);
 	const FVector Shove = Toward * Speed + FVector(0.f, 0.f, 126.f);
-	if (Target == King)
+	if (&Target == King)
 	{
 		King->ApplyPhysicalImpact(Shove);
-		ShowFeedback(TEXT("PROP HIT THE KING"), Cleared);
+		ShowFeedback(bChain ? TEXT("CHAIN REACTION!  KING HIT") : TEXT("PROP HIT THE KING"), Cleared);
 	}
-	else if (Target == Goat)
+	else if (&Target == Goat)
 	{
 		const float Lift = Goat->GetCharacterMovement()->IsMovingOnGround() ? 70.f : 0.f;
 		Goat->GetCharacterMovement()->AddImpulse(Toward * FMath::Min(Speed, 180.f) + FVector(0.f, 0.f, Lift), true);
@@ -283,17 +351,27 @@ void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActo
 	}
 	else
 	{
-		const bool bInterrupted = TryInterruptGuard(*Target);
-		Target->LaunchCharacter(Shove, true, true);
+		const bool bInterrupted = TryInterruptGuard(Target);
+		Target.LaunchCharacter(Shove, true, true);
 		if (bInterrupted)
 		{
 			RoundAudio->PlayInterruption(true);
 		}
-		ShowFeedback(bInterrupted ? TEXT("PROP INTERRUPTED THE GUARD") : TEXT("PROP HIT THE GUARD"), Cleared);
+		ShowFeedback(bChain ? (bInterrupted ? TEXT("CHAIN REACTION!  STRIKE STOPPED") : TEXT("CHAIN REACTION!  GUARD HIT"))
+			: (bInterrupted ? TEXT("PROP INTERRUPTED THE GUARD") : TEXT("PROP HIT THE GUARD")), Cleared);
+	}
+	if (bPropChainReactions && &Target != Goat)
+	{
+		PlayVisualImpact(Target, Toward, FMath::Clamp(Speed / 440.f, 0.45f, 1.f));
 	}
 	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.75f);
+	if (bChain)
+	{
+		UE_LOG(LogKingdomJam, Display, TEXT("SG15 chain reaction: %s -> %s at %.0f cm/s"),
+			*Body->GetOwner()->GetName(), *Target.GetName(), ApproachSpeed);
+	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG07 physical prop contact: %s -> %s at %.0f cm/s"),
-		*HitComponent->GetOwner()->GetName(), *Target->GetName(), ApproachSpeed);
+		*Body->GetOwner()->GetName(), *Target.GetName(), ApproachSpeed);
 }
 
 void AScapegoatCourtyard::ApplyBondRecoil(const FVector& Direction)
@@ -306,6 +384,86 @@ void AScapegoatCourtyard::ApplyBondRecoil(const FVector& Direction)
 double AScapegoatCourtyard::GetElapsed() const
 {
 	return RoundDuration - GetTimeRemaining();
+}
+
+bool AScapegoatCourtyard::IsGuardDistracted(const ACharacter& Attacker) const
+{
+	return DistractedGuard.Get() == &Attacker && GetWorld()->GetTimeSeconds() < DistractionEndsAt;
+}
+
+double AScapegoatCourtyard::GetTacticalBleatCooldownRemaining() const
+{
+	return bBleatDistraction && GetElapsed() < GetCombinedEndTime()
+		? FMath::Max(0.0, NextTacticalBleatAt - GetWorld()->GetTimeSeconds()) : 0.0;
+}
+
+bool AScapegoatCourtyard::OnManualBleat()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bBleatDistraction || Now < NextTacticalBleatAt || GetElapsed() >= GetCombinedEndTime())
+	{
+		return false;
+	}
+
+	ACharacter* Listener = nullptr;
+	const FVector Origin = Goat->GetActorLocation();
+	double Closest = FMath::Square(TacticalBleatRange);
+	bool bListenerWindingUp = false;
+	const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+	for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
+	{
+		if (!IsValid(Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
+		{
+			continue;
+		}
+		const double Distance = FVector::DistSquared(Origin, Attacker->GetActorLocation());
+		const bool bWindingUp = IsGuardWindingUp(*Attacker);
+		if (Distance > FMath::Square(TacticalBleatRange)
+			|| (Listener && ((bListenerWindingUp && !bWindingUp) || (bListenerWindingUp == bWindingUp && Distance >= Closest)))
+			|| GetWorld()->LineTraceTestByObjectType(Origin, Attacker->GetActorLocation(), Walls))
+		{
+			continue;
+		}
+		Listener = Attacker;
+		Closest = Distance;
+		bListenerWindingUp = bWindingUp;
+	}
+	if (!Listener)
+	{
+		return false;
+	}
+
+	DistractedGuard = Listener;
+	DistractionEndsAt = Now + GuardDistractionDuration;
+	NextTacticalBleatAt = Now + FMath::Max(TacticalBleatCooldown, GuardDistractionDuration);
+	const bool bStoppedWindup = TryInterruptGuard(*Listener);
+	Listener->GetCharacterMovement()->StopMovementImmediately();
+	const FVector Facing = (Origin - Listener->GetActorLocation()).GetSafeNormal2D();
+	if (!Facing.IsNearlyZero())
+	{
+		Listener->SetActorRotation(Facing.Rotation());
+	}
+	ShowFeedback(bStoppedWindup ? TEXT("BLEAT!  GUARD LOST THE STRIKE") : TEXT("BLEAT!  GUARD DISTRACTED"), Cleared);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG15 bleat distracted %s for %.1fs; windup stopped=%d"),
+		*Listener->GetName(), GuardDistractionDuration, bStoppedWindup);
+	return true;
+}
+
+bool AScapegoatCourtyard::IsKingFrustrated() const
+{
+	return GetWorld()->GetTimeSeconds() < FrustrationEndsAt;
+}
+
+void AScapegoatCourtyard::NoteKingSetback()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bKingFrustration && Now >= NextFrustrationAt)
+	{
+		NextFrustrationAt = Now + 9.0;
+		FrustrationEndsAt = Now + 2.0;
+		bFrustrationVoicePending = true;
+		UE_LOG(LogKingdomJam, Display, TEXT("SG15 king frustrated at %.2fs: %s"), GetElapsed(), GetHazardName());
+	}
 }
 
 double AScapegoatCourtyard::GetPhaseEnd() const
@@ -369,7 +527,7 @@ void AScapegoatCourtyard::UpdateGuards()
 	}
 
 	const bool bPursuing = ShouldPursueKing();
-	if (IsValid(Guard) && !IsGuardWindingUp(*Guard))
+	if (IsValid(Guard) && !IsGuardWindingUp(*Guard) && !IsGuardDistracted(*Guard))
 	{
 		if (bPursuing)
 		{
@@ -380,7 +538,7 @@ void AScapegoatCourtyard::UpdateGuards()
 			WalkTo(*Guard, GuardPost);
 		}
 	}
-	if (IsValid(PatrolGuard) && !IsGuardWindingUp(*PatrolGuard))
+	if (IsValid(PatrolGuard) && !IsGuardWindingUp(*PatrolGuard) && !IsGuardDistracted(*PatrolGuard))
 	{
 		const FVector Position = PatrolGuard->GetActorLocation();
 		const FVector Flank = Hazards[0]->GetActorLocation() + FVector(0.f, GuardPostDistance, 0.f);
@@ -444,7 +602,7 @@ void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
 
 bool AScapegoatCourtyard::GuardInReach(const ACharacter* Attacker, const AScapegoatKing& Target) const
 {
-	if (!IsValid(Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
+	if (!IsValid(Attacker) || IsGuardDistracted(*Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
 	{
 		return false;
 	}
@@ -559,6 +717,7 @@ bool AScapegoatCourtyard::TryInterruptGuard(ACharacter& Attacker)
 	if (WindingGuards.IsEmpty())
 	{
 		King->CancelWarning();
+		NoteKingSetback();
 		UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard encounter stopped before strike"));
 	}
 	else
@@ -616,7 +775,11 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 			UE_LOG(LogKingdomJam, Display, TEXT("SG06 fire missed at %.2fs: king outside the burst"), GetElapsed());
 		}
 	}
-	if (Causer)
+	if (!Causer)
+	{
+		NoteKingSetback();
+	}
+	else
 	{
 		UE_LOG(LogKingdomJam, Display, TEXT("SG06 landed at %.2fs: %s, %.0f damage, %d winding guards"),
 			GetElapsed(), GetHazardName(), Damage, WindingGuards.Num());

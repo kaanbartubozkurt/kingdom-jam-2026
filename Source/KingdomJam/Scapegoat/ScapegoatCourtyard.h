@@ -31,6 +31,9 @@ public:
 	virtual bool CanBeginWarning() const override;
 	virtual bool CanWarnAwayFromStation() const override;
 	ECourtyardPhase GetPhase() const { return Phase; }
+	bool IsGuardDistracted(const ACharacter& Attacker) const;
+	double GetTacticalBleatCooldownRemaining() const;
+	bool IsKingFrustrated() const;
 
 protected:
 	virtual void SpawnArena() override;
@@ -41,6 +44,7 @@ protected:
 	virtual void AdvanceHazard() override;
 	virtual void OnKingPhaseChanged() override;
 	virtual bool TryInterruptGuard(ACharacter& Attacker) override;
+	virtual bool OnManualBleat() override;
 	virtual FName GetArenaMap() const override;
 	virtual FString GetArenaOptions() const override { return TEXT("game=ScapegoatCourtyard"); }
 
@@ -71,6 +75,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="1", Units="cm/s"))
 	float MinimumPropImpactSpeed = 255.f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="1", Units="cm/s"))
+	float MinimumRelayedImpactSpeed = 185.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Physics", meta=(ClampMin="0", Units="cm/s"))
 	float MaxPropShoveSpeed = 440.f;
 
@@ -87,6 +94,10 @@ protected:
 	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
 	void ResetImpactProp(const UPrimitiveComponent& Body);
 
+	bool bBleatDistraction = false;
+	bool bPropChainReactions = false;
+	bool bKingFrustration = false;
+
 private:
 	struct FPropMotion
 	{
@@ -94,8 +105,14 @@ private:
 		FVector IncomingVelocity = FVector::ZeroVector;
 		float RestSeconds = 0.f;
 		TSet<TWeakObjectPtr<ACharacter>> StruckActors;
+		TSet<TWeakObjectPtr<ACharacter>> PendingContacts;
+		FVector RelayedVelocity = FVector::ZeroVector;
+		double LastRelayAt = -1.0;
 	};
 
+	FPropMotion* FindPropMotion(const UPrimitiveComponent* Body);
+	void ReactToPropContact(FPropMotion& Motion, ACharacter& Target);
+	void NoteKingSetback();
 	double GetPhaseEnd() const;
 	void RefreshSignals();
 	bool ShouldPursueKing() const;
@@ -124,6 +141,22 @@ private:
 
 	TArray<FPropMotion, TInlineAllocator<8>> PropMotion;
 	TMap<TWeakObjectPtr<ACharacter>, double> NextPropReactionAt;
+	TWeakObjectPtr<ACharacter> DistractedGuard;
+	double DistractionEndsAt = 0.0;
+	double NextTacticalBleatAt = 0.0;
+	double FrustrationEndsAt = 0.0;
+	double NextFrustrationAt = 0.0;
+	bool bFrustrationVoicePending = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="1", Units="cm"))
+	float TacticalBleatRange = 575.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="0.1", Units="s"))
+	float GuardDistractionDuration = 1.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="2", Units="s"))
+	float TacticalBleatCooldown = 9.f;
+
 	FVector GuardPost;
 	FVector PatrolStart;
 	FVector PatrolTurn;

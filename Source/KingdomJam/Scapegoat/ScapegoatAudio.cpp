@@ -380,6 +380,18 @@ void UScapegoatAudio::NoteKingHeadbutt(bool bBraced)
 	}
 }
 
+bool UScapegoatAudio::TryPlayKingFrustration()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bStopped || Now < NextInterruptionVoiceAt || NextVoiceAt - Now > 1.0
+		|| ActiveVoice == EScapegoatCue::Victory || PendingVoice != EScapegoatCue::None)
+	{
+		return false;
+	}
+	RequestHitQuip(EScapegoatCue::Insult, Now);
+	return true;
+}
+
 void UScapegoatAudio::RequestHitQuip(EScapegoatCue Preferred, double Now)
 {
 	const EScapegoatCue Alternate = Preferred == EScapegoatCue::Insult ? EScapegoatCue::Headbutted : EScapegoatCue::Insult;

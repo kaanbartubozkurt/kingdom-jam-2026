@@ -27,6 +27,7 @@ class AScapegoatFullGame : public AScapegoatCourtyard
 
 public:
 	AScapegoatFullGame();
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 
 	virtual bool DrivesKingForSequence() const override;
 	virtual const TCHAR* GetArenaPhaseName() const override;

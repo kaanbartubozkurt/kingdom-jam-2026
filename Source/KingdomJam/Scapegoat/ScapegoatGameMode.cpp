@@ -528,7 +528,7 @@ void AScapegoatGameMode::TryBleat()
 	const bool bRecentBondHit = LastBondTransferAt >= 0.0 && GetWorld()->GetTimeSeconds() - LastBondTransferAt <= 2.4;
 	if (RoundState == EScapegoatRound::Playing && IsValid(Goat) && RoundAudio->TryBleat(1.f, bRecentBondHit))
 	{
-		if (Feedback.IsEmpty())
+		if (!OnManualBleat() && Feedback.IsEmpty())
 		{
 			ShowFeedback(TEXT("BLEAT!"), Cyan);
 		}

@@ -57,6 +57,7 @@ public:
 	void RequestVoice(EScapegoatCue Cue);
 	void PlayInterruption(bool bGuard);
 	void NoteKingHeadbutt(bool bBraced);
+	bool TryPlayKingFrustration();
 	void StopRound();
 
 #if WITH_DEV_AUTOMATION_TESTS

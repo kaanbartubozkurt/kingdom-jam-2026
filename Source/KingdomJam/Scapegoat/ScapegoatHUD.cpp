@@ -185,6 +185,7 @@ void AScapegoatHUD::DrawHUD()
 	const FLinearColor Mint(0.38f, 0.97f, 0.77f);
 	const FLinearColor Violet(0.88f, 0.63f, 1.f);
 	const bool bCourtyard = Prototype->UsesSpatialDemonstrations();
+	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(Prototype);
 	const AScapegoatFullGame* Full = Cast<AScapegoatFullGame>(Prototype);
 	const EScapegoatFinaleStage Finale = Full ? Full->GetFinaleStage() : EScapegoatFinaleStage::Dormant;
 	const float W = Canvas->ClipX;
@@ -238,11 +239,15 @@ void AScapegoatHUD::DrawHUD()
 			CenterX, BannerY + 6.f * S, bDayOpening ? Gold : Cream, bDayOpening ? 1.18f : 1.0f);
 	}
 
-	const float ControlsWidth = bCourtyard ? 570.f : 480.f;
+	const double BleatCooldown = Courtyard ? Courtyard->GetTacticalBleatCooldownRemaining() : 0.0;
+	const FString BleatControl = BleatCooldown > 0.0
+		? FString::Printf(TEXT("Q  Bleat (distract %ds)"), FMath::CeilToInt(BleatCooldown)) : TEXT("Q  Bleat");
+	const FString Controls = bCourtyard
+		? FString::Printf(TEXT("WASD  Move    LShift  Sprint    Space  Jump    LMB  Headbutt    %s    R  Restart"), *BleatControl)
+		: TEXT("WASD  Move    Space  Jump    LMB  Headbutt    Q  Bleat    R  Restart");
+	const float ControlsWidth = bCourtyard ? (BleatCooldown > 0.0 ? 650.f : 570.f) : 480.f;
 	DrawRect(Panel, CenterX - ControlsWidth * S / 2.f, H - 55.f * S, ControlsWidth * S, 32.f * S);
-	CenterText(bCourtyard ? TEXT("WASD  Move    LShift  Sprint    Space  Jump    LMB  Headbutt    Q  Bleat    R  Restart")
-		: TEXT("WASD  Move    Space  Jump    LMB  Headbutt    Q  Bleat    R  Restart"),
-		CenterX, H - 49.f * S, Cream, 0.9f);
+	CenterText(Controls, CenterX, H - 49.f * S, Cream, 0.9f);
 
 	const AScapegoatKing* King = Prototype->GetKing();
 	float BondProgress = 0.f;
@@ -467,22 +472,26 @@ void AScapegoatHUD::DrawHUD()
 		}
 	};
 
-	const TCHAR* KingLabel = bWarning ? (bCourtyard || bGuardDemo ? TEXT("! KING IN DANGER") : TEXT("! HIT KING"))
+	const bool bFrustrated = !bWarning && Courtyard && Courtyard->IsKingFrustrated();
+	const TCHAR* KingLabel = bFrustrated ? TEXT("ROYALLY ANNOYED")
+		: bWarning ? (bCourtyard || bGuardDemo ? TEXT("! KING IN DANGER") : TEXT("! HIT KING"))
 		: King->IsStaggerResistant() ? TEXT("KING BRACED") : TEXT("KING");
 	if (!bShowingBond || bWarning)
 	{
 		DrawMarker(King->GetActorLocation() + FVector(0.f, 0.f, 121.f), KingLabel,
-			bWarning ? Gold : StatusColor, bWarning ? 146.f : 106.f, bWarning);
+			bWarning || bFrustrated ? Gold : StatusColor, bWarning || bFrustrated ? 146.f : 106.f, bWarning);
 	}
 	for (const ACharacter* Guard : { Prototype->GetGuard(), Prototype->GetSecondGuard() })
 	{
 		if (IsValid(Guard) && (bCourtyard || bGuardDemo))
 		{
 			const bool bWindup = Prototype->IsGuardWindingUp(*Guard);
-			const TCHAR* Label = bWindup ? (bCourtyard ? TEXT("! STRIKE") : TEXT("! HIT GUARD")) : TEXT("GUARD");
+			const bool bDistracted = Courtyard && Courtyard->IsGuardDistracted(*Guard);
+			const TCHAR* Label = bDistracted ? TEXT("DISTRACTED")
+				: bWindup ? (bCourtyard ? TEXT("! STRIKE") : TEXT("! HIT GUARD")) : TEXT("GUARD");
 			const float Height = bCourtyard && bWindup ? (Guard == Prototype->GetSecondGuard() ? 214.f : 176.f) : 137.f;
 			DrawMarker(Guard->GetActorLocation() + FVector(0.f, 0.f, Height),
-				Label, Violet, bWindup && !bCourtyard ? 130.f : 78.f, bWindup);
+				Label, bDistracted ? Mint : Violet, bDistracted ? 112.f : bWindup && !bCourtyard ? 130.f : 78.f, bWindup);
 		}
 	}
 }
