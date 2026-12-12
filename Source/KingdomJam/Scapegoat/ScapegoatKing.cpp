@@ -1,12 +1,14 @@
 #include "ScapegoatKing.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "KingdomJam.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ScapegoatGameMode.h"
+#include "ScapegoatKingAnimation.h"
 #include "UObject/ConstructorHelpers.h"
 
 AScapegoatKing::AScapegoatKing()
@@ -76,7 +78,12 @@ void AScapegoatKing::StartDemonstrating(AScapegoatGameMode& GameMode)
 void AScapegoatKing::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateRoyalPhysics();
 	if (!Prototype || Prototype->GetRoundState() != EScapegoatRound::Playing || Prototype->DrivesKingForSequence())
+	{
+		return;
+	}
+	if (IsRoyalRagdoll() || GetWorld()->GetTimeSeconds() < RoyalWalkLockedUntil)
 	{
 		return;
 	}
@@ -200,11 +207,13 @@ bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 	}
 	if (TryInterrupt(false))
 	{
+		PresentRoyalAction(EScapegoatKingAction::LightHit);
 		LaunchCharacter(LaunchVelocity, true, true);
 		return true;
 	}
 
 	// Glancing hits keep their impact without relaunching the king or stopping his walk.
+	PresentRoyalAction(EScapegoatKingAction::LightHit);
 	const float Bump = IsStaggerResistant() ? GlancingKnockback * 0.4f : GlancingKnockback;
 	GetCharacterMovement()->AddImpulse(LaunchVelocity.GetSafeNormal2D() * Bump, true);
 	return false;
@@ -218,6 +227,10 @@ bool AScapegoatKing::ApplyPhysicalImpact(const FVector& LaunchVelocity)
 	}
 	if (IsStaggerResistant())
 	{
+		if (!IsRoyalRagdoll())
+		{
+			PresentRoyalAction(EScapegoatKingAction::LightHit);
+		}
 		GetCharacterMovement()->AddImpulse(LaunchVelocity.GetSafeNormal2D() * (GlancingKnockback * 0.4f), true);
 		return false;
 	}
@@ -225,12 +238,24 @@ bool AScapegoatKing::ApplyPhysicalImpact(const FVector& LaunchVelocity)
 	// Physical staggering does not cancel the encounter or reset any of its timers.
 	StaggerResistanceEndsAt = GetWorld()->GetTimeSeconds() + StaggerResistanceDuration;
 	NextProgressCheck = 0.0;
+	PresentRoyalAction(EScapegoatKingAction::LightHit);
 	LaunchCharacter(LaunchVelocity, true, true);
 	return true;
 }
 
 void AScapegoatKing::SetScriptedRide(bool bRiding)
 {
+	if (bRiding && IsRoyalRagdoll())
+	{
+		FinishRoyalRagdoll(false, true);
+	}
+	if (bRiding)
+	{
+		if (UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(GetMesh()->GetAnimInstance()))
+		{
+			Animation->CancelRecovery();
+		}
+	}
 	bOnScriptedRide = bRiding;
 	SetActorEnableCollision(!bRiding);
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
@@ -286,6 +311,14 @@ float AScapegoatKing::GetWarningFraction() const
 void AScapegoatKing::EnterState(EScapegoatKingState NewState, float Duration)
 {
 	State = NewState;
+	if (NewState == EScapegoatKingState::Telegraph)
+	{
+		PresentRoyalAction(EScapegoatKingAction::Speech);
+	}
+	else if (NewState == EScapegoatKingState::Demonstrate)
+	{
+		PresentRoyalAction(EScapegoatKingAction::Celebration);
+	}
 	StateEndsAt = GetWorld()->GetTimeSeconds() + Duration;
 	NextProgressCheck = 0.0;
 	Prototype->OnKingPhaseChanged();

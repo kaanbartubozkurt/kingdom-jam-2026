@@ -12,6 +12,7 @@
 #include "ScapegoatAudio.h"
 #include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
+#include "ScapegoatKingAnimation.h"
 #include "Sound/SoundBase.h"
 
 namespace
@@ -478,6 +479,7 @@ void AScapegoatFullGame::BeginFlight(double Now)
 	King->SetScriptedRide(true);
 	ClearVisualImpact(*King->GetPresentationRoot());
 	FlightVisualRest = King->GetPresentationRoot()->GetRelativeRotation().Quaternion();
+	King->PresentRoyalAction(EScapegoatKingAction::CatapultLaunch, FlightDuration);
 	CatapultBurstAt = GetWorld()->GetTimeSeconds();
 	bLandingBurst = false;
 	for (AStaticMeshActor* Control : Controls)
@@ -512,6 +514,7 @@ void AScapegoatFullGame::ResolveLanding()
 	bLandingBurst = true;
 	const FVector TowardLanding = (FlightEnd - Seat).GetSafeNormal2D();
 	PlayVisualImpact(*King, TowardLanding, bSafe ? (bFestivalSabotage ? 0.70f : 0.54f) : 1.f);
+	King->PresentRoyalAction(EScapegoatKingAction::CatapultLand);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG08 landing %.2fs: %s %s, damage %.0f"),
 		GetElapsed(), AimNames[Aim], bSafe ? TEXT("SAFE") : TEXT("UNSAFE"), bSafe ? 0.f : UnsafeLandingDamage);
 	if (bSafe)

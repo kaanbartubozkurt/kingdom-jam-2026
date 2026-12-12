@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -14,6 +16,7 @@
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
 #include "ScapegoatKing.h"
+#include "ScapegoatKingAnimation.h"
 #include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScapegoatFullGameTest, "Scapegoat.FullGame",
@@ -141,6 +144,7 @@ namespace
 					if (!bFlightCaptured && Elapsed - LaunchAt > 0.85)
 					{
 						bFlightCaptured = true;
+						CheckKingAction(King, EScapegoatKingAction::CatapultLaunch, TEXT("The royal flight clip plays during the scripted arc"));
 						Capture(TEXT("SG08-Flight.png"));
 					}
 				}
@@ -306,6 +310,7 @@ namespace
 			case EScapegoatFinaleStage::Landed:
 			{
 				bLanded = true;
+				CheckKingAction(King, EScapegoatKingAction::CatapultLand, TEXT("The royal landing clip plays on the outcome frame"));
 				Test.TestTrue(TEXT("The king visibly tumbles during flight with the collision root remaining upright"), bSawTumble);
 				FVector BurstLocation;
 				float BurstProgress = 0.f;
@@ -493,6 +498,14 @@ namespace
 			{
 				const FString Path = bPolishCapture ? FString(Filename).Replace(TEXT("SG08-"), TEXT("SG11-")) : FString(Filename);
 				FScreenshotRequest::RequestScreenshot(Path, true, false);
+			}
+		}
+
+		void CheckKingAction(const AScapegoatKing& King, EScapegoatKingAction Action, const TCHAR* Message)
+		{
+			if (const UScapegoatKingAnimation* Anim = Cast<UScapegoatKingAnimation>(King.GetMesh()->GetAnimInstance()))
+			{
+				Test.TestTrue(Message, Anim->IsPlayingSlotAnimation(Anim->Actions.FindRef(Action), Anim->ActionSlot));
 			}
 		}
 

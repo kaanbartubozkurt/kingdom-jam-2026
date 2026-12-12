@@ -18,6 +18,7 @@
 #include "ScapegoatGoatAnimation.h"
 #include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
+#include "ScapegoatKingAnimation.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -91,6 +92,11 @@ void AScapegoatGameMode::StartPlay()
 	if (!ensure(King && Guard && Hazards.Num() == 2 && Hazards[0] && Hazards[1]))
 	{
 		return;
+	}
+	bRequestedKingPresentation = UGameplayStatics::HasOption(OptionsString, TEXT("SG22"));
+	if (bRequestedKingPresentation)
+	{
+		King->EnableRoyalPresentation();
 	}
 
 	if (Controller->PlayerCameraManager)
@@ -207,6 +213,12 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 
 void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift, float KnockdownSeconds)
 {
+	if (AScapegoatKing* Royal = Cast<AScapegoatKing>(&Actor); Royal && Royal->HasRoyalPresentation())
+	{
+		Royal->PresentRoyalAction(KnockdownSeconds > 0.f || LaunchLift > 0.f
+			? EScapegoatKingAction::HeavyHit : EScapegoatKingAction::LightHit);
+		return;
+	}
 	USceneComponent* Visual = Actor.FindComponentByTag<USceneComponent>(TEXT("ScapegoatImpactVisual"));
 	if (!Visual || Visual == Actor.GetRootComponent() || ImpactRecoveryDuration <= 0.f
 		|| (ImpactTiltDegrees <= 0.f && ImpactStumbleDistance <= 0.f))
@@ -864,7 +876,35 @@ void AScapegoatGameMode::RestartRound()
 	{
 		ArenaOptions += TEXT("?SG21");
 	}
+	if (bRequestedKingPresentation)
+	{
+		ArenaOptions += TEXT("?SG22");
+	}
 	TravelFromRound(GetArenaMap(), ArenaOptions);
+}
+
+void AScapegoatGameMode::PresentKingVoice(EScapegoatCue Cue)
+{
+	if (!IsValid(King) || !King->HasRoyalPresentation())
+	{
+		return;
+	}
+	switch (Cue)
+	{
+	case EScapegoatCue::Intro:
+	case EScapegoatCue::Guards:
+	case EScapegoatCue::FinalBeat:
+		King->PresentRoyalAction(EScapegoatKingAction::Speech);
+		break;
+	case EScapegoatCue::Insult:
+		King->PresentRoyalAction(EScapegoatKingAction::Angry);
+		break;
+	case EScapegoatCue::Victory:
+		King->PresentRoyalAction(EScapegoatKingAction::Celebration);
+		break;
+	default:
+		break;
+	}
 }
 
 void AScapegoatGameMode::LeaveForMainMenu()

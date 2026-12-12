@@ -1,0 +1,52 @@
+{
+  "vertices": 1780,
+  "triangles": 3564,
+  "bones": 25,
+  "max_weight_error": 4.0978193283081055e-08,
+  "clips": {
+    "Idle": {
+      "seconds": 3.1
+    },
+    "Walk": {
+      "seconds": 0.7666666666666667,
+      "speed_cm_s": 140,
+      "stance_velocity_rms_cm_s": 14.909433098119274
+    },
+    "Run": {
+      "seconds": 0.4666666666666667,
+      "speed_cm_s": 300,
+      "stance_velocity_rms_cm_s": 6.313130665942401e-05
+    },
+    "Speech": {
+      "seconds": 2.5
+    },
+    "Celebration": {
+      "seconds": 2.033333333333333
+    },
+    "Angry": {
+      "seconds": 1.8
+    },
+    "LightHit": {
+      "seconds": 0.7666666666666667
+    },
+    "HeavyHit": {
+      "seconds": 1.6333333333333333,
+      "lowest_mesh_vertex_cm": -0.5000000000000004
+    },
+    "GetUpFront": {
+      "seconds": 1.3666666666666667,
+      "lowest_mesh_vertex_cm": -0.5000000000000004
+    },
+    "GetUpBack": {
+      "seconds": 1.3666666666666667,
+      "lowest_mesh_vertex_cm": -0.5000000000000004
+    },
+    "CatapultLaunch": {
+      "seconds": 2.433333333333333
+    },
+    "CatapultLand": {
+      "seconds": 1.2833333333333334,
+      "lowest_mesh_vertex_cm": -0.5000000000000001
+    }
+  }
+}

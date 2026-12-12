@@ -1,0 +1,60 @@
+#include "ScapegoatKingAnimation.h"
+
+#include "Animation/AnimSequence.h"
+#include "GameFramework/Pawn.h"
+
+const FName UScapegoatKingAnimation::ActionSlot(TEXT("KingAction"));
+const FName UScapegoatKingAnimation::RecoveryPoseName(TEXT("RoyalRagdollRecovery"));
+
+void UScapegoatKingAnimation::NativeInitializeAnimation()
+{
+	Super::NativeInitializeAnimation();
+	SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+}
+
+void UScapegoatKingAnimation::NativeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeUpdateAnimation(DeltaSeconds);
+	const APawn* Pawn = TryGetPawnOwner();
+	const float Speed = Pawn ? Pawn->GetVelocity().Size2D() : 0.f;
+	const float Walk = FMath::GetMappedRangeValueClamped(FVector2f(4.f, 95.f), FVector2f(0.f, 1.f), Speed);
+	const float Run = FMath::GetMappedRangeValueClamped(FVector2f(140.f, 255.f), FVector2f(0.f, 1.f), Speed);
+	GroundGait = Walk + Run;
+	StrideRate = FMath::Lerp(1.f, FMath::Clamp(Speed / FMath::Lerp(140.f, 300.f, Run), .45f, 1.65f), Walk);
+	if (RecoveryRemaining > 0.f)
+	{
+		RecoveryRemaining = FMath::Max(0.f, RecoveryRemaining - DeltaSeconds);
+		RecoveryPoseWeight = FMath::SmoothStep(0.f, 1.f, RecoveryRemaining / RecoveryBlendSeconds);
+	}
+}
+
+void UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duration)
+{
+	const bool bGesture = Action <= EScapegoatKingAction::Angry;
+	if (bGesture && (RecoveryRemaining > 0.f || (ActiveMontage && Montage_IsActive(ActiveMontage)
+		&& (ActiveAction > EScapegoatKingAction::Angry || ActiveAction == Action))))
+	{
+		return;
+	}
+	if (UAnimSequence* Sequence = Actions.FindRef(Action))
+	{
+		const bool bGetUp = Action == EScapegoatKingAction::GetUpFront || Action == EScapegoatKingAction::GetUpBack;
+		const float PlayRate = Duration > 0.f ? Sequence->GetPlayLength() / Duration : bGetUp ? 1.53f : 1.f;
+		ActiveMontage = PlaySlotAnimationAsDynamicMontage(Sequence, ActionSlot, bGesture ? .14f : .07f, .16f, PlayRate);
+		ActiveAction = Action;
+	}
+}
+
+void UScapegoatKingAnimation::BeginRecovery(EScapegoatKingAction Action)
+{
+	SavePoseSnapshot(RecoveryPoseName);
+	RecoveryRemaining = RecoveryBlendSeconds;
+	RecoveryPoseWeight = 1.f;
+	Present(Action);
+}
+
+void UScapegoatKingAnimation::CancelRecovery()
+{
+	RecoveryRemaining = 0.f;
+	RecoveryPoseWeight = 0.f;
+}

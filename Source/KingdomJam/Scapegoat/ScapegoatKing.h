@@ -5,6 +5,7 @@
 #include "ScapegoatKing.generated.h"
 
 class AScapegoatGameMode;
+enum class EScapegoatKingAction : uint8;
 
 UENUM(BlueprintType)
 enum class EScapegoatKingState : uint8
@@ -34,6 +35,11 @@ public:
 	bool TryInterrupt(bool bHitGuard);
 	bool CancelWarning();
 	void SetScriptedRide(bool bRiding);
+	bool EnableRoyalPresentation();
+	bool HasRoyalPresentation() const;
+	void PresentRoyalAction(EScapegoatKingAction Action, float Duration = 0.f);
+	bool TryStartRoyalRagdoll(const FVector& LaunchVelocity);
+	bool IsRoyalRagdoll() const { return RoyalSimEndsAt >= 0.0; }
 	float GetStateTimeRemaining() const;
 	float GetWarningFraction() const;
 	float GetWarningDuration() const { return TelegraphDuration; }
@@ -78,6 +84,9 @@ private:
 	void EnterState(EScapegoatKingState NewState, float Duration);
 	bool IsMovementBlocked(const FVector& Destination);
 	void PlanDetour();
+	void UpdateRoyalPhysics();
+	void FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback);
+	bool FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AScapegoatGameMode> Prototype;
@@ -92,4 +101,12 @@ private:
 	float LaneCenterX = 0.f;
 	FVector LastApproachTarget = FVector::ZeroVector;
 	TArray<FVector, TInlineAllocator<4>> Detour;
+	FTransform RoyalMeshRest = FTransform::Identity;
+	FTransform RoyalRecoveryStart = FTransform::Identity;
+	FVector RoyalStandingAnchor = FVector::ZeroVector;
+	FVector RoyalChestFront = FVector::ForwardVector;
+	double RoyalSimEndsAt = -1.0;
+	double RoyalSimTimeout = 0.0;
+	double RoyalBlendStartedAt = -1.0;
+	double RoyalWalkLockedUntil = 0.0;
 };

@@ -1,4 +1,5 @@
 #include "ScapegoatAudio.h"
+#include "ScapegoatGameMode.h"
 
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
@@ -294,6 +295,10 @@ void UScapegoatAudio::StartVoice(EScapegoatCue Cue, double Now)
 		VoicePlayer->Play();
 	}
 	ActiveVoice = Cue;
+	if (AScapegoatGameMode* Mode = Cast<AScapegoatGameMode>(GetOwner()))
+	{
+		Mode->PresentKingVoice(Cue);
+	}
 #if WITH_DEV_AUTOMATION_TESTS
 	++VoiceCounts.FindOrAdd(Cue);
 #endif

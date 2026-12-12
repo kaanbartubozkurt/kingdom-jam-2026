@@ -113,15 +113,19 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 		FQuat::Identity, Obstacles, Body, Query);
 	const float Runout = bObstructed ? Hit.Distance : ObstacleProbe;
 	const bool bChecked = bObstructed && Runout < MinimumRunout;
+	AScapegoatKing* Royal = Cast<AScapegoatKing>(&Target);
+	const bool bControlledRoyal = Royal && Royal->HasRoyalPresentation() && (bChecked || bGlancing);
+	const bool bGroundedShove = bChecked || bControlledRoyal;
 	const float Speed = FMath::Lerp(520.f, 1050.f, Strength)
 		* FMath::GetMappedRangeValueClamped(FVector2f(0.f, ObstacleProbe), FVector2f(0.14f, 1.f), Runout) * TransferScale;
-	const float Lift = bChecked ? 0.f : FMath::Lerp(90.f, 175.f, Strength) * TransferScale;
+	const float Lift = bGroundedShove ? 0.f : FMath::Lerp(90.f, 175.f, Strength) * TransferScale;
 
 	FRecovery& State = Recovery.FindOrAdd(&Target);
 	State.DownUntil = Now + KnockdownSeconds;
 	State.BracedUntil = State.DownUntil + RecoveryGraceSeconds;
 	Movement->StopMovementImmediately();
-	if (bChecked)
+	bool bRagdoll = false;
+	if (bGroundedShove)
 	{
 		Movement->AddImpulse(Direction * FMath::Min(Speed, 225.f), true);
 	}
@@ -131,12 +135,26 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 		{
 			TrackGuardFlight(Target);
 		}
-		Target.LaunchCharacter(Direction * Speed + FVector(0.f, 0.f, Lift), true, true);
+		const FVector Launch = Direction * Speed + FVector(0.f, 0.f, Lift);
+		// The fire warning checks the king's position at the burst. Keep the
+		// established launch distance so the same sprint can clear the hazard.
+		if (Royal && Source == Goat && !bGlancing && !IsFireWindingUp() && Power >= FullMomentumSpeed * .82f)
+		{
+			bRagdoll = Royal->TryStartRoyalRagdoll(Launch);
+		}
+		if (!bRagdoll)
+		{
+			Target.LaunchCharacter(Launch, true, true);
+		}
 	}
-	PlayVisualImpact(Target, Direction, 1.f, 0.f, KnockdownSeconds);
-	ShowFeedback(bChecked ? TEXT("IMPACT CHECKED BY COVER") : bInterrupted ? TEXT("GUARD DOWN!  STRIKE STOPPED") : TEXT("KNOCKDOWN!"), CleanImpact);
+	if (!bRagdoll)
+	{
+		PlayVisualImpact(Target, Direction, 1.f, 0.f, bControlledRoyal ? 0.f : KnockdownSeconds);
+	}
+	ShowFeedback(bChecked ? TEXT("IMPACT CHECKED BY COVER") : bControlledRoyal ? TEXT("GLANCING BUMP")
+		: bInterrupted ? TEXT("GUARD DOWN!  STRIKE STOPPED") : TEXT("KNOCKDOWN!"), CleanImpact);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG20 knockdown: %s, closing power %.0f, runout %.0f cm, shove %.0f cm/s, lift %.0f cm/s, checked=%d"),
-		*Target.GetName(), Power, Runout, bChecked ? FMath::Min(Speed, 225.f) : Speed, Lift, bChecked);
+		*Target.GetName(), Power, Runout, bGroundedShove ? FMath::Min(Speed, 225.f) : Speed, Lift, bChecked);
 	return true;
 }
 

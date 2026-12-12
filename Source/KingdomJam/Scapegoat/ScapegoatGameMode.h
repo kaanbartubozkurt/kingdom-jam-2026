@@ -7,6 +7,7 @@
 class AKingdomJamCharacter;
 class ACharacter;
 class AScapegoatKing;
+enum class EScapegoatCue : uint8;
 class AStaticMeshActor;
 class UMaterialInterface;
 class USceneComponent;
@@ -70,6 +71,7 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	void TryHeadbutt();
+	void PresentKingVoice(EScapegoatCue Cue);
 	void RestartRound();
 	void LeaveForMainMenu();
 	void TryBleat();
@@ -245,6 +247,7 @@ private:
 	void UpdateGoatHeadbutt();
 	const AActor* FindGoatHeadbuttFocus(const FRotator& Aim) const;
 	bool bRequestedGoatPresentation = false;
+	bool bRequestedKingPresentation = false;
 
 	struct FGoatHeadbutt
 	{

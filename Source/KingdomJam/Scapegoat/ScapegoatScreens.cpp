@@ -235,7 +235,8 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 				UGameplayStatics::OpenLevel(this, AScapegoatMenuMode::GetMenuMap(), true, Options);
 			});
 		};
-		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C")));
+		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C?SG22")));
+		AddButton(TEXT("Play SG-21C"), PlayFestival(TEXT("game=ScapegoatFull?SG21C")));
 		AddButton(TEXT("Play SG-21B"), PlayFestival(TEXT("game=ScapegoatFull?SG21B")));
 		AddButton(TEXT("Controls"), FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Controls); }));
 		AddButton(TEXT("Quit"), FSimpleDelegate::CreateWeakLambda(this, [this]
