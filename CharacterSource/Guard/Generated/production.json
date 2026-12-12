@@ -1,0 +1,44 @@
+{
+  "vertices": 1915,
+  "triangles": 3838,
+  "bones": 21,
+  "max_weight_error": 4.470348358154297e-08,
+  "clips": {
+    "Idle": {
+      "seconds": 2.0,
+      "min_z_cm": 0.002
+    },
+    "Walk": {
+      "seconds": 0.8666666666666667,
+      "min_z_cm": 0.002
+    },
+    "Run": {
+      "seconds": 0.6,
+      "min_z_cm": -0.003
+    },
+    "Windup": {
+      "seconds": 2.15,
+      "min_z_cm": -0.015
+    },
+    "Attack": {
+      "seconds": 0.5666666666666667,
+      "min_z_cm": 0.002
+    },
+    "LightHit": {
+      "seconds": 0.48333333333333334,
+      "min_z_cm": -0.004
+    },
+    "Knockdown": {
+      "seconds": 0.7833333333333333,
+      "min_z_cm": -0.8
+    },
+    "RecoveryBack": {
+      "seconds": 0.7333333333333333,
+      "min_z_cm": -0.8
+    },
+    "RecoveryFront": {
+      "seconds": 0.7333333333333333,
+      "min_z_cm": -0.8
+    }
+  }
+}

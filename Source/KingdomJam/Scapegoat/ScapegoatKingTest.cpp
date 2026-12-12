@@ -32,7 +32,7 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScapegoatRoyalCharacterTest, "Scapegoat.RoyalCharacter",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
-namespace
+namespace ScapegoatKingFixtures
 {
 	const FVector KingMark(-487, -570, 91);
 	const FVector StrikeMark(-690, -588, 91);
@@ -584,7 +584,7 @@ namespace
 
 bool FScapegoatRoyalCharacterTest::RunTest(const FString& Parameters)
 {
-	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FExerciseRoyalCharacter>(*this));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ScapegoatKingFixtures::FExerciseRoyalCharacter>(*this));
 	return true;
 }
 

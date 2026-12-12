@@ -1,0 +1,397 @@
+#include "ScapegoatGuard.h"
+
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "KingdomJam.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+#include "ScapegoatGuardAnimation.h"
+#include "ScapegoatRagdoll.h"
+
+namespace
+{
+	const FName Pelvis(TEXT("pelvis"));
+	const FName Chest(TEXT("chest"));
+	const FName Head(TEXT("head"));
+	const FName NoCollision(TEXT("NoCollision"));
+	constexpr float ShaftGripOffset = 42.f;
+}
+
+const FName AScapegoatGuard::SpearSocket(TEXT("SpearGrip"));
+
+AScapegoatGuard::AScapegoatGuard()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
+	SpearBody = CreateDefaultSubobject<UCapsuleComponent>(TEXT("CosmeticSpearBody"));
+	SpearBody->SetupAttachment(GetCapsuleComponent());
+	SpearBody->InitCapsuleSize(6.f, 138.f);
+	SpearBody->SetAbsolute(false, false, true);
+	SpearBody->SetCollisionObjectType(ECC_WorldDynamic);
+	SpearBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SpearBody->SetCollisionResponseToAllChannels(ECR_Ignore);
+	SpearBody->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	SpearBody->SetGenerateOverlapEvents(false);
+	SpearBody->SetCanEverAffectNavigation(false);
+	SpearBody->BodyInstance.bUseCCD = true;
+	SpearBody->SetLinearDamping(.72f);
+	SpearBody->SetAngularDamping(1.7f);
+	SpearMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GuardSpear"));
+	SpearMesh->SetupAttachment(SpearBody);
+	SpearMesh->SetMobility(EComponentMobility::Movable);
+	SpearMesh->SetCollisionProfileName(NoCollision);
+	SpearMesh->SetGenerateOverlapEvents(false);
+	SpearMesh->SetCanEverAffectNavigation(false);
+}
+
+bool AScapegoatGuard::EnableGuardPresentation()
+{
+	USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Game/Scapegoat/Art/Characters/Guardian/Rig/SK_Guard.SK_Guard"));
+	UClass* Blueprint = LoadClass<UScapegoatGuardAnimation>(nullptr,
+		TEXT("/Game/Scapegoat/Art/Characters/Guardian/Animation/ABP_Guard.ABP_Guard_C"));
+	UStaticMesh* Spear = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Scapegoat/Art/Characters/GuardSpear/Meshes/SM_GuardSpear.SM_GuardSpear"));
+	if (!Asset || !Blueprint || !Spear || !Asset->FindSocket(SpearSocket))
+	{
+		UE_LOG(LogKingdomJam, Error, TEXT("SG-23 missing guard mesh, animation Blueprint, spear, or grip socket."));
+		return false;
+	}
+	USkeletalMeshComponent& Visual = *GetMesh();
+	Visual.SetSkeletalMeshAsset(Asset);
+	Visual.SetAnimInstanceClass(Blueprint);
+	if (!GetGuardAnimation())
+	{
+		Visual.SetSkeletalMeshAsset(nullptr);
+		return false;
+	}
+	Visual.SetCollisionProfileName(NoCollision);
+	Visual.VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Visual.bComponentUseFixedSkelBounds = true;
+	Visual.SetBoundsScale(1.4f);
+	const float HalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+	// Fit the 181 cm presentation and retain the established floor and pursuit marks.
+	GetCapsuleComponent()->SetCapsuleSize(40.f, 91.f);
+	AddActorWorldOffset(FVector(0, 0, 91.f - HalfHeight), true);
+	MeshRest = FTransform(FRotator(0, -90, 0), FVector(0, 0, -91));
+	Visual.SetRelativeTransform(MeshRest);
+	const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
+	FTransform ChestBind = FTransform::Identity;
+	for (int32 Index = Ref.FindBoneIndex(Chest); Index != INDEX_NONE; Index = Ref.GetParentIndex(Index))
+	{
+		ChestBind *= Ref.GetRefBonePose()[Index];
+	}
+	ChestFront = ChestBind.InverseTransformVectorNoScale(FVector::RightVector);
+	SpearMesh->SetStaticMesh(Spear);
+	RestoreSpear();
+	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 fitted skeletal guard %s with hand socket"), *GetName());
+	return true;
+}
+
+UScapegoatGuardAnimation* AScapegoatGuard::GetGuardAnimation() const
+{
+	return Cast<UScapegoatGuardAnimation>(GetMesh()->GetAnimInstance());
+}
+
+bool AScapegoatGuard::HasGuardPresentation() const
+{
+	return GetGuardAnimation() != nullptr;
+}
+
+void AScapegoatGuard::SetWindingUp(bool bWindingUp, float Duration)
+{
+	if (bWinding == bWindingUp)
+	{
+		return;
+	}
+	bWinding = bWindingUp;
+	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
+	{
+		if (bWinding)
+		{
+			// A new warning can overlap the tail of an animated get-up.
+			AnimatedGetUpAt = -1.;
+			if (IsSpearLoose())
+			{
+				RestoreSpear();
+			}
+			Animation->Present(EScapegoatGuardAction::Windup, Duration);
+		}
+		else
+		{
+			Animation->EndWindup();
+		}
+	}
+}
+
+void AScapegoatGuard::PresentAttack()
+{
+	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
+	{
+		Animation->Present(EScapegoatGuardAction::Attack);
+	}
+}
+
+void AScapegoatGuard::PresentLightHit()
+{
+	// A glance that does not interrupt the actual strike keeps its warning pose.
+	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation(); Animation && !bWinding)
+	{
+		Animation->Present(EScapegoatGuardAction::LightHit);
+	}
+}
+
+bool AScapegoatGuard::IsPhysicallyDown() const
+{
+	return IsGuardRagdoll() || GetWorld()->GetTimeSeconds() < PhysicsStandUntil;
+}
+
+bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity)
+{
+	USkeletalMeshComponent& Visual = *GetMesh();
+	const UPhysicsAsset* Physics = Visual.GetPhysicsAsset();
+	if (!HasGuardPresentation() || !Physics || Physics->FindBodyIndex(Pelvis) == INDEX_NONE
+		|| IsPhysicallyDown() || RecoveryStartedAt >= 0.0
+		|| !ScapegoatRagdoll::FindStandingSpot(*this, GetActorLocation(), StandingAnchor))
+	{
+		return false;
+	}
+	const FVector Planar = LaunchVelocity.GetSafeNormal2D() * FMath::Min(LaunchVelocity.Size2D(), 315.);
+	const FVector From = StandingAnchor + FVector(0, 0, 8);
+	FCollisionObjectQueryParams Obstacles(ECC_WorldStatic);
+	Obstacles.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Obstacles.AddObjectTypesToQuery(ECC_PhysicsBody);
+	Obstacles.AddObjectTypesToQuery(ECC_Pawn);
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardBodyClearance), false, this);
+	const FCollisionShape Clearance = FCollisionShape::MakeCapsule(55.f, 85.f);
+	if (GetWorld()->SweepTestByObjectType(From, From + Planar * .42, FQuat::Identity, Obstacles, Clearance, Query))
+	{
+		return false;
+	}
+	DropSpear(LaunchVelocity);
+	RagdollOrigin = Visual.GetSocketLocation(Pelvis);
+	RagdollDirection = Planar.GetSafeNormal2D();
+	TArray<FTransform, TInlineAllocator<4>> Poses;
+	for (const USkeletalBodySetup* Body : Physics->SkeletalBodySetups)
+	{
+		Poses.Add(Visual.GetSocketTransform(Body->BoneName));
+	}
+	Visual.DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	Visual.SetCollisionProfileName(TEXT("Ragdoll"));
+	Visual.SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+	Visual.SetCollisionResponseToAllChannels(ECR_Ignore);
+	Visual.SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	Visual.SetSimulatePhysics(true);
+	if (!Visual.IsSimulatingPhysics(Pelvis))
+	{
+		Visual.SetSimulatePhysics(false);
+		Visual.SetCollisionProfileName(NoCollision);
+		Visual.AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepWorldTransform);
+		Visual.SetRelativeTransform(MeshRest);
+		return false;
+	}
+	Visual.SetAllBodiesPhysicsBlendWeight(1.f);
+	for (int32 Index = 0; Index < Poses.Num(); ++Index)
+	{
+		if (FBodyInstance* Body = Visual.GetBodyInstance(Physics->SkeletalBodySetups[Index]->BoneName))
+		{
+			// Start at the displayed pose after movement or a teleport. Discard
+			// the stale kinematic velocity of the standing collision bodies.
+			Body->SetBodyTransform(Poses[Index], ETeleportType::ResetPhysics);
+			Body->SetAngularVelocityInRadians(FVector::ZeroVector, false);
+			Body->SetMaxDepenetrationVelocity(230.f);
+			Body->SetMaxAngularVelocityInRadians(7.f, false);
+		}
+	}
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Visual.SetAllPhysicsLinearVelocity(Planar + FVector(0, 0, FMath::Clamp(LaunchVelocity.Z * .48, 0., 95.)));
+	Visual.AddAngularImpulseInRadians(FVector::CrossProduct(FVector::UpVector, Planar.GetSafeNormal2D()) * 2.8, Chest, true);
+	const double Now = GetWorld()->GetTimeSeconds();
+	SimEndsAt = Now + .58;
+	FallbackAt = Now + .91;
+	bWaitingForClearance = false;
+	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s entered ragdoll; planar %.0f cm/s"), *GetName(), Planar.Size());
+	return true;
+}
+
+void AScapegoatGuard::BeginKnockdown(const FVector& LaunchVelocity, float Duration, bool bDropSpear)
+{
+	if (bDropSpear)
+	{
+		DropSpear(LaunchVelocity);
+	}
+	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
+	{
+		// During physics the clip supplies limb animation below the simulated torso.
+		Animation->Present(EScapegoatGuardAction::Knockdown, Duration);
+		if (!IsGuardRagdoll())
+		{
+			AnimatedGetUpAt = GetWorld()->GetTimeSeconds() + Duration;
+		}
+	}
+}
+
+bool AScapegoatGuard::TryRecoverFromPhysics(double Now)
+{
+	USkeletalMeshComponent& Visual = *GetMesh();
+	const FVector BodyPoint = Visual.GetSocketLocation(Pelvis);
+	FVector Spot;
+	if (!ScapegoatRagdoll::FindStandingSpot(*this, BodyPoint, Spot))
+	{
+		if (Now < FallbackAt || !ScapegoatRagdoll::FindStandingSpot(*this, StandingAnchor, Spot))
+		{
+			if (Now >= FallbackAt && !bWaitingForClearance)
+			{
+				bWaitingForClearance = true;
+				UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s waiting for standing clearance"), *GetName());
+			}
+			return false;
+		}
+	}
+	const bool bFaceDown = Visual.GetSocketQuaternion(Chest).RotateVector(ChestFront).Z < 0.f;
+	const FVector LieAxis = (Visual.GetSocketLocation(Head) - BodyPoint).GetSafeNormal2D();
+	const FVector Facing = bFaceDown ? LieAxis : -LieAxis;
+	const FRotator Yaw = Facing.IsNearlyZero() ? GetActorRotation() : Facing.Rotation();
+	const FTransform Visible = Visual.GetComponentTransform();
+	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
+	{
+		Animation->BeginRecovery(bFaceDown, true);
+	}
+	Visual.SetSimulatePhysics(false);
+	Visual.SetAllBodiesPhysicsBlendWeight(0.f);
+	Visual.SetCollisionProfileName(NoCollision);
+	Visual.SetWorldTransform(Visible, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorLocationAndRotation(Spot, Yaw, false, nullptr, ETeleportType::TeleportPhysics);
+	Visual.AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepWorldTransform);
+	RecoveryStart = Visual.GetRelativeTransform();
+	RecoveryStartedAt = Now;
+	SimEndsAt = -1.0;
+	PhysicsStandUntil = Now + UScapegoatGuardAnimation::RecoverySeconds;
+	RegripAt = Now + .55;
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s physical recovery, clearance offset %.0f cm"),
+		*GetName(), FVector::Dist2D(BodyPoint, Spot));
+	return true;
+}
+
+bool AScapegoatGuard::IsSpearLoose() const
+{
+	return SpearBody->IsSimulatingPhysics();
+}
+
+void AScapegoatGuard::DropSpear(const FVector& LaunchVelocity)
+{
+	if (IsSpearLoose() || !SpearMesh->GetStaticMesh())
+	{
+		return;
+	}
+	SpearBody->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	// Physics only, with static world response. Headbutt, prop and bond queries
+	// never see this detached component and it can't impart momentum to a pawn or prop.
+	SpearBody->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+	SpearBody->SetSimulatePhysics(true);
+	if (!IsSpearLoose())
+	{
+		RestoreSpear();
+		return;
+	}
+	const FVector Planar = LaunchVelocity.GetSafeNormal2D() * FMath::Min(LaunchVelocity.Size2D() * .28, 245.);
+	const FVector Spin = FVector::CrossProduct(FVector::UpVector, Planar.GetSafeNormal2D());
+	SpearBody->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	SpearBody->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+	SpearBody->AddImpulse(Planar + FVector(0, 0, 115), NAME_None, true);
+	SpearBody->SetPhysicsMaxAngularVelocityInRadians(7.f);
+	SpearBody->AddAngularImpulseInRadians(Spin * 4.2 + FVector(0, 0, 1.8), NAME_None, true);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s detached spear"), *GetName());
+}
+
+void AScapegoatGuard::RestoreSpear()
+{
+	SpearBody->SetSimulatePhysics(false);
+	SpearBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SpearBody->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, SpearSocket);
+	SpearBody->SetRelativeLocation(FVector(0, 0, ShaftGripOffset), false, nullptr, ETeleportType::TeleportPhysics);
+	SpearBody->SetWorldScale3D(FVector::OneVector);
+	RegripAt = -1.0;
+}
+
+void AScapegoatGuard::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (IsGuardRagdoll())
+	{
+		// Limit energy added by armour contacts and joint projection while down.
+		USkeletalMeshComponent& Visual = *GetMesh();
+		const FVector Displacement = Visual.GetBodyInstance(Pelvis)->GetUnrealWorldTransform().GetLocation() - RagdollOrigin;
+		const FVector SideAxis = FVector::CrossProduct(FVector::UpVector, RagdollDirection);
+		const double Ahead = FVector::DotProduct(Displacement, RagdollDirection);
+		const double Across = FVector::DotProduct(Displacement, SideAxis);
+		// Move the articulated pose together when a contact kicks it outside
+		// the knockdown envelope and absorb the velocity into the boundary.
+		const FVector Correct = RagdollDirection * (FMath::Clamp(Ahead, -24., 140.) - Ahead)
+			+ SideAxis * (FMath::Clamp(Across, -40., 40.) - Across)
+			+ FVector(0, 0, FMath::Clamp(Displacement.Z, -61., 43.) - Displacement.Z);
+		const FVector Inward = Correct.GetSafeNormal();
+		Visual.ForEachBodyBelow(Pelvis, true, false, [Correct, Inward](FBodyInstance* Body)
+		{
+			if (!Correct.IsNearlyZero())
+			{
+				FTransform Frame = Body->GetUnrealWorldTransform();
+				Frame.AddToTranslation(Correct);
+				Body->SetBodyTransform(Frame, ETeleportType::TeleportPhysics);
+			}
+			const FVector Velocity = Body->GetUnrealWorldVelocity();
+			if (!Correct.IsNearlyZero() || Velocity.SizeSquared() > FMath::Square(385.f) || Velocity.Z > 115.)
+			{
+				FVector Bounded = Velocity.GetClampedToMaxSize(385.f);
+				Bounded.Z = FMath::Min(Bounded.Z, 115.);
+				Bounded -= Inward * FMath::Min(0., FVector::DotProduct(Bounded, Inward));
+				Body->SetLinearVelocity(Bounded, false);
+			}
+		});
+		if (Now >= SimEndsAt && !TryRecoverFromPhysics(Now))
+		{
+			SimEndsAt = Now + .10;
+		}
+	}
+	if (AnimatedGetUpAt >= 0.0 && Now >= AnimatedGetUpAt && GetCharacterMovement()->IsMovingOnGround())
+	{
+		if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
+		{
+			Animation->BeginRecovery(false, false);
+		}
+		AnimatedGetUpAt = -1.0;
+		RegripAt = Now + .55;
+	}
+	if (RecoveryStartedAt >= 0.0)
+	{
+		const float Age = (Now - RecoveryStartedAt) / UScapegoatGuardAnimation::RecoveryBlendSeconds;
+		FTransform Frame;
+		Frame.Blend(RecoveryStart, MeshRest, FMath::SmoothStep(0.f, 1.f, Age));
+		GetMesh()->SetRelativeTransform(Frame);
+		if (Age >= 1.f)
+		{
+			RecoveryStartedAt = -1.0;
+		}
+	}
+	if (RegripAt >= 0.0 && Now >= RegripAt)
+	{
+		RestoreSpear();
+	}
+}
+
+void AScapegoatGuard::EndPlay(const EEndPlayReason::Type Reason)
+{
+	SpearBody->SetSimulatePhysics(false);
+	SpearBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Super::EndPlay(Reason);
+}

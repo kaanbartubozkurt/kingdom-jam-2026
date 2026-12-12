@@ -12,12 +12,13 @@
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
+#include "ScapegoatGuard.h"
 #include "ScapegoatKing.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScapegoatDynamicFestivalTest, "Scapegoat.DynamicFestival",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
-namespace
+namespace ScapegoatDynamicFestivalFixtures
 {
 	const FVector AttackStart(-620, -570, 52);
 	const FVector KingMark(-487, -570, 91);
@@ -223,6 +224,13 @@ namespace
 				if (Mode->GetFestivalDay() == 4 && Mode->GetSecondGuard())
 				{
 					ACharacter& Receiver = *const_cast<ACharacter*>(Mode->GetSecondGuard());
+					if (const AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(&Guard))
+					{
+						const AScapegoatGuard* Patrol = Cast<AScapegoatGuard>(&Receiver);
+						Test.TestTrue(TEXT("Both festival guards use the rig and carry their own spear"),
+							Skeletal->HasGuardPresentation() && Patrol && Patrol->HasGuardPresentation()
+							&& !Skeletal->IsSpearLoose() && !Patrol->IsSpearLoose());
+					}
 					Place(Guard, GuardMark);
 					Place(Receiver, GuardMark + FVector(155, 0, 0));
 					Receiver.GetCharacterMovement()->MaxAcceleration = 0.f;
@@ -270,7 +278,7 @@ namespace
 
 bool FScapegoatDynamicFestivalTest::RunTest(const FString& Parameters)
 {
-	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FExerciseDynamicFestival>(*this));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<ScapegoatDynamicFestivalFixtures::FExerciseDynamicFestival>(*this));
 	return true;
 }
 

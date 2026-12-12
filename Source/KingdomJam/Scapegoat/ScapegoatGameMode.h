@@ -236,6 +236,7 @@ protected:
 	virtual FName GetArenaMap() const;
 	virtual FString GetArenaOptions() const { return TEXT("game=Scapegoat"); }
 	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor);
+	bool bUseSkeletalGuards = false;
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);

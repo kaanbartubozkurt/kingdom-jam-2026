@@ -6,6 +6,7 @@
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatGuard.h"
 #include "ScapegoatKing.h"
 
 namespace
@@ -27,6 +28,10 @@ void AScapegoatCourtyard::ConfigureDynamicImpacts()
 
 bool AScapegoatCourtyard::IsCharacterDown(const ACharacter& Character) const
 {
+	if (const AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(&Character); Skeletal && Skeletal->IsPhysicallyDown())
+	{
+		return true;
+	}
 	const FRecovery* State = Recovery.Find(&Character);
 	return State && GetWorld()->GetTimeSeconds() < State->DownUntil;
 }
@@ -34,7 +39,7 @@ bool AScapegoatCourtyard::IsCharacterDown(const ACharacter& Character) const
 bool AScapegoatCourtyard::IsCharacterBraced(const ACharacter& Character) const
 {
 	const FRecovery* State = Recovery.Find(&Character);
-	return State && GetWorld()->GetTimeSeconds() < State->BracedUntil;
+	return (State && GetWorld()->GetTimeSeconds() < State->BracedUntil) || IsCharacterDown(Character);
 }
 
 bool AScapegoatCourtyard::ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction,
@@ -119,6 +124,9 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 	const float Speed = FMath::Lerp(520.f, 1050.f, Strength)
 		* FMath::GetMappedRangeValueClamped(FVector2f(0.f, ObstacleProbe), FVector2f(0.14f, 1.f), Runout) * TransferScale;
 	const float Lift = bGroundedShove ? 0.f : FMath::Lerp(90.f, 175.f, Strength) * TransferScale;
+	const FVector Launch = Direction * Speed + FVector(0.f, 0.f, Lift);
+	AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(&Target);
+	const bool bDropSpear = !bGroundedShove && !bGlancing;
 
 	FRecovery& State = Recovery.FindOrAdd(&Target);
 	State.DownUntil = Now + KnockdownSeconds;
@@ -131,11 +139,23 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 	}
 	else
 	{
-		if (bCanRelay && bGuard)
+		// In an existing relay lane the guard's capsule carries the original
+		// momentum into the second guard. The skeletal fall still drops the spear.
+		const ACharacter* Receiver = &Target == Guard.Get() ? PatrolGuard.Get() : Guard.Get();
+		bool bRelayLane = false;
+		if (bCanRelay && bGuard && IsValid(Receiver))
 		{
-			TrackGuardFlight(Target);
+			const FVector Delta = Receiver->GetActorLocation() - Target.GetActorLocation();
+			const float Along = FVector::DotProduct(Delta, Direction);
+			const float RelayRange = Speed * (2.f * Lift / FMath::Abs(GetWorld()->GetGravityZ()) + .12f);
+			const float RelayWidth = Capsule->GetScaledCapsuleRadius() + Receiver->GetCapsuleComponent()->GetScaledCapsuleRadius();
+			bRelayLane = Along > 0.f && Along <= RelayRange + RelayWidth
+				&& (Delta - Direction * Along).Size2D() <= RelayWidth + 24.f;
 		}
-		const FVector Launch = Direction * Speed + FVector(0.f, 0.f, Lift);
+		if (Skeletal && bDropSpear && !bRelayLane)
+		{
+			bRagdoll = Skeletal->TryStartGuardRagdoll(Launch);
+		}
 		// The fire warning checks the king's position at the burst. Keep the
 		// established launch distance so the same sprint can clear the hazard.
 		if (Royal && Source == Goat && !bGlancing && !IsFireWindingUp() && Power >= FullMomentumSpeed * .82f)
@@ -144,8 +164,16 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 		}
 		if (!bRagdoll)
 		{
+			if (bCanRelay && bGuard)
+			{
+				TrackGuardFlight(Target);
+			}
 			Target.LaunchCharacter(Launch, true, true);
 		}
+	}
+	if (Skeletal)
+	{
+		Skeletal->BeginKnockdown(Launch, KnockdownSeconds, bDropSpear);
 	}
 	if (!bRagdoll)
 	{

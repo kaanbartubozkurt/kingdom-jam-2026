@@ -1,4 +1,5 @@
 #include "ScapegoatGameMode.h"
+#include "ScapegoatGuard.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -144,7 +145,8 @@ ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshC
 {
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	ACharacter* NewGuard = GetWorld()->SpawnActor<ACharacter>(ACharacter::StaticClass(), Location, FRotator(0.f, -90.f, 0.f), Spawn);
+	UClass* GuardClass = bUseSkeletalGuards ? AScapegoatGuard::StaticClass() : ACharacter::StaticClass();
+	ACharacter* NewGuard = GetWorld()->SpawnActor<ACharacter>(GuardClass, Location, FRotator(0.f, -90.f, 0.f), Spawn);
 	if (NewGuard)
 	{
 		NewGuard->AutoPossessAI = EAutoPossessAI::Disabled;
@@ -155,6 +157,11 @@ ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshC
 		NewGuard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		NewGuard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
 		NewGuard->Tags.Add(TEXT("ScapegoatGuard"));
+		if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(NewGuard); Skeletal && Skeletal->EnableGuardPresentation())
+		{
+			OutArmor = nullptr;
+			return NewGuard;
+		}
 		OutArmor = NewObject<UStaticMeshComponent>(NewGuard, TEXT("GuardArmor"));
 		NewGuard->AddInstanceComponent(OutArmor);
 		OutArmor->SetupAttachment(NewGuard->GetRootComponent());
@@ -213,6 +220,14 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 
 void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift, float KnockdownSeconds)
 {
+	if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(&Actor); Skeletal && Skeletal->HasGuardPresentation())
+	{
+		if (KnockdownSeconds <= 0.f)
+		{
+			Skeletal->PresentLightHit();
+		}
+		return;
+	}
 	if (AScapegoatKing* Royal = Cast<AScapegoatKing>(&Actor); Royal && Royal->HasRoyalPresentation())
 	{
 		Royal->PresentRoyalAction(KnockdownSeconds > 0.f || LaunchLift > 0.f

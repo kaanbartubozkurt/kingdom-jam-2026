@@ -11,6 +11,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatKingAnimation.h"
+#include "ScapegoatRagdoll.h"
 
 namespace
 {
@@ -172,10 +173,16 @@ bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity)
 
 bool AScapegoatKing::FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot) const
 {
-	const UCapsuleComponent& Capsule = *GetCapsuleComponent();
+	return ScapegoatRagdoll::FindStandingSpot(*this, Pelvis, Spot);
+}
+
+bool ScapegoatRagdoll::FindStandingSpot(const ACharacter& Character, const FVector& BodyPoint, FVector& Spot)
+{
+	const UCapsuleComponent& Capsule = *Character.GetCapsuleComponent();
+	const UWorld& World = *Character.GetWorld();
 	const FCollisionShape Standing = FCollisionShape::MakeCapsule(
 		Capsule.GetScaledCapsuleRadius(), Capsule.GetScaledCapsuleHalfHeight());
-	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatRoyalRecovery), false, this);
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatStandingClearance), false, &Character);
 	const FCollisionObjectQueryParams FloorTypes(ECC_WorldStatic);
 	FCollisionObjectQueryParams Obstacles = FloorTypes;
 	Obstacles.AddObjectTypesToQuery(ECC_WorldDynamic);
@@ -186,14 +193,14 @@ bool AScapegoatKing::FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot)
 		FVector(0, 49, 0), FVector(0, -49, 0), FVector(49, 49, 0), FVector(-49, 49, 0),
 		FVector(49, -49, 0), FVector(-49, -49, 0) })
 	{
-		const FVector Point = Pelvis + Offset;
+		const FVector Point = BodyPoint + Offset;
 		FHitResult Floor;
-		if (GetWorld()->LineTraceSingleByObjectType(Floor, Point + FVector(0, 0, 55),
+		if (World.LineTraceSingleByObjectType(Floor, Point + FVector(0, 0, 55),
 				Point - FVector(0, 0, 175), FloorTypes, Query) && Floor.ImpactNormal.Z > .70
-			&& Floor.ImpactPoint.Z <= Pelvis.Z + 8.0)
+			&& Floor.ImpactPoint.Z <= BodyPoint.Z + 8.0)
 		{
 			const FVector Candidate = Floor.ImpactPoint + FVector(0, 0, Capsule.GetScaledCapsuleHalfHeight() + 2.0);
-			if (!GetWorld()->OverlapAnyTestByObjectType(Candidate, FQuat::Identity, Obstacles, Standing, Query))
+			if (!World.OverlapAnyTestByObjectType(Candidate, FQuat::Identity, Obstacles, Standing, Query))
 			{
 				Spot = Candidate;
 				return true;

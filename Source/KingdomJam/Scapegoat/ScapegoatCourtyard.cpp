@@ -1,4 +1,5 @@
 #include "ScapegoatCourtyard.h"
+#include "ScapegoatGuard.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -793,6 +794,13 @@ void AScapegoatCourtyard::RefreshSignals()
 	const EScapegoatKingState State = King->GetDemonstrationState();
 	const bool bWarning = State == EScapegoatKingState::Telegraph;
 	const bool bFired = State == EScapegoatKingState::Demonstrate;
+	for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
+	{
+		if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(Attacker))
+		{
+			Skeletal->SetWindingUp(IsGuardWindingUp(*Skeletal), King->GetWarningDuration());
+		}
+	}
 	for (int32 Index = 0; Index < Hazards.Num(); ++Index)
 	{
 		const FLinearColor Idle = Index == 0 ? FLinearColor(0.10f, 0.33f, 0.57f) : FLinearColor(0.43f, 0.12f, 0.02f);
@@ -848,6 +856,15 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 	if (IsGuardDemonstration() || !WindingGuards.IsEmpty())
 	{
 		bool bCovered = false;
+		for (ACharacter* Attacker : WindingGuards)
+		{
+			if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(Attacker);
+				Skeletal && !IsCharacterDown(*Skeletal) && !IsGuardDistracted(*Skeletal)
+				&& Skeletal->GetCharacterMovement()->IsMovingOnGround())
+			{
+				Skeletal->PresentAttack();
+			}
+		}
 		for (ACharacter* Attacker : WindingGuards)
 		{
 			if (GuardInReach(Attacker, Target))

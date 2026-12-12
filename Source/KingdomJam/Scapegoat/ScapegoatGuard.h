@@ -1,0 +1,61 @@
+#pragma once
+
+#include "GameFramework/Character.h"
+#include "ScapegoatGuard.generated.h"
+
+class UStaticMeshComponent;
+class UScapegoatGuardAnimation;
+
+UCLASS()
+class AScapegoatGuard : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	AScapegoatGuard();
+	bool EnableGuardPresentation();
+	bool HasGuardPresentation() const;
+	void SetWindingUp(bool bWindingUp, float Duration);
+	void PresentAttack();
+	void PresentLightHit();
+	bool TryStartGuardRagdoll(const FVector& LaunchVelocity);
+	void BeginKnockdown(const FVector& LaunchVelocity, float Duration, bool bDropSpear);
+	bool IsGuardRagdoll() const { return SimEndsAt >= 0.0; }
+	bool IsPhysicallyDown() const;
+	bool IsSpearLoose() const;
+	const UCapsuleComponent* GetSpearBody() const { return SpearBody; }
+	virtual void Tick(float DeltaSeconds) override;
+
+	static constexpr float SourceScale = .86f;
+	static const FName SpearSocket;
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+private:
+	UScapegoatGuardAnimation* GetGuardAnimation() const;
+	bool TryRecoverFromPhysics(double Now);
+	void DropSpear(const FVector& LaunchVelocity);
+	void RestoreSpear();
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UCapsuleComponent> SpearBody;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> SpearMesh;
+
+	FTransform MeshRest;
+	FTransform RecoveryStart;
+	FVector StandingAnchor = FVector::ZeroVector;
+	FVector RagdollOrigin = FVector::ZeroVector;
+	FVector RagdollDirection = FVector::ForwardVector;
+	FVector ChestFront = FVector::RightVector;
+	double SimEndsAt = -1.0;
+	double FallbackAt = -1.0;
+	double AnimatedGetUpAt = -1.0;
+	double RecoveryStartedAt = -1.0;
+	double PhysicsStandUntil = -1.0;
+	double RegripAt = -1.0;
+	bool bWaitingForClearance = false;
+	bool bWinding = false;
+};

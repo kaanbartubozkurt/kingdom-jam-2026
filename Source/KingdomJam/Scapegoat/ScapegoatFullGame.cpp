@@ -43,6 +43,7 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const bool bGreybox = GetArenaMap() == Super::GetArenaMap();
 	bFocusedHeadbutt = bGreybox && UGameplayStatics::HasOption(Options, TEXT("SG21C"));
+	bUseSkeletalGuards = bFocusedHeadbutt && UGameplayStatics::HasOption(Options, TEXT("SG22"));
 	bPlayerExperience = bFocusedHeadbutt || UGameplayStatics::HasOption(Options, TEXT("SG21B"));
 	bBleatDistraction = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
 	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
