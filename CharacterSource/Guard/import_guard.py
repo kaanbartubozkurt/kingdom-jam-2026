@@ -68,8 +68,8 @@ def main():
         material = ue.load_asset(material_path)
     else:
         material = ue.EditorAssetLibrary.duplicate_asset(ROOT + "/Materials/M_Guardian", material_path)
-    ue.MaterialEditingLibrary.set_material_usage(material, ue.MaterialUsage.MATUSAGE_SKELETAL_MESH)
-    save(material)
+        ue.MaterialEditingLibrary.set_material_usage(material, ue.MaterialUsage.MATUSAGE_SKELETAL_MESH)
+        save(material)
     for path in (ROOT + "/Meshes/SM_Guard", "/Game/Scapegoat/Art/Characters/GuardSpear/Meshes/SM_GuardSpear"):
         source = ue.load_asset(path)
         ue.log(f"SG-23 checkpoint {path}: {source.get_bounding_box()}, {source.get_material(0).get_path_name()}")

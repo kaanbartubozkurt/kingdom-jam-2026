@@ -29,3 +29,13 @@ The package manifest includes the guard rig, all nine clips, `ABP_Guard`, the Ph
 - Ragdoll simulates the torso and head. The animated limbs and wide armour edges can intersect scenery at some angles.
 - The spear snaps back into the socket near the end of recovery. The guards have no pickup animation.
 - The gameplay strike still resolves through the established range and cover checks. The spear itself remains a cosmetic object.
+
+## SG-23A polish
+
+SG-23A starts from `9a0367c`. The original SG-23 Win64 package remains in `Saved/SG23/Package`.
+
+The right-hand socket sits deeper in the glove. The existing hand bone carries more of the finger weights, and the wrist follows the forearm during the grip. The standing collision height and the three ragdoll bodies were retained. During falls and get-ups, the lowest skinned vertex drives a whole-mesh correction against the greybox floor. Blocked standing clearance still holds the guard down.
+
+The recovery clips include a short reach. The same spear turns and travels to the moving socket over 0.28 seconds. Detachment still uses the original bounded impulse and static-world collision.
+
+The rendered 60 FPS fixture checked idle, walk, run, windup and attack, plus both a physical and wall-checked fall and get-up. The sampled mesh clearance stayed at least 0.50 cm above the floor in both fall fixtures. The spear returned over 17 sampled frames. Blocked recovery and restart passed, and the strike still resolved after 2.15 seconds for 11 HP. Screenshots are in `Saved/SG23A/Evidence`.

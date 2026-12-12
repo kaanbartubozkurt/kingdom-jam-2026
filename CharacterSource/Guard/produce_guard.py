@@ -27,8 +27,10 @@ BODY = {
 ARM = ((.13, .093, 1.60), (.44, .095, 1.52), (.78, .075, 1.21),
        (1.078, .028, .972), (1.292, -.035, .723))
 LEG = ((.188, .047, .765), (.181, .022, .410), (.204, .035, .120), (.205, -.22, .051))
-GRIP = Vector((-1.179, -.069, .852))
+GRIP = Vector((-1.193, -.092, .822))
 SHAFT = Vector((-.76, 0, .65)).normalized()
+RIGHT_WRIST = Vector((-ARM[3][0], *ARM[3][1:]))
+RIGHT_FINGERS = (Vector((-ARM[4][0], *ARM[4][1:])) - RIGHT_WRIST).normalized()
 GAIT = {"Walk": (52, 140), "Run": (36, 355)}
 CLIPS = {"Idle": 120, "Walk": 52, "Run": 36, "Windup": 129, "Attack": 34,
          "LightHit": 29, "Knockdown": 47, "RecoveryBack": 44, "RecoveryFront": 44}
@@ -81,6 +83,9 @@ def weights_at(co):
     arm = smooth(.34, .54, width) * (1 - smooth(1.72, 1.90, z) * (1 - smooth(.48, .62, width)))
     forearm = smooth(.69, .86, width)
     hand = smooth(.999, 1.133, width)
+    if side == "r":
+        along_palm = (co - RIGHT_WRIST).dot(RIGHT_FINGERS)
+        hand = max(hand, smooth(-.035, .105, along_palm))
     weights = mix(weights, {f"upperarm_{side}": 1 - forearm,
                             f"forearm_{side}": forearm * (1 - hand), f"hand_{side}": hand}, arm)
     weights = mix(weights, {"neck": 1.}, smooth(1.60, 1.74, z) * (1 - smooth(.20, .29, width)))
@@ -125,7 +130,8 @@ def spear_arm(rig, hand_target, pitch):
     fore_matrix = aim_bone(fore, elbow, wrist, upper_matrix)
     tip_axis = Vector((-.085, -math.sin(math.radians(pitch)), math.cos(math.radians(pitch)))).normalized()
     rest = hand.bone.matrix_local
-    rotation = frame(tip_axis, Vector((0, -1, -.4))) @ frame(SHAFT, rest.to_3x3().col[1]).inverted()
+    fingers = Vector((0, -1, -.4)).lerp((wrist - elbow).normalized(), .22)
+    rotation = frame(tip_axis, fingers) @ frame(SHAFT, rest.to_3x3().col[1]).inverted()
     target = (rotation @ rest.to_3x3()).to_4x4()
     target.translation = wrist
     hand.matrix_basis = hand.bone.convert_local_to_pose(
@@ -197,6 +203,9 @@ def pose(rig, legs, name, t):
         fall = 1 - smooth(.08, .93, t)
         front = name == "RecoveryFront"
         lean = -35 * math.sin(t * math.pi) ** 2
+        reach = smooth(.35, .63, t) * (1 - smooth(.70, 1, t))
+        hand += Vector((-.13, -.15, -.14)) * reach
+        spear_pitch += 18 * reach
     else:
         breathe = 1 - math.cos(t * math.tau)
         hip.z -= .009 * breathe
@@ -243,7 +252,7 @@ def build_clip(rig, mesh, legs, scene, name, frames, out):
         bpy.context.view_layer.update()
         deformed = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
         low = min(vertex.co.z for vertex in deformed.data.vertices)
-        correction = max(0., -.008 - low)
+        correction = max(0., -.002 - low)
         pelvis = rig.pose.bones["pelvis"]
         pelvis.location += pelvis.bone.matrix_local.to_3x3().inverted() @ Vector((0, 0, correction))
         floor = min(floor, low + correction)

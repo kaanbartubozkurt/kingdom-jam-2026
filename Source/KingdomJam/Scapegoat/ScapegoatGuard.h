@@ -24,9 +24,11 @@ public:
 	bool IsPhysicallyDown() const;
 	bool IsSpearLoose() const;
 	const UCapsuleComponent* GetSpearBody() const { return SpearBody; }
+	double GetPresentedFloorZ() const;
 	virtual void Tick(float DeltaSeconds) override;
 
 	static constexpr float SourceScale = .86f;
+	static constexpr float ShaftGripOffset = 46.f;
 	static const FName SpearSocket;
 
 protected:
@@ -37,6 +39,7 @@ private:
 	bool TryRecoverFromPhysics(double Now);
 	void DropSpear(const FVector& LaunchVelocity);
 	void RestoreSpear();
+	void UpdateSpearReturn(double Now);
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UCapsuleComponent> SpearBody;
@@ -46,6 +49,7 @@ private:
 
 	FTransform MeshRest;
 	FTransform RecoveryStart;
+	FTransform SpearReturnStart;
 	FVector StandingAnchor = FVector::ZeroVector;
 	FVector RagdollOrigin = FVector::ZeroVector;
 	FVector RagdollDirection = FVector::ForwardVector;
@@ -56,6 +60,8 @@ private:
 	double RecoveryStartedAt = -1.0;
 	double PhysicsStandUntil = -1.0;
 	double RegripAt = -1.0;
+	double SpearReturnStartedAt = -1.0;
+	bool bRaisedRecoveryMesh = false;
 	bool bWaitingForClearance = false;
 	bool bWinding = false;
 };

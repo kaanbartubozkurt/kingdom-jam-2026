@@ -18,7 +18,7 @@
     },
     "Windup": {
       "seconds": 2.15,
-      "min_z_cm": -0.015
+      "min_z_cm": 0.002
     },
     "Attack": {
       "seconds": 0.5666666666666667,
@@ -26,19 +26,19 @@
     },
     "LightHit": {
       "seconds": 0.48333333333333334,
-      "min_z_cm": -0.004
+      "min_z_cm": 0.002
     },
     "Knockdown": {
       "seconds": 0.7833333333333333,
-      "min_z_cm": -0.8
+      "min_z_cm": -0.2
     },
     "RecoveryBack": {
       "seconds": 0.7333333333333333,
-      "min_z_cm": -0.8
+      "min_z_cm": -0.2
     },
     "RecoveryFront": {
       "seconds": 0.7333333333333333,
-      "min_z_cm": -0.8
+      "min_z_cm": -0.2
     }
   }
 }

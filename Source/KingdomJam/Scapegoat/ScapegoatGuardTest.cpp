@@ -18,6 +18,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
 #include "ScapegoatGuard.h"
@@ -74,13 +76,15 @@ namespace ScapegoatGuardFixtures
 			bBounded = true;
 			bRemovedCeiling = false;
 			RecoveryAt = -1.;
+			MinimumFloorZ = TNumericLimits<double>::Max();
+			ReturnFrames = 0;
 		}
 
 		void Capture(const TCHAR* Filename) const
 		{
 			if (bCapture)
 			{
-				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG23/Evidence"));
+				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG23A/Evidence"));
 				IFileManager::Get().MakeDirectory(*Dir, true);
 				FScreenshotRequest::RequestScreenshot(Dir / Filename, false, false);
 			}
@@ -94,7 +98,7 @@ namespace ScapegoatGuardFixtures
 			}
 		}
 
-		bool CheckGrip(const AScapegoatGuard& Guard)
+		void CheckGrip(const AScapegoatGuard& Guard)
 		{
 			const UCapsuleComponent& Spear = *Guard.GetSpearBody();
 			const FTransform Grip = Guard.GetMesh()->GetSocketTransform(AScapegoatGuard::SpearSocket);
@@ -104,7 +108,7 @@ namespace ScapegoatGuardFixtures
 			Test.TestTrue(TEXT("The shaft stays on the animated hand socket"),
 				Spear.GetAttachParent() == Guard.GetMesh() && Spear.GetAttachSocketName() == AScapegoatGuard::SpearSocket
 				&& Gap < .15 && FVector::DotProduct(PoleAxis, Grip.GetUnitAxis(EAxis::Z)) > .999
-				&& FMath::IsNearlyEqual(FVector::DotProduct(PoleAxis, FromGrip), 42., .25)
+				&& FMath::IsNearlyEqual(FVector::DotProduct(PoleAxis, FromGrip), double(AScapegoatGuard::ShaftGripOffset), .25)
 				&& Spear.GetCollisionEnabled() == ECollisionEnabled::NoCollision);
 			if (bCapture && Camera.IsValid())
 			{
@@ -113,7 +117,23 @@ namespace ScapegoatGuardFixtures
 					PaintedSpear && PaintedSpear->WasRecentlyRendered(.4f)
 					&& FVector::Dist(PaintedSpear->GetComponentLocation(), Grip.GetLocation()) < 50.);
 			}
-			return Gap < .15;
+			USkeletalMeshComponent& Visual = *Guard.GetMesh();
+			const FSkeletalMeshLODRenderData& LOD = Visual.GetSkeletalMeshRenderData()->LODRenderData[0];
+			const FSkinWeightVertexBuffer& Weights = *Visual.GetSkinWeightBuffer(0);
+			TArray<FMatrix44f> RefToLocal;
+			Visual.CacheRefToLocalMatrices(RefToLocal);
+			double PalmDistance = TNumericLimits<double>::Max();
+			for (uint32 Index = 0; Index < LOD.GetNumVertices(); ++Index)
+			{
+				const FVector Local(Visual.GetSkinnedVertexPosition(&Visual, Index, LOD, Weights, RefToLocal));
+				const FVector FromSocket = Visual.GetComponentTransform().TransformPosition(Local) - Grip.GetLocation();
+				if (FMath::Abs(FVector::DotProduct(PoleAxis, FromSocket)) < 9.)
+				{
+					PalmDistance = FMath::Min(PalmDistance, FVector::CrossProduct(PoleAxis, FromSocket).Size());
+				}
+			}
+			Test.TestTrue(FString::Printf(TEXT("The shaft meets the posed glove (nearest vertex %.2f cm from the axis)"), PalmDistance),
+				PalmDistance < 7.5);
 		}
 
 		void Hit(AScapegoatFullGame& Mode, AScapegoatGuard& Guard, AKingdomJamCharacter& Goat,
@@ -259,6 +279,11 @@ namespace ScapegoatGuardFixtures
 					Hit(*Mode, *Guard, *Goat, *Controller, true, Now);
 				}
 				const double SinceHit = Now - FiredAt;
+				if (FiredAt >= 0. && (Guard->IsGuardRagdoll() || Playing(EScapegoatGuardAction::Knockdown)
+					|| Playing(EScapegoatGuardAction::RecoveryFront) || Playing(EScapegoatGuardAction::RecoveryBack)))
+				{
+					MinimumFloorZ = FMath::Min(MinimumFloorZ, Guard->GetPresentedFloorZ());
+				}
 				if (Guard->IsGuardRagdoll())
 				{
 					const FVector Body = Guard->GetMesh()->GetSocketLocation(TEXT("pelvis"));
@@ -338,11 +363,27 @@ namespace ScapegoatGuardFixtures
 					View(Guard->GetActorLocation() - FVector(0, 0, 15), FVector(-160, -405, 151));
 					Capture(bCovered ? TEXT("09-checked-recovery.png") : TEXT("07-physical-recovery.png"));
 				}
+				if (Stage == EStage::Heavy && RecoveryAt >= 0. && !Guard->IsSpearLoose()
+					&& !Guard->GetSpearBody()->GetAttachParent())
+				{
+					++ReturnFrames;
+					if (ReturnFrames == 8)
+					{
+						Capture(TEXT("10-spear-return.png"));
+					}
+				}
 				if (FiredAt >= 0. && SinceHit > 1.95)
 				{
 					Test.TestTrue(TEXT("Guard plays recovery, stands safely, and regrips the one existing spear"),
 						bRecovery && Move.IsMovingOnGround() && !Mode->IsCharacterDown(*Guard) && !Guard->IsSpearLoose());
 					Test.TestTrue(TEXT("Ragdoll remains bounded through standing clearance"), bBounded);
+					Test.AddInfo(FString::Printf(TEXT("SG-23A minimum skinned floor clearance %.2f cm, spear return %d frames"),
+						MinimumFloorZ, ReturnFrames));
+					Test.TestTrue(TEXT("The displayed fall and get-up keep above the greybox floor"), MinimumFloorZ >= -1.5);
+					if (!bCovered)
+					{
+						Test.TestTrue(TEXT("One spear returns visibly before reattaching"), ReturnFrames >= 6);
+					}
 					Test.TestEqual(TEXT("Guard and loose spear impact transfer zero bond damage"), Goat->GetScapegoatHealth(), Health);
 					CheckGrip(*Guard);
 					if (Wall.IsValid())
@@ -423,6 +464,8 @@ namespace ScapegoatGuardFixtures
 		double StageAt = 0.;
 		double FiredAt = -1.;
 		double RecoveryAt = -1.;
+		double MinimumFloorZ = TNumericLimits<double>::Max();
+		int32 ReturnFrames = 0;
 		float Health = 0.f;
 		float GroundFriction = 0.f;
 		float Braking = 0.f;

@@ -406,6 +406,11 @@ int32 UScapegoatGuardAssetsCommandlet::Main(const FString& Params)
 		UE_LOG(LogTemp, Error, TEXT("SG-23 import the guard before constructing its animation graph."));
 		return 1;
 	}
+	if (FSkeletalMeshLODInfo* LOD = Mesh->GetLODInfo(0))
+	{
+		// Floor support uses the displayed guard pose during falls and get-ups.
+		LOD->bAllowCPUAccess = true;
+	}
 	const bool bPresentation = BuildCharacterAnimation<UScapegoatGuardAnimation, EScapegoatGuardAction>(Mesh, GuardAnimationPath, TEXT("Guard"));
 	const bool bMesh = BuildGuardGrip(*Mesh) && BuildGuardPhysics(*Mesh) && SaveCharacterAsset(*Mesh);
 	return bPresentation && bMesh ? 0 : 1;
