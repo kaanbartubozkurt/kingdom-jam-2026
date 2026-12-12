@@ -126,6 +126,11 @@ void AScapegoatCourtyard::SpawnArena()
 	TArray<AActor*> TableAnchors;
 	for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
 	{
+		if ((!bIntentionalPropLayout && Actor->ActorHasTag(TEXT("SG30BCrate")))
+			|| (bIntentionalPropLayout && Actor->ActorHasTag(TEXT("SG30BReplacedCrate"))))
+		{
+			continue;
+		}
 		if (Actor->ActorHasTag(TEXT("PracticeCrate")))
 		{
 			CrateAnchors.Add(*Actor);

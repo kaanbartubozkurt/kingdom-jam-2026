@@ -269,7 +269,7 @@ protected:
 	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor);
 	bool bUseSkeletalGuards = false;
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
-		const FLinearColor& Color, bool bPhysics = false);
+		const FLinearColor& Color, bool bPhysics = false, const FRotator& Rotation = FRotator::ZeroRotator);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
 	static bool IsWoodenAudioProp(const AActor& Actor);
 	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift = 0.f, float KnockdownSeconds = 0.f);

@@ -157,6 +157,7 @@ protected:
 	bool bPropChainReactions = false;
 	bool bShowPropRelay = false;
 	bool bKingFrustration = false;
+	bool bIntentionalPropLayout = false;
 	bool bFestivalSabotage = false;
 	bool bOrganicFestival = false;
 	bool bComedyPhysics = false;

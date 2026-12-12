@@ -194,9 +194,9 @@ ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshC
 }
 
 AStaticMeshActor* AScapegoatGameMode::SpawnShape(UStaticMesh* Mesh, const FVector& Location,
-	const FVector& Scale, const FLinearColor& Color, bool bPhysics)
+	const FVector& Scale, const FLinearColor& Color, bool bPhysics, const FRotator& Rotation)
 {
-	AStaticMeshActor* Shape = GetWorld()->SpawnActor<AStaticMeshActor>(Location, FRotator::ZeroRotator);
+	AStaticMeshActor* Shape = GetWorld()->SpawnActor<AStaticMeshActor>(Location, Rotation);
 	if (!Shape)
 	{
 		return nullptr;
