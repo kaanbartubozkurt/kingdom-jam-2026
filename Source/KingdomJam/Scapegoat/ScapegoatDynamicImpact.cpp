@@ -260,6 +260,7 @@ bool AScapegoatCourtyard::ResolveGuardRelay(ACharacter& Source, ACharacter& Rece
 	// The recipient gets one smaller shove and cannot become a relay source.
 	bool bInterrupted = false;
 	ResolveDynamicHit(Receiver, Direction, Closing * 0.72f, &Source, true, false, bInterrupted);
+	PresentBurst(EScapegoatBurst::Heavy, Receiver.GetActorLocation() - Direction * 33., Direction);
 	Source.GetCharacterMovement()->Velocity *= FVector(0.64f, 0.64f, 1.f);
 	ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), DynamicRelayColor);
 	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.72f, 0.89f);

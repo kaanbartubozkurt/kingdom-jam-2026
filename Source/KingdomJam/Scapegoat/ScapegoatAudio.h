@@ -54,7 +54,8 @@ public:
 	void ReactToBondDamage(float Damage, bool bFatal);
 	void PlayCrowdReaction(float Gain);
 	bool TryBleat(float Gain = 1.f, bool bContextual = false);
-	void RequestVoice(EScapegoatCue Cue);
+	void RequestVoice(EScapegoatCue Cue, float Delay = 0.f);
+	void RequestBondVoice();
 	void PlayInterruption(bool bGuard);
 	void NoteKingHeadbutt(bool bBraced);
 	bool TryPlayKingFrustration();
@@ -153,6 +154,8 @@ private:
 	double VoiceEndsAt = 0.0;
 	double NextVoiceAt = 0.0;
 	double PendingExpiresAt = 0.0;
+	double PendingEarliestAt = 0.0;
+	double NextBondVoiceAt = 0.0;
 	double NextInterruptionVoiceAt = 0.0;
 	double NextCrowdAt = 0.0;
 	double NextBleatAt = 0.0;

@@ -252,7 +252,22 @@ bool UScapegoatAudio::TryBleat(float Gain, bool bContextual)
 	return true;
 }
 
-void UScapegoatAudio::RequestVoice(EScapegoatCue Cue)
+void UScapegoatAudio::RequestBondVoice()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bFestivalAudio)
+	{
+		RequestVoice(EScapegoatCue::Damage);
+	}
+	else if (Now >= NextBondVoiceAt)
+	{
+		// Give the goat's yelp the beat before the king answers.
+		NextBondVoiceAt = Now + 4.5;
+		RequestVoice(EScapegoatCue::Damage, .36f);
+	}
+}
+
+void UScapegoatAudio::RequestVoice(EScapegoatCue Cue, float Delay)
 {
 	const int32 Priority = VoicePriority(Cue);
 	if (bStopped || Priority == 0 || !Cues.FindRef(Cue) || Cue == ActiveVoice || ActiveVoice == EScapegoatCue::Victory)
@@ -262,9 +277,9 @@ void UScapegoatAudio::RequestVoice(EScapegoatCue Cue)
 
 	const double Now = GetWorld()->GetTimeSeconds();
 	// Interruptions and recovery wait their turn. Commands, damage, and victory can cut in over lower priorities.
-	if (Cue == EScapegoatCue::Victory || (Priority >= VoicePriority(EScapegoatCue::Damage)
-		&& Priority > VoicePriority(ActiveVoice))
-		|| (ActiveVoice == EScapegoatCue::None && PendingVoice == EScapegoatCue::None && Now >= NextVoiceAt))
+	const bool bCanInterrupt = Priority >= VoicePriority(EScapegoatCue::Damage) && Priority > VoicePriority(ActiveVoice);
+	const bool bIdle = ActiveVoice == EScapegoatCue::None && PendingVoice == EScapegoatCue::None && Now >= NextVoiceAt;
+	if (Cue == EScapegoatCue::Victory || (Delay <= 0.f && (bCanInterrupt || bIdle)))
 	{
 		PendingVoice = EScapegoatCue::None;
 		StartVoice(Cue, Now);
@@ -273,6 +288,7 @@ void UScapegoatAudio::RequestVoice(EScapegoatCue Cue)
 	{
 		PendingVoice = Cue;
 		PendingExpiresAt = Now + (Cue == EScapegoatCue::Damage ? 2.5 : 1.4);
+		PendingEarliestAt = Now + Delay;
 	}
 }
 
@@ -320,7 +336,7 @@ void UScapegoatAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	{
 		ActiveVoice = EScapegoatCue::None;
 	}
-	if (PendingVoice != EScapegoatCue::None && (Now >= PendingExpiresAt || Now >= NextVoiceAt))
+	if (PendingVoice != EScapegoatCue::None && (Now >= PendingExpiresAt || Now >= FMath::Max(NextVoiceAt, PendingEarliestAt)))
 	{
 		const EScapegoatCue Queued = PendingVoice;
 		PendingVoice = EScapegoatCue::None;
@@ -401,7 +417,7 @@ void UScapegoatAudio::RequestHitQuip(EScapegoatCue Preferred, double Now)
 {
 	const EScapegoatCue Alternate = Preferred == EScapegoatCue::Insult ? EScapegoatCue::Headbutted : EScapegoatCue::Insult;
 	LastHitQuip = Preferred == LastHitQuip ? Alternate : Preferred;
-	RequestVoice(LastHitQuip);
+	RequestVoice(LastHitQuip, bFestivalAudio ? .22f : 0.f);
 	NextInterruptionVoiceAt = Now + InterruptionVoiceCooldown;
 	KingHits = 0;
 }

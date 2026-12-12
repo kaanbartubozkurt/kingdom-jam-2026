@@ -13,6 +13,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatGuardAnimation.h"
+#include "ScapegoatGameMode.h"
 #include "ScapegoatRagdoll.h"
 
 namespace
@@ -226,6 +227,7 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity)
 
 void AScapegoatGuard::BeginKnockdown(const FVector& LaunchVelocity, float Duration, bool bDropSpear)
 {
+	FallCueAt = GetWorld()->GetTimeSeconds() + Duration * .20;
 	if (bDropSpear)
 	{
 		DropSpear(LaunchVelocity);
@@ -405,6 +407,14 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		const double Across = FVector::DotProduct(Displacement, SideAxis);
 		const double Floor = StandingAnchor.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.;
 		const double Lift = FMath::Clamp(Floor + .5 - GetPresentedFloorZ(), 0., 75.);
+		if (FallCueAt >= 0. && Now >= FallCueAt && (Lift > 0. || Now >= SimEndsAt))
+		{
+			if (AScapegoatGameMode* Mode = GetWorld()->GetAuthGameMode<AScapegoatGameMode>())
+			{
+				Mode->PresentGroundImpact(*this, Visual.GetSocketLocation(Pelvis));
+			}
+			FallCueAt = -1.;
+		}
 		// Move the articulated pose together when a contact kicks it outside
 		// the knockdown envelope and absorb the velocity into the boundary.
 		const FVector Correct = RagdollDirection * (FMath::Clamp(Ahead, -24., 140.) - Ahead)
@@ -439,6 +449,14 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		{
 			SimEndsAt = Now + .10;
 		}
+	}
+	if (!IsGuardRagdoll() && FallCueAt >= 0. && Now >= FallCueAt && GetCharacterMovement()->IsMovingOnGround())
+	{
+		if (AScapegoatGameMode* Mode = GetWorld()->GetAuthGameMode<AScapegoatGameMode>())
+		{
+			Mode->PresentGroundImpact(*this, GetActorLocation());
+		}
+		FallCueAt = -1.;
 	}
 	if (AnimatedGetUpAt >= 0.0 && Now >= AnimatedGetUpAt && GetCharacterMovement()->IsMovingOnGround())
 	{

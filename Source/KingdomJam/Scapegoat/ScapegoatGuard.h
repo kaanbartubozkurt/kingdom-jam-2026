@@ -60,6 +60,7 @@ private:
 	double RecoveryStartedAt = -1.0;
 	double PhysicsStandUntil = -1.0;
 	double RegripAt = -1.0;
+	double FallCueAt = -1.0;
 	double SpearReturnStartedAt = -1.0;
 	bool bRaisedRecoveryMesh = false;
 	bool bWaitingForClearance = false;

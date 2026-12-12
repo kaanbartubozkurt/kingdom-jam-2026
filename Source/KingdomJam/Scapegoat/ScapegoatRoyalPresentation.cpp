@@ -166,6 +166,7 @@ bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity)
 	RoyalSimEndsAt = Now + .62;
 	RoyalSimTimeout = Now + .94;
 	bRoyalRecoveryWaiting = false;
+	bRoyalFallCuePending = true;
 	UE_LOG(LogKingdomJam, Display, TEXT("SG-22 physical reaction at %s, planar %.0f cm/s"),
 		*From.GetLocation().ToCompactString(), Planar.Size());
 	return true;
@@ -222,6 +223,16 @@ FVector AScapegoatKing::GetRoyalGroundBodyPoint(const FVector& Observer) const
 void AScapegoatKing::UpdateRoyalPhysics()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
+	if (bRoyalFallCuePending && IsRoyalRagdoll() && Prototype)
+	{
+		const FVector Pelvis = GetMesh()->GetSocketLocation(RoyalPelvis);
+		const double Floor = RoyalStandingAnchor.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.;
+		if (Pelvis.Z < Floor + 47. || Now >= RoyalSimEndsAt)
+		{
+			bRoyalFallCuePending = false;
+			Prototype->PresentGroundImpact(*this, Pelvis);
+		}
+	}
 	if (IsRoyalRagdoll() && Now >= RoyalSimEndsAt && !FinishRoyalRagdoll(true, Now >= RoyalSimTimeout))
 	{
 		// Remain down while the body and takeoff area have no standing clearance.
@@ -238,6 +249,15 @@ void AScapegoatKing::UpdateRoyalPhysics()
 			RoyalBlendStartedAt = -1.0;
 		}
 	}
+}
+
+void AScapegoatKing::Landed(const FHitResult& Hit)
+{
+	if (Prototype && !bOnScriptedRide && GetVelocity().Z < -180.f)
+	{
+		Prototype->PresentGroundImpact(*this, Hit.ImpactPoint);
+	}
+	Super::Landed(Hit);
 }
 
 bool AScapegoatKing::FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback)

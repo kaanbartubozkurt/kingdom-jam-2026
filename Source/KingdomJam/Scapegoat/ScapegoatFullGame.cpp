@@ -513,6 +513,7 @@ void AScapegoatFullGame::ResolveLanding()
 	const bool bSafe = IsSafeLanding();
 	CatapultBurstAt = GetWorld()->GetTimeSeconds();
 	bLandingBurst = true;
+	PresentBurst(EScapegoatBurst::Fall, LandingAnchors[Aim] + FVector(0, 0, 9));
 	const FVector TowardLanding = (FlightEnd - Seat).GetSafeNormal2D();
 	PlayVisualImpact(*King, TowardLanding, bSafe ? (bFestivalSabotage ? 0.70f : 0.54f) : 1.f);
 	King->PresentRoyalAction(EScapegoatKingAction::CatapultLand);

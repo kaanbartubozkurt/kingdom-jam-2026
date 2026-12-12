@@ -358,6 +358,7 @@ void AScapegoatGameMode::UpdateGoatHeadbutt()
 	}
 	else
 	{
+		PresentBurst(EScapegoatBurst::Light, Nearest.ImpactPoint + Nearest.ImpactNormal * 4., Forward);
 		RoundAudio->PlayEffect(EScapegoatCue::Headbutt, .78f, .9f);
 		ShowFeedback(TEXT("CLONK!"), FLinearColor(0.9f, .67f, .32f));
 	}

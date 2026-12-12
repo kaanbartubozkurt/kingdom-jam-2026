@@ -51,6 +51,7 @@ public:
 	EScapegoatKingState GetDemonstrationState() const { return State; }
 
 protected:
+	virtual void Landed(const FHitResult& Hit) override;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Scapegoat|Presentation")
 	TObjectPtr<USceneComponent> PresentationRoot;
 
@@ -111,4 +112,5 @@ private:
 	double RoyalBlendStartedAt = -1.0;
 	double RoyalWalkLockedUntil = 0.0;
 	bool bRoyalRecoveryWaiting = false;
+	bool bRoyalFallCuePending = false;
 };

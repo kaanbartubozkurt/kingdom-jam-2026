@@ -24,6 +24,16 @@ enum class EScapegoatRound : uint8
 	Restarting
 };
 
+enum class EScapegoatBurst : uint8 { Light, Heavy, Fall, Fire, Quench };
+
+struct FScapegoatFeedbackBurst
+{
+	FVector Origin;
+	FVector Direction;
+	double StartedAt;
+	EScapegoatBurst Kind;
+};
+
 UENUM(BlueprintType)
 enum class EScapegoatGoatCondition : uint8
 {
@@ -79,6 +89,9 @@ public:
 	void RestartRound();
 	void LeaveForMainMenu();
 	void TryBleat();
+	void PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction = FVector::ZeroVector);
+	void PresentGroundImpact(const AActor& Character, const FVector& BodyPoint);
+	TConstArrayView<FScapegoatFeedbackBurst> GetFeedbackBursts() const { return FeedbackBursts; }
 
 	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
 	FScapegoatHeadbuttEvent OnHeadbuttImpact;
@@ -197,7 +210,7 @@ protected:
 	float HeadbuttCooldown = 0.65f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="deg"))
-	float ImpactShakeDegrees = 0.7f;
+	float ImpactShakeDegrees = 0.43f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="s"))
 	float ImpactShakeDuration = 0.13f;
@@ -209,7 +222,7 @@ protected:
 	float BondVisualDuration = 0.64f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
-	FLinearColor BondColor = FLinearColor(0.7f, 0.48f, 1.f);
+	FLinearColor BondColor = FLinearColor(0.66f, 0.28f, 1.f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hazard", meta=(ClampMin="1"))
 	float HazardDamage = 25.f;
@@ -257,6 +270,7 @@ private:
 	const AActor* FindGoatHeadbuttFocus(const FRotator& Aim) const;
 	bool bRequestedGoatPresentation = false;
 	bool bRequestedKingPresentation = false;
+	TArray<FScapegoatFeedbackBurst, TInlineAllocator<12>> FeedbackBursts;
 
 	struct FGoatHeadbutt
 	{

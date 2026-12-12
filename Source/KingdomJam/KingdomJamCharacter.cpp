@@ -176,8 +176,8 @@ bool AKingdomJamCharacter::EnableGoatPresentation()
 	CharacterMesh->SetRelativeRotation(FRotator(0, -90.f, 0));
 	CharacterMesh->SetRelativeScale3D(FVector::OneVector);
 	CharacterMesh->SetAnimInstanceClass(AnimClass);
-	GetCameraBoom()->TargetArmLength = 278.f;
-	GetCameraBoom()->SocketOffset = FVector(0, 48.f, 49.f);
+	GetCameraBoom()->TargetArmLength = 298.f;
+	GetCameraBoom()->SocketOffset = FVector(0, 60.f, 61.f);
 	GetCameraBoom()->TargetOffset = FVector(0, 0, 8.f);
 	return true;
 }

@@ -132,6 +132,7 @@ void AScapegoatFullGame::UpdateSabotage()
 	{
 		SetFireDoused(true);
 		FireDousedAt = GetWorld()->GetTimeSeconds();
+		PresentBurst(EScapegoatBurst::Quench, Brazier->GetActorLocation() + FVector(0, 0, 26), -Delta);
 		Barrel->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(SabotageTintParameter, FVector(DryBlue));
 		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.76f, 1.24f);
 		RoundAudio->PlayCrowdReaction(0.85f);

@@ -217,7 +217,8 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 	if (GetRoundState() == EScapegoatRound::Playing)
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (bFrustrationVoicePending && (Now >= FrustrationEndsAt || RoundAudio->TryPlayKingFrustration()))
+		if (bFrustrationVoicePending && (Now >= FrustrationEndsAt
+			|| (Now >= FrustrationEndsAt - 1.62 && RoundAudio->TryPlayKingFrustration())))
 		{
 			bFrustrationVoicePending = false;
 		}
@@ -350,6 +351,8 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	// One reaction per body and recipient until the body settles, plus a short shared receiver cooldown.
 	Motion.StruckActors.Add(TargetKey);
 	NextPropReactionAt.FindOrAdd(TargetKey) = Now + 0.48;
+	PresentBurst(ApproachSpeed >= 575.f ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
+		Body->GetComponentLocation() + Toward * 22., Toward);
 	if (&Target != Goat && ResolvePropCharacterHit(Target, Toward, ApproachSpeed, Body->GetOwner()))
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.75f);
@@ -785,6 +788,13 @@ void AScapegoatCourtyard::OnKingPhaseChanged()
 		if (bFireWindingUp && !WindingGuards.IsEmpty())
 		{
 			UE_LOG(LogKingdomJam, Display, TEXT("SG17 overlapping warning: fire and %d guards at %.2fs"), WindingGuards.Num(), GetElapsed());
+		}
+	}
+	else if (State == EScapegoatKingState::Demonstrate && bFireWindingUp && !bFireDoused)
+	{
+		if (const AActor* Brazier = GetBrazier())
+		{
+			PresentBurst(EScapegoatBurst::Fire, Brazier->GetActorLocation() + FVector(0, 0, 18));
 		}
 	}
 }

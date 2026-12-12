@@ -659,6 +659,8 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 		}
 		HitActors.Add(Target);
 		const bool bStrongHit = bFocusedCharacter ? bFullImpact : bFastApproach && (bFullImpact || bGuardHit);
+		PresentBurst(bStrongHit ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
+			Hit.ImpactPoint + Hit.ImpactNormal * 4., Direction);
 		bStrongKingHit |= bStrongHit && Character == King.Get();
 		if (!bFocusedCharacter && bStrongHit && Character && (Character == King.Get() || bGuardHit))
 		{
@@ -684,18 +686,16 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 
 	LastImpactAt = GetWorld()->GetTimeSeconds();
 	bLastImpactStrong = bStrongImpact;
-	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bStrongImpact ? 1.1f : (bKingLaunched ? 1.f : 0.9f),
-		bStrongImpact ? StrongImpactPitch : 1.f);
+	RoundAudio->PlayEffect(EScapegoatCue::Headbutt, bStrongImpact ? 1.12f : 0.83f,
+		bStrongImpact ? StrongImpactPitch : 1.07f);
 	if (bPropHit)
 	{
 		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.85f);
 	}
 	if (bKingLaunched)
 	{
-		if (!bStrongKingHit || !RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall))
-		{
-			RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
-		}
+		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, bStrongKingHit ? .90f : .65f,
+			bStrongKingHit ? .92f : 1.05f);
 	}
 	if ((!bReportedFocusedCharacter && bKingLaunched && bKingWasWarning) || bGuardInterrupted)
 	{
@@ -844,11 +844,12 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT bond transferred %.0f; goat health %.0f"), Actual, Goat->ScapegoatHealth);
 	LastBondTransferAt = GetWorld()->GetTimeSeconds();
 	LastBondDamage = Actual;
-	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.7f);
-	RoundAudio->PlayEffect(EScapegoatCue::GoatPain, 0.9f);
-	RoundAudio->RequestVoice(EScapegoatCue::Damage);
+	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.95f);
+	const float PainPitch = FMath::GetMappedRangeValueClamped(FVector2f(0.f, 1.f), FVector2f(.89f, 1.02f), GetHealthFraction());
+	RoundAudio->PlayEffect(EScapegoatCue::GoatPain, 0.90f, PainPitch);
+	RoundAudio->RequestBondVoice();
 	RoundAudio->ReactToBondDamage(Actual, Goat->ScapegoatHealth <= 0.f);
-	ShowFeedback(FString::Printf(TEXT("BOND DAMAGE  -%.0f HP"), Actual), FLinearColor(1.f, 0.26f, 0.16f));
+	ShowFeedback(FString::Printf(TEXT("BOND DAMAGE  -%.0f HP"), Actual), BondColor);
 	if (Goat->ScapegoatHealth <= 0.f)
 	{
 		FinishRound(EScapegoatRound::Defeat);
@@ -884,6 +885,39 @@ void AScapegoatGameMode::ShowFeedback(const FString& Message, const FLinearColor
 	FeedbackEndsAt = GetWorld()->GetTimeSeconds() + 1.8;
 }
 
+void AScapegoatGameMode::PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction)
+{
+	if (RoundState != EScapegoatRound::Playing)
+	{
+		return;
+	}
+	constexpr int32 MaxBursts = 12;
+	if (FeedbackBursts.Num() == MaxBursts)
+	{
+		FeedbackBursts.RemoveAt(0, 1, EAllowShrinking::No);
+	}
+	FeedbackBursts.Add({Origin, Direction.GetSafeNormal2D(), GetWorld()->GetTimeSeconds(), Kind});
+}
+
+void AScapegoatGameMode::PresentGroundImpact(const AActor& Character, const FVector& BodyPoint)
+{
+	if (RoundState != EScapegoatRound::Playing)
+	{
+		return;
+	}
+	FHitResult Floor;
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatFallDust), false, &Character);
+	if (GetWorld()->LineTraceSingleByObjectType(Floor, BodyPoint + FVector(0, 0, 20), BodyPoint - FVector(0, 0, 180),
+		FCollisionObjectQueryParams(ECC_WorldStatic), Query) && Floor.ImpactNormal.Z > .65)
+	{
+		PresentBurst(EScapegoatBurst::Fall, Floor.ImpactPoint + FVector(0, 0, 3));
+		if (&Character == King.Get())
+		{
+			RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall, .78f);
+		}
+	}
+}
+
 void AScapegoatGameMode::RestartRound()
 {
 	FString ArenaOptions = GetArenaOptions();
@@ -909,6 +943,7 @@ void AScapegoatGameMode::PresentKingVoice(EScapegoatCue Cue)
 	case EScapegoatCue::Intro:
 	case EScapegoatCue::Guards:
 	case EScapegoatCue::FinalBeat:
+	case EScapegoatCue::Damage:
 		King->PresentRoyalAction(EScapegoatKingAction::Speech);
 		break;
 	case EScapegoatCue::Insult:

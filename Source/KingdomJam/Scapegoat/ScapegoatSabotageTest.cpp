@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Algo/AnyOf.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -10,11 +11,17 @@
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
+#include "HAL/FileManager.h"
 #include "InputKeyEventArgs.h"
 #include "KingdomJamCharacter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
 #include "ScapegoatKing.h"
+#include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScapegoatSabotageTest, "Scapegoat.Sabotage",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
@@ -44,7 +51,14 @@ namespace
 		}
 
 	private:
-		enum class EStep { Restart, Toast, Water, Cover, VerifyCover, Bleat, FireDay, Chaos, VerifyDouse, ResolveGuard, Reset };
+		enum class EStep { Restart, Toast, FeelFire, Water, FeelQuench, Cover, VerifyCover, Bleat, FireDay, Chaos, VerifyDouse, ResolveGuard, Reset };
+
+		static void CaptureFeel(const TCHAR* Filename)
+		{
+			const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG25A/Evidence"));
+			IFileManager::Get().MakeDirectory(*Dir, true);
+			FScreenshotRequest::RequestScreenshot(Dir / Filename, false, false);
+		}
 
 		static void Tap(APlayerController& Controller, const FKey& Key)
 		{
@@ -130,6 +144,35 @@ namespace
 					Test.TestTrue(TEXT("A real headbutt spoils the toast during the opening"),
 						Elapsed < 5.0 && Mode->IsKingFrustrated() && Goat->GetScapegoatHealth() == 100.f);
 					NextHit = Elapsed + 0.8;
+					if (bFeelCapture)
+					{
+						World.GetWorldSettings()->SetTimeDilation(5.f);
+						Step = EStep::FeelFire;
+					}
+					else
+					{
+						Step = EStep::Water;
+					}
+				}
+				break;
+			case EStep::FeelFire:
+				if (Mode->GetFestivalDay() == 3 && !bPlacedFire)
+				{
+					bPlacedFire = true;
+					World.GetWorldSettings()->SetTimeDilation(1.f);
+					const FVector Fire = Brazier->GetActorLocation();
+					AScapegoatKing* King = const_cast<AScapegoatKing*>(Mode->GetKing());
+					King->SetActorLocation(FVector(Fire.X, Fire.Y, 91), false, nullptr, ETeleportType::TeleportPhysics);
+					King->GetCharacterMovement()->StopMovementImmediately();
+					PlaceGoat(*Goat, *Controller, Fire - FVector(0, 340, 0), FVector::RightVector);
+				}
+				if (Algo::AnyOf(Mode->GetFeedbackBursts(), [&](const FScapegoatFeedbackBurst& Burst)
+				{
+					return Burst.Kind == EScapegoatBurst::Fire && World.GetTimeSeconds() - Burst.StartedAt > .12;
+				}))
+				{
+					CaptureFeel(TEXT("05-fire-burst.png"));
+					NextHit = Elapsed + .6;
 					Step = EStep::Water;
 				}
 				break;
@@ -143,11 +186,36 @@ namespace
 				{
 					FVector Origin;
 					float Progress = 0.f;
-					Test.TestTrue(TEXT("A physical barrel douses the fire before the king's demonstration"),
-						Elapsed < 55.0 && Mode->GetSteam(Origin, Progress) && Progress < 1.f);
-					Step = EStep::Cover;
+					Test.TestTrue(TEXT("A physical barrel douses the brazier and starts steam"),
+						(bFeelCapture || Elapsed < 55.0) && Mode->GetSteam(Origin, Progress) && Progress < 1.f);
+					if (bFeelCapture)
+					{
+						Test.TestTrue(TEXT("Water and steam use the same successful douse event"),
+							Algo::AnyOf(Mode->GetFeedbackBursts(), [](const FScapegoatFeedbackBurst& Burst)
+							{
+								return Burst.Kind == EScapegoatBurst::Quench;
+							}));
+						NextHit = Elapsed + .16;
+						Step = EStep::FeelQuench;
+					}
+					else
+					{
+						Step = EStep::Cover;
+					}
 				}
 				break;
+			case EStep::FeelQuench:
+				if (!bCapturedQuench && Elapsed >= NextHit)
+				{
+					bCapturedQuench = true;
+					CaptureFeel(TEXT("06-water-splash.png"));
+				}
+				if (!bCapturedSteam && Elapsed >= NextHit + .24)
+				{
+					bCapturedSteam = true;
+					CaptureFeel(TEXT("07-steam.png"));
+				}
+				return Elapsed >= NextHit + .39;
 			case EStep::Cover:
 				if (Mode->IsGuardWindingUp(Guard))
 				{
@@ -256,6 +324,7 @@ namespace
 
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds() + 70.0;
+		const bool bFeelCapture = FParse::Param(FCommandLine::Get(), TEXT("SG25Capture"));
 		EStep Step = EStep::Restart;
 		TWeakObjectPtr<AScapegoatFullGame> PreviousMode;
 		TWeakObjectPtr<AStaticMeshActor> Cover;
@@ -270,6 +339,9 @@ namespace
 		bool bHitToast = false;
 		bool bSawBleat = false;
 		bool bSampledFire = false;
+		bool bPlacedFire = false;
+		bool bCapturedQuench = false;
+		bool bCapturedSteam = false;
 	};
 }
 

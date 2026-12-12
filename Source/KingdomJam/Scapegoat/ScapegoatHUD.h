@@ -7,6 +7,8 @@
 #include "ScapegoatHUD.generated.h"
 
 class SWidget;
+class AScapegoatGameMode;
+class UTexture2D;
 
 UCLASS()
 class AScapegoatMenuMode : public AGameModeBase
@@ -45,7 +47,12 @@ private:
 	void DrawFestivalStatus(const class AScapegoatFullGame& Festival, float Scale);
 	void DrawFestivalHint(const class AScapegoatFullGame& Festival, float Scale);
 	void DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage, const FLinearColor& Color, float Scale);
+	void DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Scale);
+	void DrawSoftParticle(const FVector& Position, float Radius, const FLinearColor& Tint);
 	void DrawCatapultEffects(const class AScapegoatFullGame& Full, float Scale);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> FeedbackBrush;
 
 	TSharedPtr<SWidget> ScreenWidget;
 	EScapegoatScreen ActiveScreen = EScapegoatScreen::None;

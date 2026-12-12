@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Algo/AnyOf.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -85,6 +86,16 @@ namespace ScapegoatGuardFixtures
 			if (bCapture)
 			{
 				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG23A/Evidence"));
+				IFileManager::Get().MakeDirectory(*Dir, true);
+				FScreenshotRequest::RequestScreenshot(Dir / Filename, false, false);
+			}
+		}
+
+		void CaptureFeel(const TCHAR* Filename) const
+		{
+			if (bFeelCapture)
+			{
+				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG25A/Evidence"));
 				IFileManager::Get().MakeDirectory(*Dir, true);
 				FScreenshotRequest::RequestScreenshot(Dir / Filename, false, false);
 			}
@@ -252,6 +263,12 @@ namespace ScapegoatGuardFixtures
 					bSampled = true;
 					Test.TestTrue(TEXT("Light horn contact animates without dropping the spear"),
 						!Mode->IsCharacterDown(*Guard) && !Guard->IsSpearLoose());
+					Test.TestTrue(TEXT("A light contact has a presentation cue"),
+						Algo::AnyOf(Mode->GetFeedbackBursts(), [](const FScapegoatFeedbackBurst& Burst)
+						{
+							return Burst.Kind == EScapegoatBurst::Light;
+						}));
+					CaptureFeel(TEXT("01-light-contact.png"));
 				}
 				if (Age > .75)
 				{
@@ -332,7 +349,22 @@ namespace ScapegoatGuardFixtures
 							break;
 						}
 						Capture(TEXT("06-ragdoll-and-spear.png"));
+						Test.TestTrue(TEXT("A heavy contact has its own presentation cue"),
+							Algo::AnyOf(Mode->GetFeedbackBursts(), [](const FScapegoatFeedbackBurst& Burst)
+							{
+								return Burst.Kind == EScapegoatBurst::Heavy;
+							}));
+						CaptureFeel(TEXT("02-heavy-contact.png"));
 					}
+				}
+				if (Stage == EStage::Heavy && bSampled && SinceHit > .25 && !bCapturedFall
+					&& Algo::AnyOf(Mode->GetFeedbackBursts(), [](const FScapegoatFeedbackBurst& Burst)
+					{
+						return Burst.Kind == EScapegoatBurst::Fall;
+					}))
+				{
+					bCapturedFall = true;
+					CaptureFeel(TEXT("03-fall-dust.png"));
 				}
 				if (Stage == EStage::Heavy && FiredAt >= 0. && SinceHit > .30 && !Wall.IsValid() && !bRemovedCeiling)
 				{
@@ -383,6 +415,7 @@ namespace ScapegoatGuardFixtures
 					if (!bCovered)
 					{
 						Test.TestTrue(TEXT("One spear returns visibly before reattaching"), ReturnFrames >= 6);
+						Test.TestTrue(TEXT("A heavy fall creates a ground contact cue"), bCapturedFall);
 					}
 					Test.TestEqual(TEXT("Guard and loose spear impact transfer zero bond damage"), Goat->GetScapegoatHealth(), Health);
 					CheckGrip(*Guard);
@@ -401,7 +434,17 @@ namespace ScapegoatGuardFixtures
 					const FVector Station = Mode->GetHazardLocation();
 					Place(King, FVector(Station.X, Station.Y, 91), 0.f);
 					Place(*Guard, FVector(Station.X, Station.Y + 171, 93), -90.f);
-					Place(*Goat, FVector(Station.X - 330, Station.Y + 240, 52), 0.f);
+					if (bFeelCapture)
+					{
+						const FVector Offset(330, -215, 0);
+						const FRotator TowardDuel = (-Offset).Rotation();
+						Place(*Goat, FVector(Station.X, Station.Y, 52) + Offset, TowardDuel.Yaw);
+						Controller->SetControlRotation(TowardDuel);
+					}
+					else
+					{
+						Place(*Goat, FVector(Station.X - 330, Station.Y + 240, 52), 0.f);
+					}
 					Health = Goat->GetScapegoatHealth();
 					HitCount = Audio.GetEffectCount(EScapegoatCue::BondTransfer);
 					View(Guard->GetActorLocation() + FVector(0, -85, 10), FVector(470, -175, 120));
@@ -426,12 +469,13 @@ namespace ScapegoatGuardFixtures
 					Test.TestTrue(TEXT("Existing strike resolves at the warning boundary"),
 						FMath::Abs(Age - King.GetWarningDuration()) < .075);
 					Test.TestTrue(TEXT("Exactly one original guard strike transfers damage"),
-						Audio.GetEffectCount(EScapegoatCue::BondTransfer) - HitCount == 1 && Goat->GetScapegoatHealth() < Health);
+						Audio.GetEffectCount(EScapegoatCue::BondTransfer) - HitCount == 1 && Goat->GetScapegoatHealth() == Health - 11.f);
 					CheckGrip(*Guard);
 				}
-				if (FiredAt >= 0. && Now - FiredAt > .045)
+				if (FiredAt >= 0. && Now - FiredAt > (bFeelCapture ? .12 : .045))
 				{
 					Capture(TEXT("05-attack.png"));
+					CaptureFeel(TEXT("04-damage-bond.png"));
 					Advance(EStage::Restart, Now);
 				}
 				break;
@@ -456,6 +500,7 @@ namespace ScapegoatGuardFixtures
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds() + 85.;
 		const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("SG23Capture"));
+		const bool bFeelCapture = FParse::Param(FCommandLine::Get(), TEXT("SG25Capture"));
 		TWeakObjectPtr<AScapegoatFullGame> PreviousRound;
 		TWeakObjectPtr<const UCapsuleComponent> PreviousSpear;
 		TWeakObjectPtr<ACameraActor> Camera;
@@ -472,6 +517,7 @@ namespace ScapegoatGuardFixtures
 		int32 HitCount = 0;
 		bool bSampled = false;
 		bool bRecovery = false;
+		bool bCapturedFall = false;
 		bool bBounded = true;
 		bool bRemovedCeiling = false;
 	};
