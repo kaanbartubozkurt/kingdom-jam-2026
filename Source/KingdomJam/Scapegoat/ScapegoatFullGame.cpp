@@ -11,6 +11,7 @@
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatFestivalVfx.h"
+#include "ScapegoatGuard.h"
 #include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
 #include "ScapegoatKingAnimation.h"
@@ -21,6 +22,8 @@ namespace
 	const FName DevBCourtyardMap(TEXT("/Game/Scapegoat/Maps/L_Courtyard"));
 	constexpr TCHAR DevBCourtyardOption[] = TEXT("SG29A");
 	constexpr TCHAR IntentionalPropLayoutOption[] = TEXT("SG30B");
+	constexpr TCHAR FestivalDepthOption[] = TEXT("SG33");
+	constexpr double FinalePressureSeconds = 4.0;
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
 	constexpr float ControlTravel = 19.f;
@@ -70,6 +73,8 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 		&& UGameplayStatics::HasOption(Options, IntentionalPropLayoutOption);
 	bOrganicFestival = bFocusedHeadbutt && bFestivalSabotage && UGameplayStatics::HasOption(Options, TEXT("SG28Organic"));
 	bComedyPhysics = bUseSkeletalGuards && UGameplayStatics::HasOption(Options, TEXT("SG28Comedy"));
+	bFestivalDepth = bIntentionalPropLayout && bComedyPhysics
+		&& UGameplayStatics::HasOption(Options, FestivalDepthOption);
 	if (bComedyPhysics)
 	{
 		ComedyStrength = ReadBoundedTuning(Options, TEXT("SG28Heavy"), ComedyStrength, 1.4f, 1.7f);
@@ -165,6 +170,11 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	{
 		Options.AppendChar(TEXT('?'));
 		Options.Append(IntentionalPropLayoutOption);
+	}
+	if (bFestivalDepth)
+	{
+		Options.AppendChar(TEXT('?'));
+		Options.Append(FestivalDepthOption);
 	}
 	Options += bBleatDistraction ? TEXT("") : TEXT("?SG15NoBleat");
 	Options += bPropChainReactions ? TEXT("") : TEXT("?SG15ClassicProps");
@@ -347,6 +357,11 @@ void AScapegoatFullGame::UpdateGuards()
 		UE_LOG(LogKingdomJam, Display, TEXT("SG08 phase %.2fs: CATAPULT FINALE"), Now);
 	}
 
+	if (bFestivalDepth && Stage != EScapegoatFinaleStage::Ending)
+	{
+		UpdateFinaleGuards();
+	}
+
 	// Absolute phase boundaries remain authoritative when an encounter was missed or delayed.
 	if (Now >= EndingStartsAt && Stage != EScapegoatFinaleStage::Ending)
 	{
@@ -424,6 +439,74 @@ void AScapegoatFullGame::UpdateGuards()
 	}
 	default:
 		break;
+	}
+}
+
+bool AScapegoatFullGame::IsFinaleGuardPressuring() const
+{
+	return bFestivalDepth && Stage == EScapegoatFinaleStage::Aiming && IsValid(Guard)
+		&& !bFinaleGuardDrivenOff && GetElapsed() < StageStartedAt + FinalePressureSeconds;
+}
+
+bool AScapegoatFullGame::CanDistractGuard(const ACharacter& Attacker) const
+{
+	return Super::CanDistractGuard(Attacker) || (&Attacker == Guard.Get() && IsFinaleGuardPressuring());
+}
+
+void AScapegoatFullGame::OnGuardDisrupted(const ACharacter& Attacker)
+{
+	if (&Attacker == Guard.Get() && IsFinaleGuardPressuring())
+	{
+		bFinaleGuardDrivenOff = true;
+		UE_LOG(LogKingdomJam, Display, TEXT("SG33 finale guard driven off at %.2fs"), GetElapsed());
+	}
+}
+
+void AScapegoatFullGame::UpdateFinaleGuards()
+{
+	const bool bCanPressure = Stage == EScapegoatFinaleStage::Approach || Stage == EScapegoatFinaleStage::Boarding
+		|| IsFinaleGuardPressuring();
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(Index == 0 ? Guard.Get() : PatrolGuard.Get());
+		const AActor* Lever = GetAimControl(Index == 0 ? 1 : 0);
+		if (!IsValid(Skeletal) || !Lever || IsCharacterDown(*Skeletal) || IsGuardDistracted(*Skeletal)
+			|| !Skeletal->GetCharacterMovement()->IsMovingOnGround())
+		{
+			continue;
+		}
+		// Use the outer approaches. Keep the centre route and the lever itself clear.
+		const FVector Goal = Lever->GetActorLocation() + (Index != 0 ? FVector(-125, -375, 0)
+			: bCanPressure ? FVector(95, -115, 0) : FVector(150, -440, 0));
+		const FVector Position = Skeletal->GetActorLocation();
+		const FVector Delta = Goal - Position;
+		const bool bPressure = Index == 0 && bCanPressure;
+		if (Delta.SizeSquared2D() <= FMath::Square(52.f))
+		{
+			if (bPressure)
+			{
+				Skeletal->FaceBetweenAttacks(Goat->GetActorLocation() - Position);
+			}
+			continue;
+		}
+		const UCapsuleComponent& Capsule = *Skeletal->GetCapsuleComponent();
+		const FCollisionShape Shape = FCollisionShape::MakeCapsule(Capsule.GetScaledCapsuleRadius() - 2.f,
+			Capsule.GetScaledCapsuleHalfHeight() - 3.f);
+		const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatFinaleGuard), false, Skeletal);
+		const FCollisionResponseParams Responses(Capsule.GetCollisionResponseToChannels());
+		const FVector Start = Position + FVector(0, 0, 4);
+		const FVector Heading = Delta.GetSafeNormal2D();
+		for (const float Angle : { 0.f, 55.f, -55.f, 90.f, -90.f })
+		{
+			const FVector Travel = Heading.RotateAngleAxis(Angle, FVector::UpVector);
+			if (!GetWorld()->SweepTestByChannel(Start, Start + Travel * 78., FQuat::Identity,
+				Capsule.GetCollisionObjectType(), Shape, Query, Responses))
+			{
+				Skeletal->FaceBetweenAttacks(Travel * 100.);
+				Skeletal->AddMovementInput(Travel, bPressure ? .55f : .85f);
+				break;
+			}
+		}
 	}
 }
 
@@ -650,6 +733,11 @@ FString AScapegoatFullGame::GetFinaleStatus() const
 	case EScapegoatFinaleStage::Approach: return TEXT("THE KING IS HEADING TO THE CATAPULT");
 	case EScapegoatFinaleStage::Boarding: return TEXT("THE KING IS BOARDING");
 	case EScapegoatFinaleStage::Aiming:
+		if (bFestivalDepth && !IsSafeLanding())
+		{
+			return FString::Printf(TEXT("%s STONE / -%.0f HP / LAUNCH IN %.1fs"), AimNames[Aim],
+				UnsafeLandingDamage, FMath::Max(0.0, StageEndsAt - GetElapsed()));
+		}
 		return FString::Printf(TEXT("%s / %s / LAUNCH IN %.1fs"), AimNames[Aim],
 			IsSafeLanding() ? TEXT("SAFE HAY") : TEXT("UNSAFE"), FMath::Max(0.0, StageEndsAt - GetElapsed()));
 	case EScapegoatFinaleStage::Flight: return FString::Printf(TEXT("KING IN FLIGHT / %s"), AimNames[Aim]);

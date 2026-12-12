@@ -406,12 +406,19 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 	using namespace ScapegoatPalette;
 	const double DayTime = Festival.GetDayElapsed();
 	const bool bOrganic = Festival.UsesOrganicFestival();
+	const bool bDepth = Festival.UsesFestivalDepth();
 	const TCHAR* Key = nullptr;
 	const TCHAR* Hint = nullptr;
 	switch (Festival.GetFestivalDay())
 	{
 	case 1:
-		if (DayTime < 5.0)
+		if (const AActor* Focus = bDepth ? Festival.GetHeadbuttFocus() : nullptr;
+			Focus && Focus->ActorHasTag(TEXT("ScapegoatDominoLead")))
+		{
+			Key = TEXT("SHIFT / LEFT MOUSE");
+			Hint = TEXT("Line up both crates. Sprint into the lead crate.");
+		}
+		else if (DayTime < 5.0)
 		{
 			Key = TEXT("THE BOND");
 			Hint = TEXT("The king's wounds pass to you.");
@@ -424,7 +431,8 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 		else if (DayTime < 14.0)
 		{
 			Key = TEXT("LEFT MOUSE");
-			Hint = Festival.WasCeremonySpoiled() ? TEXT("Sprint for a stronger headbutt.")
+			Hint = Festival.WasCeremonySpoiled() ? (bDepth ? TEXT("Stage water, cover or crates for later acts.")
+				: TEXT("Sprint for a stronger headbutt."))
 				: bOrganic ? TEXT("Scatter the toast with a prop or a headbutt.") : TEXT("Sprint and headbutt to scatter the royal toast.");
 		}
 		break;
@@ -432,7 +440,7 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 		if (DayTime < 5.0)
 		{
 			Key = TEXT("LEFT MOUSE  /  Q");
-			Hint = bOrganic ? TEXT("Interrupt the guard, or shove cover into the strike path.")
+			Hint = (bOrganic || bDepth) ? TEXT("Interrupt the guard, or shove cover into the strike path.")
 				: TEXT("Headbutt or bleat to interrupt a guard.");
 		}
 		break;
@@ -440,10 +448,27 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 		if (DayTime < 5.0 && !Festival.IsFireDoused())
 		{
 			Key = TEXT("LEFT MOUSE");
-			Hint = bOrganic ? TEXT("Shove the king clear or send either barrel into the fire.")
+			Hint = bDepth ? TEXT("Send water into the fire, or shove the king clear.")
+				: bOrganic ? TEXT("Shove the king clear or send either barrel into the fire.")
 				: TEXT("Headbutt the blue water barrel into the brazier.");
 		}
 		break;
+	case 4:
+		if (bDepth && DayTime < 5.0)
+		{
+			Key = TEXT("ROYAL CHAOS");
+			Hint = TEXT("Use the spare barrel or send crates into a guard.");
+		}
+		break;
+	}
+	FString Reprieve;
+	if (bDepth && Festival.GetFestivalDay() >= 2 && Festival.GetFestivalDay() <= 4
+		&& !Festival.IsFireDoused() && Festival.GetFestivalReprieveRemaining() > 0.1)
+	{
+		Key = TEXT("BREATHING ROOM");
+		Reprieve = FString::Printf(TEXT("%.1fs before the next warning. Stage a prop."),
+			Festival.GetFestivalReprieveRemaining());
+		Hint = *Reprieve;
 	}
 	if (!Hint)
 	{
@@ -835,8 +860,14 @@ void AScapegoatHUD::DrawHUD()
 		const bool bLastHit = Finale == EScapegoatFinaleStage::Ending && !Full->HasFinalHeadbutt();
 		if (bCandidate && (bAim || bLastHit))
 		{
-			CenterText(bAim ? TEXT("Headbutt a lever to aim for the hay") : TEXT("Give the king one last headbutt"),
-				CenterX, Margin + 29.f * S, Cream, .9f);
+			const TCHAR* AimHelp = !Full->UsesFestivalDepth() ? TEXT("Headbutt a lever to aim for the hay")
+				: Full->IsSafeLanding() ? TEXT("Hay selected. Hold the aim.")
+				: Full->GetSelectedLanding() == 0 ? TEXT("Headbutt RIGHT once for hay") : TEXT("Headbutt LEFT once for hay");
+			CenterText(bAim ? AimHelp : TEXT("Give the king one last headbutt"), CenterX, Margin + 29.f * S, Cream, .9f);
+			if (bAim && Full->IsFinaleGuardPressuring())
+			{
+				CenterText(TEXT("Guard closing in  /  Q to distract"), CenterX, Margin + 61.f * S, Cream, .82f);
+			}
 		}
 		else if (!bCandidate)
 		{

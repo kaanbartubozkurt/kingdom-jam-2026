@@ -70,6 +70,7 @@ public:
 	bool HasFinalHeadbutt() const { return bFinalHeadbutt; }
 	float GetAimFraction() const;
 	FString GetFinaleStatus() const;
+	bool IsFinaleGuardPressuring() const;
 	const AActor* GetAimControl(int32 Index) const;
 	const AActor* GetLandingMarker(int32 Index) const;
 	float GetFlightProgress() const;
@@ -88,6 +89,8 @@ protected:
 	virtual void SpawnArena() override;
 	virtual void UpdateGuards() override;
 	virtual bool TryHeadbuttInteraction(AActor& Target) override;
+	virtual bool CanDistractGuard(const ACharacter& Attacker) const override;
+	virtual void OnGuardDisrupted(const ACharacter& Attacker) override;
 	virtual void OnKingHeadbutted(bool bLaunched) override;
 	virtual double GetCombinedEndTime() const override { return CatapultStartsAt; }
 	virtual FName GetArenaMap() const override;
@@ -206,6 +209,7 @@ private:
 	void RefreshAim();
 	void BeginBoarding(double Now, bool bAssisted);
 	void BeginAim(double Now);
+	void UpdateFinaleGuards();
 	void BeginFlight(double Now);
 	void ResolveLanding();
 	void BeginEnding();
@@ -252,6 +256,7 @@ private:
 	double StageEndsAt = 0.0;
 	int32 Aim = 0;
 	bool bFinalHeadbutt = false;
+	bool bFinaleGuardDrivenOff = false;
 	EScapegoatFinaleStage Stage = EScapegoatFinaleStage::Dormant;
 	TArray<FFestivalSet> FestivalSets;
 	int32 FestivalDay = 0;

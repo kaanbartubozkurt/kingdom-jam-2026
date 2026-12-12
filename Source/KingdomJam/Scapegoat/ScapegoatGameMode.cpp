@@ -852,6 +852,21 @@ void AScapegoatGameMode::OnKingPhaseChanged()
 	}
 }
 
+float AScapegoatGameMode::RestoreGoatHealth(float Amount)
+{
+	if (RoundState != EScapegoatRound::Playing || !IsValid(Goat) || Amount <= 0.f)
+	{
+		return 0.f;
+	}
+	const float Restored = FMath::Min(Amount, FMath::Max(0.f, StartingHealth - Goat->ScapegoatHealth));
+	if (Restored > 0.f)
+	{
+		Goat->ScapegoatHealth += Restored;
+		OnGoatHealthChanged.Broadcast(GetHealthFraction(), GetGoatCondition());
+	}
+	return Restored;
+}
+
 float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float Amount,
 	const AController* EventInstigator, const AActor* Causer)
 {

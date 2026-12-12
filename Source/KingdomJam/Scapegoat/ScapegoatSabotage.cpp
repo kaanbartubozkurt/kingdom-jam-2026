@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "KingdomJam.h"
 #include "ScapegoatAudio.h"
 
@@ -134,7 +135,15 @@ void AScapegoatFullGame::UpdateSabotage()
 				bCeremonySpoiled = true;
 				NoteKingSetback(TEXT("the royal toast"));
 				RoundAudio->PlayCrowdReaction(0.9f);
-				ShowFeedback(TEXT("THE ROYAL TOAST IS TOAST"), GobletGold);
+				if (bFestivalDepth)
+				{
+					DelayDuelForSpoiledToast();
+					ShowFeedback(TEXT("TOAST RUINED! DUEL DELAYED"), GobletGold);
+				}
+				else
+				{
+					ShowFeedback(TEXT("THE ROYAL TOAST IS TOAST"), GobletGold);
+				}
 				UE_LOG(LogKingdomJam, Display, TEXT("SG17 royal toast spoiled by a displaced prop at %.2fs"), GetElapsed());
 				break;
 			}
@@ -152,6 +161,10 @@ void AScapegoatFullGame::UpdateSabotage()
 		ShowFeedback(TEXT("THE BRAZIER IS LIT FOR ROYAL CHAOS"), GobletGold);
 	}
 
+	if (bFestivalDepth && (FestivalDay < 3 || FestivalDay > 4))
+	{
+		return;
+	}
 	const AActor* Brazier = GetBrazier();
 	if (IsFireDoused() || !IsValid(Brazier))
 	{
@@ -185,7 +198,19 @@ void AScapegoatFullGame::UpdateSabotage()
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::FireExtinguish, Brazier->GetActorLocation(), .56f);
 		RoundAudio->PlayCrowdReaction(0.85f);
 		NoteKingSetback(TEXT("a flooded brazier"));
-		ShowFeedback(TEXT("BRAZIER OUT!"), WaterBlue);
+		if (bFestivalDepth)
+		{
+			const bool bGuardWarning = (IsValid(Guard) && IsGuardWindingUp(*Guard))
+				|| (IsValid(PatrolGuard) && IsGuardWindingUp(*PatrolGuard));
+			const float Restored = RecordFestivalSave(EScapegoatFestivalSave::Douse, !bGuardWarning);
+			const FString Reward = Restored > 0.f ? FString::Printf(TEXT("BRAZIER OUT! +%.0f HP"), Restored)
+				: FestivalDay == 3 ? TEXT("BRAZIER OUT UNTIL ROYAL CHAOS") : TEXT("BRAZIER OUT FOR GOOD");
+			ShowFeedback(Reward, WaterBlue);
+		}
+		else
+		{
+			ShowFeedback(TEXT("BRAZIER OUT!"), WaterBlue);
+		}
 		UE_LOG(LogKingdomJam, Display, TEXT("SG17 water barrel doused the brazier at %.2fs on Day %d; guards remain independent"),
 			GetElapsed(), FestivalDay);
 		return;
