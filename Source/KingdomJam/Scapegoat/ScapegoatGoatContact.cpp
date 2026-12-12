@@ -114,9 +114,11 @@ const AActor* AScapegoatGameMode::FindGoatHeadbuttFocus(const FRotator& Aim) con
 		? FMath::Min(HeadbuttLungeDistance, 90.f) : 0.f;
 	const FVector Origin = Goat->GetActorLocation();
 	FHitResult Nearest;
-	for (const float Lateral : { -17.f, 0.f, 17.f })
+	// The lowered muzzle can meet props such as the toast table below the horn lanes.
+	const FVector2D ProbeOffsets[] = { { -17.f, 19.f }, { 0.f, 8.f }, { 17.f, 19.f }, { 0.f, -10.f } };
+	for (const FVector2D& Offset : ProbeOffsets)
 	{
-		const FVector Line = Origin + Right * Lateral + FVector(0, 0, Lateral == 0 ? 8.f : 19.f);
+		const FVector Line = Origin + Right * Offset.X + FVector(0, 0, Offset.Y);
 		FHitResult Hit;
 		if (TraceContact(*GetWorld(), *Goat, Line + Forward * 46.f,
 			Line + Forward * FMath::Min(HeadbuttRange, 73.f + Lunge), Forward, 7.f, Hit)

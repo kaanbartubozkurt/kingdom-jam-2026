@@ -1,4 +1,4 @@
-#include "ScapegoatPlayground.h"
+#include "ScapegoatCourtyard.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -12,22 +12,32 @@ namespace
 {
 	const FLinearColor CleanImpact(0.39f, 0.97f, 0.77f);
 	const FLinearColor BracedImpact(0.98f, 0.69f, 0.20f);
+	const FLinearColor RelayColor(0.38f, 0.96f, 0.78f);
 	constexpr float MinimumRunout = 78.f;
 }
 
-bool AScapegoatPlayground::IsCharacterDown(const ACharacter& Character) const
+void AScapegoatCourtyard::ConfigureDynamicImpacts()
+{
+	HeadbuttRadius = 42.f;
+	ImpactDirectionBlend = 0.18f;
+	MaxMomentumPropImpulse = 2050.f;
+	PropImpulseLift = 0.10f;
+	bShowPropRelay = true;
+}
+
+bool AScapegoatCourtyard::IsCharacterDown(const ACharacter& Character) const
 {
 	const FRecovery* State = Recovery.Find(&Character);
 	return State && GetWorld()->GetTimeSeconds() < State->DownUntil;
 }
 
-bool AScapegoatPlayground::IsCharacterBraced(const ACharacter& Character) const
+bool AScapegoatCourtyard::IsCharacterBraced(const ACharacter& Character) const
 {
 	const FRecovery* State = Recovery.Find(&Character);
 	return State && GetWorld()->GetTimeSeconds() < State->BracedUntil;
 }
 
-bool AScapegoatPlayground::ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction,
+bool AScapegoatCourtyard::ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction,
 	float ClosingSpeed, float Alignment, bool& bGuardInterrupted)
 {
 	const float Directness = FMath::GetMappedRangeValueClamped(FVector2f(0.74f, 1.f), FVector2f(0.32f, 1.f), Alignment);
@@ -36,9 +46,9 @@ bool AScapegoatPlayground::ResolveFocusedCharacterHit(ACharacter& Target, const 
 	return ResolveDynamicHit(Target, Direction, Power, Goat, !bGlancing || Power >= 350.f, true, bGuardInterrupted, bGlancing);
 }
 
-bool AScapegoatPlayground::ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop)
+bool AScapegoatCourtyard::ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop)
 {
-	if (!bFocusedHeadbutt)
+	if (!bFocusedHeadbutt || (&Target == King.Get() && DrivesKingForSequence()))
 	{
 		return false;
 	}
@@ -54,7 +64,7 @@ bool AScapegoatPlayground::ResolvePropCharacterHit(ACharacter& Target, const FVe
 	return true;
 }
 
-bool AScapegoatPlayground::ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, const AActor* Source,
+bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, const AActor* Source,
 	bool bCanInterrupt, bool bCanRelay, bool& bInterrupted, bool bGlancing)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -66,7 +76,7 @@ bool AScapegoatPlayground::ResolveDynamicHit(ACharacter& Target, const FVector& 
 		return false;
 	}
 
-	const bool bGuard = GetGuardIndex(Target) != INDEX_NONE;
+	const bool bGuard = &Target == Guard.Get() || &Target == PatrolGuard.Get();
 	const bool bGuardRelay = Source == Guard.Get() || Source == PatrolGuard.Get();
 	const float TransferScale = bGuardRelay ? 0.64f : 1.f;
 	bInterrupted = bGuard && bCanInterrupt && TryInterruptGuard(Target);
@@ -119,7 +129,7 @@ bool AScapegoatPlayground::ResolveDynamicHit(ACharacter& Target, const FVector& 
 	{
 		if (bCanRelay && bGuard)
 		{
-			GuardFlights.Add({ &Target, Target.GetActorLocation(), Now });
+			TrackGuardFlight(Target);
 		}
 		Target.LaunchCharacter(Direction * Speed + FVector(0.f, 0.f, Lift), true, true);
 	}
@@ -127,5 +137,86 @@ bool AScapegoatPlayground::ResolveDynamicHit(ACharacter& Target, const FVector& 
 	ShowFeedback(bChecked ? TEXT("IMPACT CHECKED BY COVER") : bInterrupted ? TEXT("GUARD DOWN!  STRIKE STOPPED") : TEXT("KNOCKDOWN!"), CleanImpact);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG20 knockdown: %s, closing power %.0f, runout %.0f cm, shove %.0f cm/s, lift %.0f cm/s, checked=%d"),
 		*Target.GetName(), Power, Runout, bChecked ? FMath::Min(Speed, 225.f) : Speed, Lift, bChecked);
+	return true;
+}
+
+void AScapegoatCourtyard::TrackGuardFlight(ACharacter& GuardTarget)
+{
+	GuardFlights.Add({ &GuardTarget, GuardTarget.GetActorLocation(), GetWorld()->GetTimeSeconds() });
+}
+
+void AScapegoatCourtyard::UpdateGuardFlights()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (int32 Index = GuardFlights.Num() - 1; Index >= 0; --Index)
+	{
+		FGuardFlight& Flight = GuardFlights[Index];
+		ACharacter* Source = Flight.Source.Get();
+		const double Age = Now - Flight.StartedAt;
+		if (!IsValid(Source) || Age > 1.35 || (Age > 0.10 && !Source->GetCharacterMovement()->IsFalling()))
+		{
+			GuardFlights.RemoveAtSwap(Index);
+			continue;
+		}
+		const FVector Previous = Flight.PreviousPosition;
+		const FVector Current = Source->GetActorLocation();
+		// At an unrestricted frame rate a fast guard can move less than 1 cm per tick.
+		// Retain the last swept position so that short steps do not leave unswept gaps.
+		if (FVector::DistSquared2D(Previous, Current) < FMath::Square(0.25))
+		{
+			continue;
+		}
+		Flight.PreviousPosition = Current;
+		if (TryRelayGuardImpact(*Source, Previous, Current))
+		{
+			GuardFlights.RemoveAtSwap(Index);
+		}
+	}
+}
+
+bool AScapegoatCourtyard::TryRelayGuardImpact(ACharacter& Source, const FVector& From, const FVector& To)
+{
+	ACharacter* Receiver = &Source == Guard.Get() ? PatrolGuard.Get() : Guard.Get();
+	const float MinimumSpeed = bFocusedHeadbutt ? 400.f : 620.f;
+	if (!IsValid(Receiver) || !Receiver->GetCharacterMovement()->IsMovingOnGround()
+		|| Source.GetVelocity().SizeSquared2D() < FMath::Square(MinimumSpeed))
+	{
+		return false;
+	}
+	const UCapsuleComponent* Capsule = Source.GetCapsuleComponent();
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardRelay), false, &Source);
+	const FCollisionObjectQueryParams Pawns(ECC_Pawn);
+	const FCollisionShape Body = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
+	TArray<FHitResult> Hits;
+	GetWorld()->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, Pawns, Body, Query);
+	const bool bContact = Hits.ContainsByPredicate([Receiver](const FHitResult& Hit)
+	{
+		return Hit.GetActor() == Receiver && Hit.GetComponent() == Receiver->GetCapsuleComponent();
+	});
+	FCollisionObjectQueryParams Blocking(ECC_WorldStatic);
+	Blocking.AddObjectTypesToQuery(ECC_PhysicsBody);
+	const FVector Direction = (To - From).GetSafeNormal2D();
+	if (!bContact || FVector::DotProduct(Receiver->GetActorLocation() - From, Direction) <= 0.f
+		|| GetWorld()->LineTraceTestByObjectType(From, Receiver->GetActorLocation(), Blocking, Query))
+	{
+		return false;
+	}
+	return ResolveGuardRelay(Source, *Receiver, Direction);
+}
+
+bool AScapegoatCourtyard::ResolveGuardRelay(ACharacter& Source, ACharacter& Receiver, const FVector& Direction)
+{
+	const float Closing = FVector::DotProduct(Source.GetVelocity() - Receiver.GetVelocity(), Direction);
+	if (Closing < 360.f)
+	{
+		return false;
+	}
+	// The recipient gets one smaller shove and cannot become a relay source.
+	bool bInterrupted = false;
+	ResolveDynamicHit(Receiver, Direction, Closing * 0.72f, &Source, true, false, bInterrupted);
+	Source.GetCharacterMovement()->Velocity *= FVector(0.64f, 0.64f, 1.f);
+	ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), RelayColor);
+	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.72f, 0.89f);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG20 guard contact: %s to %s, closing %.0f cm/s"), *Source.GetName(), *Receiver.GetName(), Closing);
 	return true;
 }

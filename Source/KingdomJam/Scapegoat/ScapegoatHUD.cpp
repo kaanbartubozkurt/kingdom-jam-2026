@@ -253,6 +253,7 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 		{
 			Key = TEXT("LEFT MOUSE");
 			Hint = Festival.WasCeremonySpoiled() ? TEXT("A running headbutt hits harder.")
+				: Festival.UsesDynamicInteractions() ? TEXT("Aim for the brackets. Sprint into a headbutt to scatter the toast.")
 				: TEXT("Sprint into a headbutt to scatter the royal toast.");
 		}
 		else
@@ -357,7 +358,7 @@ void AScapegoatHUD::DrawHUD()
 	const bool bCourtyard = Prototype->UsesSpatialDemonstrations();
 	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(Prototype);
 	const AScapegoatPlayground* Playground = Cast<AScapegoatPlayground>(Prototype);
-	const bool bDynamic = Playground && Playground->UsesDynamicInteractions();
+	const bool bDynamic = Courtyard && Courtyard->UsesDynamicInteractions();
 	const bool bSabotage = Full && Full->IsFestivalSabotageEnabled();
 	const EScapegoatFinaleStage Finale = Full ? Full->GetFinaleStage() : EScapegoatFinaleStage::Dormant;
 	const float W = Canvas->ClipX;
@@ -504,6 +505,9 @@ void AScapegoatHUD::DrawHUD()
 	DrawRect(Reticle, CenterX - 5.f * S, CenterY - 1.f * S, 10.f * S, 2.f * S);
 	if (Focus)
 	{
+		const ACharacter* Fighter = Cast<ACharacter>(Focus);
+		const bool bBraced = bCandidate && Fighter && Courtyard->IsCharacterBraced(*Fighter);
+		const FLinearColor FocusColor = bBraced ? Gold : Mint;
 		const FVector Point = Project(Focus->GetActorLocation(), false);
 		const float Edge = 29.f * S;
 		if (Point.Z > 0.f && Point.X > Edge && Point.X < W - Edge && Point.Y > Edge && Point.Y < H - Edge)
@@ -511,10 +515,27 @@ void AScapegoatHUD::DrawHUD()
 			for (const float Side : { -1.f, 1.f })
 			{
 				const float X = Point.X + Side * Edge;
-				DrawLine(X, Point.Y - 15.f * S, X, Point.Y + 15.f * S, Mint, 2.f * S);
-				DrawLine(X, Point.Y - 15.f * S, X - Side * 8.f * S, Point.Y - 15.f * S, Mint, 2.f * S);
-				DrawLine(X, Point.Y + 15.f * S, X - Side * 8.f * S, Point.Y + 15.f * S, Mint, 2.f * S);
+				DrawLine(X, Point.Y - 15.f * S, X, Point.Y + 15.f * S, FocusColor, 2.f * S);
+				DrawLine(X, Point.Y - 15.f * S, X - Side * 8.f * S, Point.Y - 15.f * S, FocusColor, 2.f * S);
+				DrawLine(X, Point.Y + 15.f * S, X - Side * 8.f * S, Point.Y + 15.f * S, FocusColor, 2.f * S);
 			}
+		}
+		if (bCandidate)
+		{
+			const TCHAR* TargetName = Focus == King ? TEXT("King")
+				: Fighter ? TEXT("Guard")
+				: Focus == Full->GetAimControl(0) ? TEXT("Aim left")
+				: Focus == Full->GetAimControl(1) ? TEXT("Aim right")
+				: Focus == Full->GetCeremonyTable() ? TEXT("Royal toast")
+				: Focus == Full->GetWaterBarrel() || Focus == Full->GetReserveWaterBarrel() ? TEXT("Water barrel")
+				: Focus->ActorHasTag(TEXT("ScapegoatTable")) ? TEXT("Table") : TEXT("Prop");
+			const TCHAR* State = bBraced ? (Courtyard->IsCharacterDown(*Fighter) ? TEXT(" • Down") : TEXT(" • Braced")) : TEXT("");
+			const FString Label = FString::Printf(TEXT("LMB  •  %s%s"), TargetName, State);
+			float Width = 0.f;
+			float Height = 0.f;
+			GetTextSize(Label, Width, Height, Font, 0.9f * S);
+			DrawRect(Panel, CenterX - Width * 0.5f - 10.f * S, CenterY + 27.f * S, Width + 20.f * S, 23.f * S);
+			CenterText(Label, CenterX, CenterY + 30.f * S, FocusColor, 0.9f);
 		}
 	}
 	const float Impact = Prototype->GetImpactFlash();
@@ -769,8 +790,8 @@ void AScapegoatHUD::DrawHUD()
 	};
 
 	const bool bFrustrated = !bWarning && Courtyard && Courtyard->IsKingFrustrated();
-	const bool bKingDown = bDynamic && Playground->IsCharacterDown(*King);
-	const bool bKingBraced = bDynamic && Playground->IsCharacterBraced(*King);
+	const bool bKingDown = bDynamic && Courtyard->IsCharacterDown(*King);
+	const bool bKingBraced = bDynamic && Courtyard->IsCharacterBraced(*King);
 	const TCHAR* KingLabel = bWarning ? (bCourtyard || bGuardDemo ? TEXT("! KING IN DANGER") : TEXT("! HIT KING"))
 		: bKingDown ? TEXT("KING DOWN") : bKingBraced ? TEXT("KING BRACED") : bFrustrated ? TEXT("ROYALLY ANNOYED")
 		: King->IsStaggerResistant() ? TEXT("KING BRACED") : TEXT("KING");
@@ -825,8 +846,8 @@ void AScapegoatHUD::DrawHUD()
 			const bool bWindup = Prototype->IsGuardWindingUp(*Guard);
 			const bool bDistracted = Courtyard && Courtyard->IsGuardDistracted(*Guard);
 			const bool bCover = (bSabotage || bDynamic) && bWindup && Courtyard->IsGuardStrikeBlocked(*Guard);
-			const bool bDown = bDynamic && Playground->IsCharacterDown(*Guard);
-			const bool bBraced = bDynamic && Playground->IsCharacterBraced(*Guard);
+			const bool bDown = bDynamic && Courtyard->IsCharacterDown(*Guard);
+			const bool bBraced = bDynamic && Courtyard->IsCharacterBraced(*Guard);
 			const TCHAR* Label = bDown ? TEXT("GUARD DOWN") : bDistracted ? TEXT("DISTRACTED")
 				: bCover ? TEXT("COVER IN PLACE") : bWindup ? (bCourtyard ? TEXT("! STRIKE") : TEXT("! HIT GUARD")) : TEXT("GUARD");
 			const float Height = bCourtyard && bWindup ? (Guard == Prototype->GetSecondGuard() ? 214.f : 176.f) : 137.f;

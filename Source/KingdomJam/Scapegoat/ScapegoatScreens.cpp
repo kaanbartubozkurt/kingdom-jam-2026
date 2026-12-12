@@ -228,11 +228,15 @@ void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
 	FSimpleDelegate Restart;
 	if (Screen == EScapegoatScreen::Main)
 	{
-		AddButton(TEXT("Play"), FSimpleDelegate::CreateWeakLambda(this, [this]
+		const auto PlayFestival = [this](const TCHAR* Options)
 		{
-			UGameplayStatics::OpenLevel(this, AScapegoatMenuMode::GetMenuMap(),
-				true, TEXT("game=ScapegoatFull?SG21B"));
-		}));
+			return FSimpleDelegate::CreateWeakLambda(this, [this, Options]
+			{
+				UGameplayStatics::OpenLevel(this, AScapegoatMenuMode::GetMenuMap(), true, Options);
+			});
+		};
+		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C")));
+		AddButton(TEXT("Play SG-21B"), PlayFestival(TEXT("game=ScapegoatFull?SG21B")));
 		AddButton(TEXT("Controls"), FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Controls); }));
 		AddButton(TEXT("Quit"), FSimpleDelegate::CreateWeakLambda(this, [this]
 		{

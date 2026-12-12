@@ -252,6 +252,10 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 		}
 	}
 	Super::Tick(DeltaSeconds);
+	if (GetRoundState() == EScapegoatRound::Playing)
+	{
+		UpdateGuardFlights();
+	}
 }
 
 void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
@@ -631,7 +635,7 @@ bool AScapegoatCourtyard::ShouldPursueKing() const
 {
 	// During Chaos the guards close in during the fire's downtime as well as during its warning.
 	return IsChaosDemonstration() || (Phase != ECourtyardPhase::Practice && IsGuardDemonstration()
-		&& (bFocusedHeadbutt || GetElapsed() >= PursuitAvailableAt));
+		&& GetElapsed() >= PursuitAvailableAt);
 }
 
 void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const

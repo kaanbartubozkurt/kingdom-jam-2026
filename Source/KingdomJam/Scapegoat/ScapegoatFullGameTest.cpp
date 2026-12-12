@@ -245,7 +245,16 @@ namespace
 			// Line up repeatable encounters. The finale levers and final headbutt are reached with normal movement.
 			Goat.SetActorLocation(KingLocation - Direction * 149.f, false, nullptr, ETeleportType::TeleportPhysics);
 			Turn(Controller, Direction);
-			Tap(Controller, EKeys::LeftMouseButton);
+			if (Mode.UsesDynamicInteractions())
+			{
+				// The dynamic festival requires a closing sprint to displace the king from a warning.
+				Goat.GetCharacterMovement()->Velocity = Direction * 760.f;
+				Mode.TryHeadbutt();
+			}
+			else
+			{
+				Tap(Controller, EKeys::LeftMouseButton);
+			}
 			bAttackedWarning = true;
 		}
 

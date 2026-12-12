@@ -41,7 +41,8 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const bool bGreybox = GetArenaMap() == Super::GetArenaMap();
-	bPlayerExperience = UGameplayStatics::HasOption(Options, TEXT("SG21B"));
+	bFocusedHeadbutt = bGreybox && UGameplayStatics::HasOption(Options, TEXT("SG21C"));
+	bPlayerExperience = bFocusedHeadbutt || UGameplayStatics::HasOption(Options, TEXT("SG21B"));
 	bBleatDistraction = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
 	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
 	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
@@ -59,6 +60,10 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 		GuardDistractionDuration = 1.4f;
 		TacticalBleatCooldown = 8.5f;
 		LandingBurstDuration = 0.72f;
+	}
+	if (bFocusedHeadbutt)
+	{
+		ConfigureDynamicImpacts();
 	}
 }
 
@@ -107,7 +112,7 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	Options += bPropChainReactions ? TEXT("") : TEXT("?SG15ClassicProps");
 	Options += bKingFrustration ? TEXT("") : TEXT("?SG15NoFrustration");
 	Options += bFestivalSabotage ? TEXT("") : TEXT("?SG17ClassicFestival");
-	Options += bPlayerExperience ? TEXT("?SG21B") : TEXT("");
+	Options += bFocusedHeadbutt ? TEXT("?SG21C") : bPlayerExperience ? TEXT("?SG21B") : TEXT("");
 	return Options;
 }
 

@@ -30,6 +30,9 @@ public:
 	virtual bool CanApproachStation() const override { return Phase != ECourtyardPhase::Practice; }
 	virtual bool CanBeginWarning() const override;
 	virtual bool CanWarnAwayFromStation() const override;
+	virtual bool IsCharacterDown(const ACharacter& Character) const override;
+	bool IsCharacterBraced(const ACharacter& Character) const;
+	bool UsesDynamicInteractions() const { return bFocusedHeadbutt; }
 	ECourtyardPhase GetPhase() const { return Phase; }
 	bool IsGuardDistracted(const ACharacter& Attacker) const;
 	double GetTacticalBleatCooldownRemaining() const;
@@ -99,7 +102,48 @@ protected:
 	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
 	static void EnablePropContacts(ACharacter& Character);
 	void ResetImpactProp(const UPrimitiveComponent& Body);
-	virtual bool ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop) { return false; }
+	void ConfigureDynamicImpacts();
+	void TrackGuardFlight(ACharacter& GuardTarget);
+	virtual bool ResolveGuardRelay(ACharacter& Source, ACharacter& Receiver, const FVector& Direction);
+	virtual bool ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, float Alignment,
+		bool& bGuardInterrupted) override;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Dynamic", meta=(ClampMin="1", Units="cm/s"))
+	float KnockdownClosingSpeed = 575.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Dynamic", meta=(ClampMin="0.1", Units="s"))
+	float KnockdownSeconds = 0.78f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Dynamic", meta=(ClampMin="0", Units="s"))
+	float RecoveryGraceSeconds = 0.95f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Dynamic", meta=(ClampMin="1", Units="cm"))
+	float ObstacleProbe = 155.f;
+
+private:
+	struct FGuardFlight
+	{
+		TWeakObjectPtr<ACharacter> Source;
+		FVector PreviousPosition;
+		double StartedAt;
+	};
+
+	struct FRecovery
+	{
+		double DownUntil = 0.0;
+		double BracedUntil = 0.0;
+	};
+
+	void UpdateGuardFlights();
+	bool TryRelayGuardImpact(ACharacter& Source, const FVector& From, const FVector& To);
+	bool ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, const AActor* Source,
+		bool bCanInterrupt, bool bCanRelay, bool& bInterrupted, bool bGlancing = false);
+	bool ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop);
+
+	TMap<TWeakObjectPtr<const ACharacter>, FRecovery> Recovery;
+	TArray<FGuardFlight, TInlineAllocator<2>> GuardFlights;
+
+protected:
 	void SetFireDoused(bool bDoused);
 	void NoteKingSetback(const TCHAR* Context = nullptr);
 

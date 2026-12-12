@@ -569,7 +569,7 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 		}
 		bool bFullImpact = false;
 		const bool bGuardHit = Character && Character->ActorHasTag(TEXT("ScapegoatGuard"));
-		const bool bFocusedCharacter = bFocusedHeadbutt && Character;
+		const bool bFocusedCharacter = bFocusedHeadbutt && Character && !(Character == King.Get() && DrivesKingForSequence());
 		if (TryHeadbuttInteraction(*Target))
 		{
 			bInteractionHit = true;

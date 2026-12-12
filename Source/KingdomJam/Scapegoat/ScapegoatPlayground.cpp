@@ -23,7 +23,6 @@ namespace
 	const FLinearColor RelayColor(0.38f, 0.96f, 0.78f);
 	const FName PlaygroundTintParameter(TEXT("Color"));
 	constexpr double GuardLaunchCooldown = 1.30;
-	constexpr float GuardRelayMinimumSpeed = 620.f;
 }
 
 AScapegoatPlayground::AScapegoatPlayground()
@@ -66,10 +65,10 @@ void AScapegoatPlayground::InitGame(const FString& MapName, const FString& Optio
 	}
 	if (bFocusedHeadbutt)
 	{
-		HeadbuttRadius = 42.f;
-		ImpactDirectionBlend = 0.18f;
+		ConfigureDynamicImpacts();
 		PracticeEndsAt = 0.f;
 		GuardEndsAt = RoundDuration + 1.f;
+		GuardPursuitDelay = 0.f;
 		AirborneImpactSpin = 0.f;
 	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG19 physical playground preset: %s"), GetImpactPresetName());
@@ -194,7 +193,7 @@ bool AScapegoatPlayground::TryLaunchGuard(ACharacter& GuardTarget, const FVector
 		return false;
 	}
 	NextLaunchAt[Index] = Now + GuardLaunchCooldown;
-	GuardFlights.Add({ &GuardTarget, GuardTarget.GetActorLocation(), Now });
+	TrackGuardFlight(GuardTarget);
 	GuardTarget.LaunchCharacter(LaunchVelocity, true, true);
 	return true;
 }
@@ -205,87 +204,30 @@ void AScapegoatPlayground::UpdateGuards()
 	{
 		Super::UpdateGuards();
 	}
-	const double Now = GetWorld()->GetTimeSeconds();
-	for (int32 Index = GuardFlights.Num() - 1; Index >= 0; --Index)
-	{
-		FGuardFlight& Flight = GuardFlights[Index];
-		ACharacter* Source = Flight.Source.Get();
-		const double Age = Now - Flight.StartedAt;
-		if (!IsValid(Source) || Age > 1.35 || (Age > 0.10 && !Source->GetCharacterMovement()->IsFalling()))
-		{
-			GuardFlights.RemoveAtSwap(Index);
-			continue;
-		}
-		const FVector Previous = Flight.PreviousPosition;
-		const FVector Current = Source->GetActorLocation();
-		// At an unrestricted frame rate a fast guard can move less than 1 cm per tick.
-		// Retain the last swept position so that short steps do not leave unswept gaps.
-		if (FVector::DistSquared2D(Previous, Current) < FMath::Square(0.25))
-		{
-			continue;
-		}
-		Flight.PreviousPosition = Current;
-		if (TryRelayGuardImpact(*Source, Previous, Flight.PreviousPosition, Now))
-		{
-			GuardFlights.RemoveAtSwap(Index);
-		}
-	}
 }
 
-bool AScapegoatPlayground::TryRelayGuardImpact(ACharacter& Source, const FVector& From, const FVector& To, double Now)
+bool AScapegoatPlayground::ResolveGuardRelay(ACharacter& Source, ACharacter& Receiver, const FVector& Direction)
 {
-	const int32 ReceiverIndex = &Source == Guard.Get() ? 1 : 0;
-	ACharacter* Receiver = ReceiverIndex == 1 ? PatrolGuard.Get() : Guard.Get();
-	const float Speed = Source.GetVelocity().Size2D();
-	if (!IsValid(Receiver) || Now < NextLaunchAt[ReceiverIndex] || !Receiver->GetCharacterMovement()->IsMovingOnGround()
-		|| Speed < (bFocusedHeadbutt ? 400.f : GuardRelayMinimumSpeed))
-	{
-		return false;
-	}
-	const UCapsuleComponent* Capsule = Source.GetCapsuleComponent();
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardRelay), false, &Source);
-	const FCollisionObjectQueryParams Pawns(ECC_Pawn);
-	const FCollisionShape Body = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
-	TArray<FHitResult> Hits;
-	GetWorld()->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, Pawns, Body, Query);
-	const bool bContact = Hits.ContainsByPredicate([Receiver](const FHitResult& Hit)
-	{
-		return Hit.GetActor() == Receiver && Hit.GetComponent() == Receiver->GetCapsuleComponent();
-	});
-	FCollisionObjectQueryParams Blocking(ECC_WorldStatic);
-	Blocking.AddObjectTypesToQuery(ECC_PhysicsBody);
-	const FVector Direction = (To - From).GetSafeNormal2D();
-	if (!bContact || FVector::DotProduct(Receiver->GetActorLocation() - From, Direction) <= 0.f
-		|| GetWorld()->LineTraceTestByObjectType(From, Receiver->GetActorLocation(), Blocking, Query))
-	{
-		return false;
-	}
-
-	// The recipient gets one smaller shove and cannot become a relay source.
 	if (bFocusedHeadbutt)
 	{
-		const float Closing = FVector::DotProduct(Source.GetVelocity() - Receiver->GetVelocity(), Direction);
-		if (Closing < 360.f)
-		{
-			return false;
-		}
-		bool bInterrupted = false;
-		ResolveDynamicHit(*Receiver, Direction, Closing * 0.72f, &Source, true, false, bInterrupted);
-		Source.GetCharacterMovement()->Velocity *= FVector(0.64f, 0.64f, 1.f);
-		ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), RelayColor);
-		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.72f, 0.89f);
-		UE_LOG(LogKingdomJam, Display, TEXT("SG20 guard contact: %s to %s, closing %.0f cm/s"), *Source.GetName(), *Receiver->GetName(), Closing);
-		return true;
+		return Super::ResolveGuardRelay(Source, Receiver, Direction);
 	}
+	const int32 ReceiverIndex = GetGuardIndex(Receiver);
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (ReceiverIndex == INDEX_NONE || Now < NextLaunchAt[ReceiverIndex])
+	{
+		return false;
+	}
+	const float Speed = Source.GetVelocity().Size2D();
 	const bool bArcade = Preset == EScapegoatImpactPreset::Arcade;
 	const float Carry = FMath::Min(Speed * 0.55f, bArcade ? 1020.f : 790.f);
 	const float Lift = bArcade ? 315.f : 235.f;
 	NextLaunchAt[ReceiverIndex] = Now + GuardLaunchCooldown;
-	Receiver->LaunchCharacter(Direction * Carry + FVector(0.f, 0.f, Lift), true, true);
+	Receiver.LaunchCharacter(Direction * Carry + FVector(0.f, 0.f, Lift), true, true);
 	Source.GetCharacterMovement()->Velocity *= FVector(0.65f, 0.65f, 1.f);
-	PlayVisualImpact(*Receiver, Direction, 0.84f, Lift);
+	PlayVisualImpact(Receiver, Direction, 0.84f, Lift);
 	ShowFeedback(TEXT("GUARD CHAIN!"), RelayColor);
 	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.72f, 0.89f);
-	UE_LOG(LogKingdomJam, Display, TEXT("SG19 guard relay: %s to %s at %.0f cm/s"), *Source.GetName(), *Receiver->GetName(), Carry);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG19 guard relay: %s to %s at %.0f cm/s"), *Source.GetName(), *Receiver.GetName(), Carry);
 	return true;
 }

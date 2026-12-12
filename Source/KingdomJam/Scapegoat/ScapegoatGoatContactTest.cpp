@@ -22,7 +22,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatKing.h"
-#include "ScapegoatPlayground.h"
+#include "ScapegoatCourtyard.h"
 #include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FScapegoatGoatContactTest, "Scapegoat.GoatContact",
@@ -125,7 +125,7 @@ namespace
 	private:
 		bool Exercise(UWorld& World)
 		{
-			AScapegoatPlayground* Mode = World.GetAuthGameMode<AScapegoatPlayground>();
+			AScapegoatCourtyard* Mode = World.GetAuthGameMode<AScapegoatCourtyard>();
 			APlayerController* Controller = World.GetFirstPlayerController();
 			AKingdomJamCharacter* Goat = Controller ? Cast<AKingdomJamCharacter>(Controller->GetPawn()) : nullptr;
 			if (!Mode || !Goat || Mode == OldRound.Get() || Mode->GetRoundState() != EScapegoatRound::Playing)
@@ -237,7 +237,7 @@ namespace
 				bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f, false, FPlatformTime::Cycles64()));
 		}
 
-		void SetUp(AScapegoatPlayground& Mode, AKingdomJamCharacter& Goat, APlayerController& Controller)
+		void SetUp(AScapegoatCourtyard& Mode, AKingdomJamCharacter& Goat, APlayerController& Controller)
 		{
 			UWorld& World = *Mode.GetWorld();
 			for (AActor* Prop : Props)
@@ -294,7 +294,7 @@ namespace
 
 		FAutomationTestBase& Test;
 		const double Deadline = FPlatformTime::Seconds() + 85.;
-		TWeakObjectPtr<AScapegoatPlayground> OldRound;
+		TWeakObjectPtr<AScapegoatCourtyard> OldRound;
 		TArray<AActor*> Props;
 		FString Label = TEXT("After");
 		ACameraActor* Camera = nullptr;
