@@ -1,0 +1,79 @@
+{
+    "model_id":  "music_v2_5",
+    "composition_plan":  {
+                             "chunks":  [
+                                            {
+                                                "range":  {
+                                                              "start_ms":  0,
+                                                              "end_ms":  28000
+                                                          },
+                                                "song_id":  "tydGz3PwoQQGbAlhZdOA_upload"
+                                            },
+                                            {
+                                                "positive_styles":  [
+                                                                        "instrumental medieval folk dance",
+                                                                        "132 BPM",
+                                                                        "lively fiddle",
+                                                                        "rhythmic acoustic lute",
+                                                                        "wooden flute",
+                                                                        "light frame drums",
+                                                                        "playful acoustic bass",
+                                                                        "mischievous physical comedy",
+                                                                        "consistent memorable melodic theme",
+                                                                        "moderate background music dynamics"
+                                                                    ],
+                                                "conditioning_ref":  {
+                                                                         "range":  {
+                                                                                       "start_ms":  0,
+                                                                                       "end_ms":  28000
+                                                                                   },
+                                                                         "song_id":  "tydGz3PwoQQGbAlhZdOA_upload"
+                                                                     },
+                                                "text":  "[Instrumental development]",
+                                                "condition_strength":  "high",
+                                                "negative_styles":  [
+                                                                        "vocals",
+                                                                        "singing",
+                                                                        "chanting",
+                                                                        "spoken words",
+                                                                        "electronic instruments",
+                                                                        "cinematic trailer drums",
+                                                                        "sound effects",
+                                                                        "excessive intensity"
+                                                                    ],
+                                                "duration_ms":  62000,
+                                                "context_adherence":  "high"
+                                            },
+                                            {
+                                                "positive_styles":  [
+                                                                        "instrumental medieval folk dance",
+                                                                        "132 BPM",
+                                                                        "lively fiddle",
+                                                                        "rhythmic acoustic lute",
+                                                                        "wooden flute",
+                                                                        "light frame drums",
+                                                                        "playful acoustic bass",
+                                                                        "mischievous physical comedy",
+                                                                        "consistent memorable melodic theme",
+                                                                        "moderate background music dynamics",
+                                                                        "subtle festive crescendo",
+                                                                        "return of the main melody",
+                                                                        "satisfying musical ending"
+                                                                    ],
+                                                "negative_styles":  [
+                                                                        "vocals",
+                                                                        "singing",
+                                                                        "chanting",
+                                                                        "spoken words",
+                                                                        "electronic instruments",
+                                                                        "cinematic trailer drums",
+                                                                        "sound effects",
+                                                                        "excessive intensity"
+                                                                    ],
+                                                "duration_ms":  70000,
+                                                "text":  "[Instrumental festival finale]",
+                                                "context_adherence":  "high"
+                                            }
+                                        ]
+                         }
+}

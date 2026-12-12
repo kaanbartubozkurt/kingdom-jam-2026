@@ -6,6 +6,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Rendering/DrawElements.h"
+#include "ScapegoatAudio.h"
 #include "ScapegoatFullGame.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -111,6 +112,13 @@ AScapegoatMenuMode::AScapegoatMenuMode()
 {
 	DefaultPawnClass = nullptr;
 	HUDClass = AScapegoatHUD::StaticClass();
+	MenuAudio = CreateDefaultSubobject<UScapegoatAudio>(TEXT("MenuAudio"));
+}
+
+void AScapegoatMenuMode::StartPlay()
+{
+	Super::StartPlay();
+	MenuAudio->PlayMenuMusic();
 }
 
 FName AScapegoatMenuMode::GetMenuMap()

@@ -46,7 +46,10 @@ enum class EScapegoatCue : uint8
 	WaterSplash,
 	FireExtinguish,
 	WoodCollapse,
-	FestivalAmbience
+	FestivalAmbience,
+	MenuMusic,
+	CeremonyMusic,
+	ChaosMusic
 };
 
 UCLASS()
@@ -62,6 +65,8 @@ public:
 	void EnableFestivalAudio(float CrowdGain);
 	bool IsFestivalAudioEnabled() const { return bFestivalAudio; }
 	void PlayFestivalDay(int32 Day, USoundBase* BellOverride, float BellGain);
+	void PlayMenuMusic();
+	void FadeFestivalMusic(bool bVictory);
 	bool PlayFestivalEffect(EScapegoatCue Cue, float Gain = 1.f);
 	void ReactToBondDamage(float Damage, bool bFatal);
 	void PlayCrowdReaction(float Gain);
@@ -82,13 +87,18 @@ public:
 	EScapegoatCue GetPendingVoice() const { return PendingVoice; }
 	const UAudioComponent* GetVoicePlayer() const { return VoicePlayer; }
 	const UAudioComponent* GetAmbiencePlayer() const { return Ambience.Player.Get(); }
+	const UAudioComponent* GetMusicPlayer() const { return Music.Player.Get(); }
+	const UAudioComponent* GetOutgoingMusicPlayer() const { return OutgoingMusic.Player.Get(); }
+	EScapegoatCue GetMusicCue() const { return Music.Cue; }
+	float GetMusicDuck() const { return MusicDuck; }
 	bool IsOpeningFanfarePending() const { return OpeningFanfareAt >= 0.0; }
 	bool IsStopped() const
 	{
 		return bStopped && ActiveVoice == EScapegoatCue::None && PendingVoice == EScapegoatCue::None
 			&& Effects.IsEmpty() && !IsOpeningFanfarePending()
 			&& FestivalAccent.Cue == EScapegoatCue::None && FestivalCrowd.Cue == EScapegoatCue::None
-			&& Ambience.Cue == EScapegoatCue::None;
+			&& Ambience.Cue == EScapegoatCue::None && Music.Cue == EScapegoatCue::None
+			&& OutgoingMusic.Cue == EScapegoatCue::None;
 	}
 #endif
 
@@ -105,7 +115,9 @@ private:
 		float UnduckedVolume = 0.f;
 	};
 
-	UAudioComponent* PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location = nullptr);
+	UAudioComponent* PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location = nullptr, float FadeIn = 0.f);
+	void PlayMusic(EScapegoatCue Cue, float Volume, float FadeSeconds);
+	void UpdateMusicMix(float DeltaTime);
 	bool PlayFestivalEffect(EScapegoatCue Cue, float Gain, USoundBase* Override);
 	void UpdateFestivalMix();
 	void StartVoice(EScapegoatCue Cue, double Now);
@@ -187,6 +199,9 @@ private:
 	FFestivalPlayback FestivalAccent;
 	FFestivalPlayback FestivalCrowd;
 	FFestivalPlayback Ambience;
+	FFestivalPlayback Music;
+	FFestivalPlayback OutgoingMusic;
+	float MusicDuck = 1.f;
 	float FestivalCrowdGain = 0.5f;
 	int32 Interruptions = 0;
 	int32 KingHits = 0;

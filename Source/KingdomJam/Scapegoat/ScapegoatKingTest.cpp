@@ -369,13 +369,13 @@ namespace ScapegoatKingFixtures
 						Obstacle->GetStaticMeshComponent()->SetSimulatePhysics(true);
 					}
 					bSawPhysics = true;
-					const FVector Pelvis = King->GetMesh()->GetSocketLocation(TEXT("pelvis"));
+					const FVector PelvisLocation = King->GetMesh()->GetSocketLocation(TEXT("pelvis"));
 					if (Stage == EStage::Pursuit)
 					{
 						if (!Pursuer)
 						{
 							Pursuer = const_cast<ACharacter*>(Mode->GetGuard());
-							PursuitStart = FVector(Pelvis.X, Pelvis.Y + 240, 90);
+							PursuitStart = FVector(PelvisLocation.X, PelvisLocation.Y + 240, 90);
 							Place(*Pursuer, PursuitStart, -90);
 							Pursuer->GetCharacterMovement()->Velocity = FVector(0, -235, 0);
 						}
@@ -395,10 +395,10 @@ namespace ScapegoatKingFixtures
 					}
 					if (Stage == EStage::Obstructed && bPlacedCeiling && !bCheckedBlockage)
 					{
-						ViewKing(Pelvis + FVector(0, 0, 14), FVector(-34, -260, 37));
+						ViewKing(PelvisLocation + FVector(0, 0, 14), FVector(-34, -260, 37));
 					}
-					MinPelvis = FMath::Min(MinPelvis, Pelvis.Z);
-					MaxJointGap = FMath::Max(MaxJointGap, FVector::Dist(Pelvis, King->GetMesh()->GetSocketLocation(TEXT("chest"))));
+					MinPelvis = FMath::Min(MinPelvis, PelvisLocation.Z);
+					MaxJointGap = FMath::Max(MaxJointGap, FVector::Dist(PelvisLocation, King->GetMesh()->GetSocketLocation(TEXT("chest"))));
 					if (Stage == EStage::Restart && SinceHit > .20)
 					{
 						PreviousRound = Mode;
@@ -423,11 +423,11 @@ namespace ScapegoatKingFixtures
 						bScreenshot = true;
 						if (Stage == EStage::Pursuit)
 						{
-							ViewKing(Pelvis + FVector(0, 82, 25), FVector(-360, -80, 230));
+							ViewKing(PelvisLocation + FVector(0, 82, 25), FVector(-360, -80, 230));
 						}
 						else
 						{
-							ViewKing(Pelvis, FVector(-80, -235, 192));
+							ViewKing(PelvisLocation, FVector(-80, -235, 192));
 						}
 						if (Stage != EStage::Obstructed)
 						{

@@ -890,6 +890,7 @@ void AScapegoatGameMode::FinishRound(EScapegoatRound Result)
 		King->GetCharacterMovement()->StopMovementImmediately();
 	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT %s"), Result == EScapegoatRound::Victory ? TEXT("victory") : TEXT("defeat"));
+	RoundAudio->FadeFestivalMusic(Result == EScapegoatRound::Victory);
 	if (Result == EScapegoatRound::Victory)
 	{
 		RoundAudio->RequestVoice(EScapegoatCue::Victory);

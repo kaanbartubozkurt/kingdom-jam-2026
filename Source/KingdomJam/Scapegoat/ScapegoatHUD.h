@@ -8,6 +8,7 @@
 
 class SWidget;
 class AScapegoatGameMode;
+class UScapegoatAudio;
 class UTexture2D;
 
 UCLASS()
@@ -18,6 +19,13 @@ class AScapegoatMenuMode : public AGameModeBase
 public:
 	AScapegoatMenuMode();
 	static FName GetMenuMap();
+
+protected:
+	virtual void StartPlay() override;
+
+private:
+	UPROPERTY()
+	TObjectPtr<UScapegoatAudio> MenuAudio;
 };
 
 enum class EScapegoatScreen : uint8

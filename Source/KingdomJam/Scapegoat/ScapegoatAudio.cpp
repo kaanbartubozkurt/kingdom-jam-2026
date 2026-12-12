@@ -11,6 +11,8 @@
 
 namespace
 {
+	constexpr float MusicDialogueGain = .72f;
+
 	int32 VoicePriority(EScapegoatCue Cue)
 	{
 		switch (Cue)
@@ -55,7 +57,8 @@ UScapegoatAudio::UScapegoatAudio()
 
 	const auto AddCue = [&](EScapegoatCue Cue, const TCHAR* Name)
 	{
-		const TCHAR* Folder = Cue >= EScapegoatCue::ArmorImpact ? TEXT("Polish/")
+		const TCHAR* Folder = Cue >= EScapegoatCue::MenuMusic ? TEXT("Music/")
+			: Cue >= EScapegoatCue::ArmorImpact ? TEXT("Polish/")
 			: Cue >= EScapegoatCue::FestivalBell ? TEXT("Festival/") : TEXT("");
 		const FString Path = FString::Printf(TEXT("/Game/Scapegoat/Audio/%s%s.%s"), Folder, Name, Name);
 		Cues.Add(Cue, ConstructorHelpers::FObjectFinder<USoundWave>(*Path).Object);
@@ -95,12 +98,15 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::FireExtinguish, TEXT("SFX_Fire_Extinguish"));
 	AddCue(EScapegoatCue::WoodCollapse, TEXT("SFX_Wood_Collapse"));
 	AddCue(EScapegoatCue::FestivalAmbience, TEXT("SFX_Festival_Ambience"));
+	AddCue(EScapegoatCue::MenuMusic, TEXT("MUS_Royal_Festival"));
+	AddCue(EScapegoatCue::CeremonyMusic, TEXT("MUS_Royal_Ceremony"));
+	AddCue(EScapegoatCue::ChaosMusic, TEXT("MUS_Courtyard_Chaos"));
 }
 
 void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
 {
 	USoundBase* Wave = Cues.FindRef(Cue);
-	if (bStopped || !Wave || VoicePriority(Cue) > 0)
+	if (bStopped || !Wave || Cue >= EScapegoatCue::MenuMusic || VoicePriority(Cue) > 0)
 	{
 		return;
 	}
@@ -148,7 +154,7 @@ bool UScapegoatAudio::PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Locat
 	return true;
 }
 
-UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location)
+UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location, float FadeIn)
 {
 	Effects.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& Effect) { return !Effect.IsValid(); });
 	UAudioComponent* Player = nullptr;
@@ -166,11 +172,90 @@ UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, floa
 			{
 				// CreateSound2D defaults to UI playback, which bypasses world pause.
 				Player->bIsUISound = false;
-				Player->Play();
+				if (FadeIn > 0.f)
+				{
+					Player->FadeIn(FadeIn, 1.f, 0.f, EAudioFaderCurve::Sin);
+				}
+				else
+				{
+					Player->Play();
+				}
 			}
 		}
 	}
 	return Player;
+}
+
+void UScapegoatAudio::PlayMenuMusic()
+{
+	PlayMusic(EScapegoatCue::MenuMusic, .29f, .4f);
+}
+
+void UScapegoatAudio::PlayMusic(EScapegoatCue Cue, float Volume, float FadeSeconds)
+{
+	USoundBase* Wave = Cues.FindRef(Cue);
+	if (bStopped || !Wave || Cue == Music.Cue)
+	{
+		return;
+	}
+
+	if (Music.Cue == EScapegoatCue::None && VoicePriority(ActiveVoice) >= VoicePriority(EScapegoatCue::Damage))
+	{
+		MusicDuck = MusicDialogueGain;
+	}
+	UAudioComponent* Player = PlaySound(*Wave, Volume * MusicDuck, 1.f, nullptr, FadeSeconds);
+	if (!Player)
+	{
+		return;
+	}
+
+	OutgoingMusic = Music;
+	if (UAudioComponent* Previous = OutgoingMusic.Player.Get())
+	{
+		Previous->FadeOut(FadeSeconds, 0.f, EAudioFaderCurve::Sin);
+	}
+	Music = { Player, Cue, 0.0, Volume };
+	UE_LOG(LogKingdomJam, Verbose, TEXT("SG25C MUSIC %s from %s fade=%.2fs gain=%.2f"),
+		*Wave->GetName(), *GetNameSafe(Cues.FindRef(OutgoingMusic.Cue).Get()), FadeSeconds, Volume * MusicDuck);
+}
+
+void UScapegoatAudio::UpdateMusicMix(float DeltaTime)
+{
+	const bool bDuck = VoicePriority(ActiveVoice) >= VoicePriority(EScapegoatCue::Damage);
+	const float Target = bDuck ? MusicDialogueGain : 1.f;
+	const float NextDuck = FMath::FInterpTo(MusicDuck, Target, DeltaTime, bDuck ? 18.f : 5.f);
+	if (MusicDuck == NextDuck)
+	{
+		return;
+	}
+	MusicDuck = NextDuck;
+	for (const FFestivalPlayback* Channel : { &Music, &OutgoingMusic })
+	{
+		if (UAudioComponent* Player = Channel->Player.Get())
+		{
+			Player->SetVolumeMultiplier(Channel->UnduckedVolume * MusicDuck);
+		}
+	}
+}
+
+void UScapegoatAudio::FadeFestivalMusic(bool bVictory)
+{
+	if (Music.Cue == EScapegoatCue::None)
+	{
+		return;
+	}
+
+	const float FadeSeconds = bVictory ? 1.2f : .65f;
+	for (const FFestivalPlayback* Channel : { &Music, &OutgoingMusic })
+	{
+		if (UAudioComponent* Player = Channel->Player.Get(); Player && Player->IsPlaying())
+		{
+			Player->FadeOut(FadeSeconds, 0.f, EAudioFaderCurve::SCurve);
+		}
+	}
+	UE_LOG(LogKingdomJam, Verbose, TEXT("SG25C MUSIC result=%s fade=%.2fs"), bVictory ? TEXT("victory") : TEXT("defeat"), FadeSeconds);
+	Music = {};
+	OutgoingMusic = {};
 }
 
 void UScapegoatAudio::EnableFestivalAudio(float CrowdGain)
@@ -181,6 +266,15 @@ void UScapegoatAudio::EnableFestivalAudio(float CrowdGain)
 
 void UScapegoatAudio::PlayFestivalDay(int32 Day, USoundBase* BellOverride, float BellGain)
 {
+	if (bFestivalAudio && Day == 1)
+	{
+		PlayMusic(EScapegoatCue::CeremonyMusic, .27f, .45f);
+	}
+	else if (bFestivalAudio && Day == 2)
+	{
+		PlayMusic(EScapegoatCue::ChaosMusic, .24f, .9f);
+	}
+
 	if (Day == 1 && bFestivalAudio && !bStopped && Ambience.Cue == EScapegoatCue::None)
 	{
 		if (USoundBase* Wave = Cues.FindRef(EScapegoatCue::FestivalAmbience))
@@ -429,6 +523,10 @@ void UScapegoatAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	}
 	if (bFestivalAudio)
 	{
+		if (Music.Cue != EScapegoatCue::None)
+		{
+			UpdateMusicMix(DeltaTime);
+		}
 		UpdateFestivalMix();
 		if (OpeningFanfareAt >= 0.0 && Now >= OpeningFanfareAt)
 		{
@@ -519,6 +617,8 @@ void UScapegoatAudio::StopRound()
 	FestivalAccent = {};
 	FestivalCrowd = {};
 	Ambience = {};
+	Music = {};
+	OutgoingMusic = {};
 	PhysicalVoice.Reset();
 	NextPhysicalEffectAt.Reset();
 	if (VoicePlayer)
