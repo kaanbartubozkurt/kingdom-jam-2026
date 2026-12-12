@@ -71,7 +71,7 @@ namespace
 		{
 			if (FParse::Param(FCommandLine::Get(), TEXT("SG21Capture")))
 			{
-				const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG21/Evidence"));
+				const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG21A/Animation"));
 				IFileManager::Get().MakeDirectory(*Directory, true);
 				FScreenshotRequest::RequestScreenshot(Directory / Name, false, false);
 			}

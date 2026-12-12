@@ -19,6 +19,7 @@ def import_fbx(name, folder, skeleton=None):
     task.set_editor_property("destination_name", name)
     task.set_editor_property("automated", True)
     task.set_editor_property("replace_existing", True)
+    task.set_editor_property("replace_existing_settings", True)
     task.set_editor_property("save", False)
     options = ue.FbxImportUI()
     options.set_editor_property("automated_import_should_detect_type", False)
@@ -38,9 +39,9 @@ def import_fbx(name, folder, skeleton=None):
         settings.set_editor_property("animation_length", ue.FBXAnimationLengthImportType.FBXALIT_EXPORTED_TIME)
     else:
         settings = options.get_editor_property("skeletal_mesh_import_data")
-        settings.set_editor_property("update_skeleton_reference_pose", False)
+        settings.set_editor_property("update_skeleton_reference_pose", True)
         settings.set_editor_property("use_t0_as_ref_pose", False)
-        settings.set_editor_property("normal_import_method", ue.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
+        settings.set_editor_property("normal_import_method", ue.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS)
     settings.set_editor_property("convert_scene", True)
     settings.set_editor_property("convert_scene_unit", True)
     settings.set_editor_property("force_front_x_axis", False)
@@ -60,6 +61,9 @@ def save(asset):
 
 
 def main():
+    ue.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
+    if ue.SystemLibrary.get_console_variable_bool_value("Interchange.FeatureFlags.Import.FBX"):
+        raise RuntimeError("The goat export requires the legacy FBX importer")
     if not all((SOURCE / (name + ".fbx")).is_file()
                for name in ("SK_Goat", *("A_Goat_" + clip for clip in CLIPS))):
         raise RuntimeError("Run produce_goat.py before importing")
@@ -74,6 +78,8 @@ def main():
     ue.MaterialEditingLibrary.set_material_usage(material, ue.MaterialUsage.MATUSAGE_SKELETAL_MESH)
     save(material)
     mesh = import_fbx("SK_Goat", RIG)
+    if not isinstance(mesh.get_editor_property("asset_import_data"), ue.FbxSkeletalMeshImportData):
+        raise RuntimeError("The skeletal goat was not imported with the legacy FBX pipeline")
     materials = mesh.get_editor_property("materials")
     if len(materials) != 1:
         raise RuntimeError(f"Expected one material slot, found {len(materials)}")

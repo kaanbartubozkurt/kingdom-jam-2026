@@ -3,6 +3,7 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -66,7 +67,11 @@ void AScapegoatGameMode::StartPlay()
 	bRequestedGoatPresentation = UGameplayStatics::HasOption(OptionsString, TEXT("SG21"));
 	if (bRequestedGoatPresentation)
 	{
-		Goat->EnableGoatPresentation();
+		if (Goat->EnableGoatPresentation())
+		{
+			// Use the most recently evaluated bone pose for the contact sweep.
+			AddTickPrerequisiteComponent(Goat->GetMesh());
+		}
 	}
 	const FTransform Spawn = GetGoatStart();
 	Goat->SetActorLocationAndRotation(Spawn.GetLocation(), Spawn.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
@@ -185,6 +190,7 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 	{
 		FinishRound(EScapegoatRound::Victory);
 	}
+	UpdateGoatHeadbutt();
 	if (RoundState == EScapegoatRound::Playing)
 	{
 		UpdateGuards();
@@ -436,6 +442,10 @@ const AActor* AScapegoatGameMode::GetHeadbuttFocus() const
 	}
 	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
 	const FRotator Aim(0.f, Goat->GetControlRotation().Yaw, 0.f);
+	if (bRequestedGoatPresentation && Goat->GetMesh()->DoesSocketExist(TEXT("contact_horn_l")))
+	{
+		return FindGoatHeadbuttFocus(Aim);
+	}
 	const FVector Forward = Aim.Vector();
 	FVector Horn;
 	const bool bHorns = Goat->TryGetHornOrigin(Aim, Horn);
@@ -454,16 +464,12 @@ void AScapegoatGameMode::TryHeadbutt()
 
 	NextHeadbuttAt = GetWorld()->GetTimeSeconds() + HeadbuttCooldown;
 	const FRotator Aim(0.f, Goat->GetControlRotation().Yaw, 0.f);
+	const FVector ApproachVelocity = Goat->GetVelocity();
+	if (StartGoatHeadbutt(Aim, ApproachVelocity))
+	{
+		return;
+	}
 	const FVector Forward = Aim.Vector();
-	const bool bSpatial = UsesSpatialDemonstrations();
-	const float ForwardSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(Goat->GetVelocity(), Forward)));
-	const float Momentum = bSpatial ? FMath::Clamp(ForwardSpeed / FMath::Max(FullMomentumSpeed, 1.f), 0.f, 1.f) : 0.f;
-	const float ForceAlpha = SprintImpactLift > 0.f ? FMath::Square(Momentum) : Momentum;
-	const float CharacterSpeed = FMath::Lerp(CharacterKnockback, FMath::Max(CharacterKnockback, MaxMomentumKnockback), ForceAlpha);
-	const float PropSpeed = FMath::Lerp(PropImpulseStrength, FMath::Max(PropImpulseStrength, MaxMomentumPropImpulse), ForceAlpha);
-	const bool bFastApproach = bSpatial && Momentum >= StrongImpactThreshold;
-	const bool bPowered = bFastApproach && SprintImpactLift > 0.f;
-	const float Lift = bPowered ? FMath::Lerp(205.f, SprintImpactLift, ForceAlpha) : 205.f;
 	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
 	FVector Horn;
 	const bool bHorns = Goat->TryGetHornOrigin(Aim, Horn);
@@ -473,7 +479,6 @@ void AScapegoatGameMode::TryHeadbutt()
 		Goat->SetActorRotation(Aim);
 	}
 	UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Headbutt);
-	const FVector ApproachVelocity = Goat->GetVelocity();
 	TArray<FHitResult> Hits;
 	if (bFocusedHeadbutt)
 	{
@@ -484,7 +489,7 @@ void AScapegoatGameMode::TryHeadbutt()
 		}
 	}
 	UCharacterMovementComponent* Movement = Goat->GetCharacterMovement();
-	if (bSpatial && Movement->IsMovingOnGround() && HeadbuttLungeDistance > 0.f)
+	if (UsesSpatialDemonstrations() && Movement->IsMovingOnGround() && HeadbuttLungeDistance > 0.f)
 	{
 		const float Distance = FMath::Min(HeadbuttLungeDistance, 90.f);
 		Movement->MoveUpdatedComponent(Forward * Distance, Goat->GetActorQuat(), true);
@@ -495,14 +500,29 @@ void AScapegoatGameMode::TryHeadbutt()
 	FCollisionObjectQueryParams Targets;
 	Targets.AddObjectTypesToQuery(ECC_Pawn);
 	Targets.AddObjectTypesToQuery(ECC_PhysicsBody);
-	FCollisionObjectQueryParams WorldGeometry(ECC_WorldStatic);
-	WorldGeometry.AddObjectTypesToQuery(ECC_WorldDynamic);
 	if (!bFocusedHeadbutt)
 	{
 		GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Targets,
 			FCollisionShape::MakeSphere(HeadbuttRadius), Query);
 	}
+	ResolveHeadbutt(Hits, Origin, Forward, ApproachVelocity, false);
+}
 
+void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const FVector& Origin,
+	const FVector& Forward, const FVector& ApproachVelocity, bool bPhysicalContact)
+{
+	const bool bSpatial = UsesSpatialDemonstrations();
+	const float ForwardSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(ApproachVelocity, Forward)));
+	const float Momentum = bSpatial ? FMath::Clamp(ForwardSpeed / FMath::Max(FullMomentumSpeed, 1.f), 0.f, 1.f) : 0.f;
+	const float ForceAlpha = SprintImpactLift > 0.f ? FMath::Square(Momentum) : Momentum;
+	const float CharacterSpeed = FMath::Lerp(CharacterKnockback, FMath::Max(CharacterKnockback, MaxMomentumKnockback), ForceAlpha);
+	const float PropSpeed = FMath::Lerp(PropImpulseStrength, FMath::Max(PropImpulseStrength, MaxMomentumPropImpulse), ForceAlpha);
+	const bool bFastApproach = bSpatial && Momentum >= StrongImpactThreshold;
+	const bool bPowered = bFastApproach && SprintImpactLift > 0.f;
+	const float Lift = bPowered ? FMath::Lerp(205.f, SprintImpactLift, ForceAlpha) : 205.f;
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatHeadbuttSight), false, Goat);
+	FCollisionObjectQueryParams WorldGeometry(ECC_WorldStatic);
+	WorldGeometry.AddObjectTypesToQuery(ECC_WorldDynamic);
 	TSet<AActor*> HitActors;
 	TArray<FScapegoatHeadbuttImpact, TInlineAllocator<4>> Impacts;
 	bool bKingLaunched = false;
@@ -526,8 +546,8 @@ void AScapegoatGameMode::TryHeadbutt()
 
 		ACharacter* Character = Cast<ACharacter>(Target);
 		const FVector TargetLocation = Character ? Target->GetActorLocation() : Component->GetComponentLocation();
-		if (FVector::DotProduct(TargetLocation - Origin, Forward) <= 0.f
-			|| GetWorld()->LineTraceTestByObjectType(Origin, TargetLocation, WorldGeometry, Query))
+		if (!bPhysicalContact && (FVector::DotProduct(TargetLocation - Origin, Forward) <= 0.f
+			|| GetWorld()->LineTraceTestByObjectType(Origin, TargetLocation, WorldGeometry, Query)))
 		{
 			continue;
 		}

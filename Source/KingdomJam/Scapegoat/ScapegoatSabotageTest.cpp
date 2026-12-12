@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMeshActor.h"
@@ -53,7 +54,8 @@ namespace
 
 		static void PlaceGoat(AKingdomJamCharacter& Goat, APlayerController& Controller, const FVector& Position, const FVector& Toward)
 		{
-			Goat.SetActorLocation(FVector(Position.X, Position.Y, 92.f), false, nullptr, ETeleportType::TeleportPhysics);
+			const float FloorHeight = Goat.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f;
+			Goat.SetActorLocation(FVector(Position.X, Position.Y, FloorHeight), false, nullptr, ETeleportType::TeleportPhysics);
 			Goat.GetCharacterMovement()->StopMovementImmediately();
 			Controller.SetControlRotation(Toward.Rotation());
 		}

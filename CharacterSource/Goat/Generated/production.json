@@ -1,32 +1,32 @@
 {
   "vertices": 2063,
   "triangles": 4122,
-  "bones": 27,
+  "bones": 32,
   "max_weight_error": 4.470348358154297e-08,
   "clips": {
     "Idle": {
       "seconds": 2.6
     },
     "Walk": {
-      "seconds": 0.6666666666666666,
+      "seconds": 0.6,
       "reference_cm_s": 100,
-      "contact_samples": 85,
-      "rms_ankle_error_cm_s": 4.511495708771614
+      "contact_samples": 72,
+      "rms_ankle_error_cm_s": 3.025175135112426
     },
     "Run": {
-      "seconds": 0.3,
+      "seconds": 0.2833333333333333,
       "reference_cm_s": 500,
-      "contact_samples": 16,
-      "rms_ankle_error_cm_s": 11.971180116879891
+      "contact_samples": 14,
+      "rms_ankle_error_cm_s": 7.608561005192789e-05
     },
     "Sprint": {
-      "seconds": 0.25,
+      "seconds": 0.23333333333333334,
       "reference_cm_s": 760,
-      "contact_samples": 10,
-      "rms_ankle_error_cm_s": 38.9728440257316
+      "contact_samples": 7,
+      "rms_ankle_error_cm_s": 15.54618039130252
     },
     "Headbutt": {
-      "seconds": 0.5
+      "seconds": 0.5333333333333333
     },
     "Jump": {
       "seconds": 0.5666666666666667

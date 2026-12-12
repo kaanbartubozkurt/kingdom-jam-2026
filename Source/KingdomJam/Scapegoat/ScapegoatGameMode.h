@@ -237,7 +237,25 @@ private:
 	void UpdateVisualImpacts(double Now);
 	bool FindFocusedHeadbutt(const FVector& Origin, const FVector& Start, const FVector& End,
 		const FVector& Forward, FHitResult& Focus) const;
+	void ResolveHeadbutt(const TArray<FHitResult>& Hits, const FVector& Origin, const FVector& Forward,
+		const FVector& ApproachVelocity, bool bPhysicalContact);
+	bool StartGoatHeadbutt(const FRotator& Aim, const FVector& ApproachVelocity);
+	void UpdateGoatHeadbutt();
+	const AActor* FindGoatHeadbuttFocus(const FRotator& Aim) const;
 	bool bRequestedGoatPresentation = false;
+
+	struct FGoatHeadbutt
+	{
+		static constexpr int32 ProbeCount = 6;
+		FVector Previous[ProbeCount];
+		FVector Approach = FVector::ZeroVector;
+		FRotator Aim = FRotator::ZeroRotator;
+		double StartedAt = -1.0;
+		float PlannedTravel = 0.f;
+		bool bOrientToMovement = true;
+		bool bCommitted = false;
+	};
+	FGoatHeadbutt GoatHeadbutt;
 
 protected:
 	UPROPERTY(Transient)

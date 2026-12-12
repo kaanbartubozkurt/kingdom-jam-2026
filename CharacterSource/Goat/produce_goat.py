@@ -20,7 +20,14 @@ BODY = {
     "head": ("neck", (0, -.37, .66), (0, -.63, .58)),
     "jaw": ("head", (0, -.53, .57), (0, -.648, .443)),
     "tail": ("pelvis", (0, .316, .487), (0, .465, .584)),
-    "horn_contact": ("head", (0, -.425, .881), (0, -.49, .881)),
+    "horn_contact": ("head", (0, -.556, .851), (0, -.592, .851)),
+    # Centres sit just inside the original crown, brow and nose surfaces.
+    # Unreal sweeps these points as spheres through the evaluated strike pose.
+    "contact_horn_l": ("head", (.181, -.306, .958), (.181, -.34, .958)),
+    "contact_horn_r": ("head", (-.182, -.305, .959), (-.182, -.34, .959)),
+    "contact_brow_l": ("head", (.150, -.497, .790), (.150, -.532, .790)),
+    "contact_brow_r": ("head", (-.147, -.502, .791), (-.147, -.537, .791)),
+    "contact_muzzle": ("head", (0, -.685, .539), (0, -.72, .539)),
 }
 
 # Landmarks use the master mesh's front (-Y), up (+Z) and side (+/- X) in metres.
@@ -32,9 +39,9 @@ LEGS = {
 }
 GAITS = {
     # Frame intervals, cm/s, contact fraction, lift in metres, phase by leg.
-    "Walk": (40, 100, .55, .058, (0, .50, .75, .25)),
-    "Run": (18, 500, .26, .110, (0, .50, .50, 0)),
-    "Sprint": (15, 760, .21, .150, (.47, .57, 0, .12)),
+    "Walk": (36, 100, .51, .058, (0, .50, .75, .25)),
+    "Run": (17, 500, .245, .108, (0, .50, .50, 0)),
+    "Sprint": (14, 760, .195, .137, (.47, .57, 0, .12)),
 }
 
 
@@ -251,7 +258,7 @@ def locomotion(name, t):
         "body": (0, .016 * math.sin(cycle) * amount, bob),
         "pelvis": (pitch * -.5, .8 * math.sin(cycle), 2 * math.cos(cycle)),
         "spine": (pitch * .5, 0, 0), "chest": (pitch * .75, 0, 0),
-        "neck": (-pitch * .33 - 3 * amount, 0, 0), "head": (-pitch * .55 + 3 * amount, 0, 0),
+        "neck": (-pitch * .33 - 3 * amount, 0, 0), "head": (-pitch * .55 + 3 * amount - 3.3, 0, 0),
         "ears": (5 * math.sin(cycle + .3), 5 * math.sin(cycle - .7)),
         "tail": (5 + 13 * math.sin(cycle - .5), 13 * math.sin(cycle)),
         "legs": legs,
@@ -265,7 +272,10 @@ def idle(t):
         "body": (0, 0, .006 * math.sin(phase)),
         "chest": (1.4 * math.sin(phase), 0, 0),
         "neck": (2.1 * math.sin(phase - .3), .8 * math.sin(phase), 0),
-        "head": (1.8 * math.sin(phase + .3), 3 * math.sin(phase) - 7 * twitch, 0),
+        # Compensate for neck and chest breathing and keep the original eye
+        # planes readable beneath the brow from an elevated gameplay camera.
+        "head": (-4.2 - 2.4 * math.sin(phase) + .65 * math.sin(phase + .3),
+                 3 * math.sin(phase) - 7 * twitch, 0),
         "ears": (6 * math.sin(phase) + 22 * twitch, 4 * math.sin(phase) - 11 * twitch),
         "tail": (8 * math.sin(phase), 11 * math.sin(phase + .55)),
     }
@@ -274,11 +284,13 @@ def idle(t):
 # time, pelvis height and back-shift, then pitch of chest, neck, head, jaw,
 # ear and tail. The lower jaw and beard flex gently on the welded muzzle.
 GESTURES = {
-    "Headbutt": (30, [(0, -.013, .018, -5, -12, 12, 0, -22, 16),
-                      (.11, -.028, -.039, 10, 25, 16, 0, -29, 22),
-                      (.27, -.044, -.060, 12, 17, -8, 0, -18, 30),
-                      (.51, -.018, -.017, 4, 9, -5, 0, 5, 12),
-                      (.76, .003, .005, -3, -6, 3, 0, 10, -5),
+    "Headbutt": (32, [(0, 0, 0, 0, 0, 0, 0, 0, 4),
+                      (.070, -.020, .033, -6, -13, 9, 0, -20, 15),
+                      (.184, -.043, -.049, 9, 19, 17, 0, -23, 24),
+                      (.245, -.045, -.047, 10, 16, 12, 0, -17, 21),
+                      (.38, -.026, -.018, 6, 9, 1, 0, 4, 11),
+                      (.57, -.012, -.007, -2, -4, 6, 0, 10, -7),
+                      (.77, .002, .004, 1, 2, -3, 0, -6, 5),
                       (1, 0, 0, 0, 0, 0, 0, 0, 0)]),
     "Jump": (34, [(0, -.037, .008, -6, 5, 0, 0, -11, 12),
                   (.17, .01, -.015, -15, -13, 6, 0, 12, -16),
@@ -387,10 +399,41 @@ def export_fbx(path, rig, mesh=None):
         apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS", add_leaf_bones=False,
         primary_bone_axis="Y", secondary_bone_axis="X", use_armature_deform_only=False,
         object_types={"ARMATURE", "MESH"} if mesh else {"ARMATURE"},
-        mesh_smooth_type="FACE",
+        mesh_smooth_type="FACE", use_tspace=mesh is not None,
         bake_anim=mesh is None, bake_anim_use_all_actions=False,
         bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True,
         bake_anim_step=1.0, bake_anim_simplify_factor=0.0)
+
+
+def export_unreal(out, scene, rig, mesh, actions):
+    # Keep the editable blend in metres. Bake centimetres into geometry, the
+    # reference skeleton and translation curves before writing interchange files.
+    # The skeletal reference pose and clips then agree at unit root scale.
+    scene.unit_settings.scale_length = .01
+    centimetres = Matrix.Scale(100.0, 4)
+    mesh.data.transform(centimetres)
+    rig.data.transform(centimetres)
+    for action, frames in actions:
+        for layer in action.layers:
+            for strip in layer.strips:
+                for slot in action.slots:
+                    for curve in strip.channelbag(slot).fcurves:
+                        if curve.data_path.endswith(".location"):
+                            for key in curve.keyframe_points:
+                                key.co.y *= 100
+                                key.handle_left.y *= 100
+                                key.handle_right.y *= 100
+                            curve.update()
+    rig.animation_data.action = None
+    for bone in rig.pose.bones:
+        bone.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    export_fbx(out / "SK_Goat.fbx", rig, mesh)
+    for action, frames in actions:
+        rig.animation_data.action = action
+        scene.frame_start, scene.frame_end = 1, frames + 1
+        scene.frame_set(1)
+        export_fbx(out / f"{action.name}.fbx", rig)
 
 
 def main():
@@ -416,7 +459,6 @@ def main():
     rig.animation_data_create()
     for bone in rig.pose.bones:
         bone.rotation_mode = "QUATERNION"
-    export_fbx(out / "SK_Goat.fbx", rig, mesh)
     clips = [("Idle", 156, idle)]
     clips += [(name, gait[0], lambda t, name=name: locomotion(name, t))
               for name, gait in GAITS.items()]
@@ -424,9 +466,10 @@ def main():
               for name, entry in GESTURES.items()]
     stats = {"vertices": len(mesh.data.vertices), "triangles": len(mesh.data.polygons),
              "bones": len(rig.data.bones), "max_weight_error": max_weight_error, "clips": {}}
+    actions = []
     for name, frames, pose in clips:
         action, ankles = make_action(rig, legs, name, frames, pose)
-        export_fbx(out / f"{action.name}.fbx", rig)
+        actions.append((action, frames))
         clip = {"seconds": frames / FPS}
         if name in GAITS:
             _, speed, duty, _, offsets = GAITS[name]
@@ -443,6 +486,7 @@ def main():
     select([rig])
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "Goat_Rig.blend"))
+    export_unreal(out, scene, rig, mesh, actions)
     (out / "production.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(stats, indent=2))
 

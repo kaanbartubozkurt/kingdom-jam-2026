@@ -144,6 +144,9 @@ bool AKingdomJamCharacter::EnableGoatPresentation()
 	USkeletalMeshComponent* CharacterMesh = GetMesh();
 	CharacterMesh->SetCollisionProfileName(TEXT("NoCollision"));
 	CharacterMesh->SetSkeletalMeshAsset(GoatMesh);
+	CharacterMesh->bComponentUseFixedSkelBounds = true;
+	CharacterMesh->SetBoundsScale(1.2f);
+	CharacterMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	CharacterMesh->SetRelativeLocation(FVector(0, 0, -CapsuleHalfHeight));
 	// Legacy FBX imports the master's forward axis as +Y. Character movement faces +X.
 	CharacterMesh->SetRelativeRotation(FRotator(0, -90.f, 0));

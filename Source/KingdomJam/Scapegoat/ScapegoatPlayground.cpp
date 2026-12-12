@@ -217,7 +217,14 @@ void AScapegoatPlayground::UpdateGuards()
 			continue;
 		}
 		const FVector Previous = Flight.PreviousPosition;
-		Flight.PreviousPosition = Source->GetActorLocation();
+		const FVector Current = Source->GetActorLocation();
+		// At an unrestricted frame rate a fast guard can move less than 1 cm per tick.
+		// Retain the last swept position so that short steps do not leave unswept gaps.
+		if (FVector::DistSquared2D(Previous, Current) < FMath::Square(0.25))
+		{
+			continue;
+		}
+		Flight.PreviousPosition = Current;
 		if (TryRelayGuardImpact(*Source, Previous, Flight.PreviousPosition, Now))
 		{
 			GuardFlights.RemoveAtSwap(Index);
@@ -231,7 +238,7 @@ bool AScapegoatPlayground::TryRelayGuardImpact(ACharacter& Source, const FVector
 	ACharacter* Receiver = ReceiverIndex == 1 ? PatrolGuard.Get() : Guard.Get();
 	const float Speed = Source.GetVelocity().Size2D();
 	if (!IsValid(Receiver) || Now < NextLaunchAt[ReceiverIndex] || !Receiver->GetCharacterMovement()->IsMovingOnGround()
-		|| Speed < (bFocusedHeadbutt ? 400.f : GuardRelayMinimumSpeed) || FVector::DistSquared2D(From, To) < 1.f)
+		|| Speed < (bFocusedHeadbutt ? 400.f : GuardRelayMinimumSpeed))
 	{
 		return false;
 	}
