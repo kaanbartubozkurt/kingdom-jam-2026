@@ -189,7 +189,7 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 	}
 }
 
-void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift)
+void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift, float KnockdownSeconds)
 {
 	USceneComponent* Visual = Actor.FindComponentByTag<USceneComponent>(TEXT("ScapegoatImpactVisual"));
 	if (!Visual || Visual == Actor.GetRootComponent() || ImpactRecoveryDuration <= 0.f
@@ -219,6 +219,11 @@ void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDir
 	Impact.Strength = Strength;
 	Impact.StartedAt = GetWorld()->GetTimeSeconds();
 	Impact.Duration = ImpactRecoveryDuration;
+	if (KnockdownSeconds > 0.f)
+	{
+		Impact.bKnockdown = true;
+		Impact.Duration = KnockdownSeconds;
+	}
 	if (LaunchLift > 0.f && AirborneImpactSpin > 0.f)
 	{
 		if (ACharacter* Airborne = Cast<ACharacter>(&Actor))
@@ -256,6 +261,17 @@ void AScapegoatGameMode::UpdateVisualImpacts(double Now)
 				Visual->SetRelativeTransform(Impact.RestPose);
 			}
 			VisualImpacts.RemoveAtSwap(Index);
+			continue;
+		}
+
+		if (Impact.bKnockdown)
+		{
+			const float Lean = FMath::SmoothStep(0.f, 0.26f, Phase) * (1.f - FMath::SmoothStep(0.61f, 1.f, Phase));
+			const FVector Axis = FVector::CrossProduct(FVector::UpVector, Impact.Direction);
+			FTransform Pose = Impact.RestPose;
+			Pose.SetRotation(FQuat(Axis, FMath::DegreesToRadians(82.f * Lean)) * Impact.RestPose.GetRotation());
+			Pose.AddToTranslation(Impact.Direction * (10.f * Lean) - FVector(0.f, 0.f, 44.f * Lean));
+			Visual->SetRelativeTransform(Pose);
 			continue;
 		}
 
@@ -361,6 +377,63 @@ bool AScapegoatGameMode::GetBondVisual(float& Progress, FLinearColor& Color) con
 	return true;
 }
 
+bool AScapegoatGameMode::FindFocusedHeadbutt(const FVector& Origin, const FVector& Forward, FHitResult& Focus) const
+{
+	const FVector Start = Origin + Forward * 24.f;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatFocusedHeadbutt), false, Goat);
+	FCollisionObjectQueryParams Targets(ECC_Pawn);
+	Targets.AddObjectTypesToQuery(ECC_PhysicsBody);
+	TArray<FHitResult> Candidates;
+	GetWorld()->SweepMultiByObjectType(Candidates, Start, Origin + Forward * HeadbuttRange,
+		FQuat::Identity, Targets, FCollisionShape::MakeSphere(HeadbuttRadius), Query);
+
+	FCollisionObjectQueryParams Blockers = Targets;
+	Blockers.AddObjectTypesToQuery(ECC_WorldStatic);
+	Blockers.AddObjectTypesToQuery(ECC_WorldDynamic);
+	double BestScore = TNumericLimits<double>::Max();
+	bool bFound = false;
+	for (const FHitResult& Hit : Candidates)
+	{
+		AActor* Actor = Hit.GetActor();
+		const UPrimitiveComponent* Component = Hit.GetComponent();
+		const ACharacter* Character = Cast<ACharacter>(Actor);
+		if (!IsValid(Actor) || !Component || (!Character && !Component->IsSimulatingPhysics(Hit.BoneName)))
+		{
+			continue;
+		}
+		const FVector Point = Character ? Character->GetActorLocation() : Component->GetComponentLocation();
+		const FVector Delta = Point - Origin;
+		const double Along = FVector::DotProduct(Delta, Forward);
+		const double Across = FMath::Abs(FVector::DotProduct(Delta, FVector::CrossProduct(FVector::UpVector, Forward)));
+		const double Score = Along + Across * 2.45;
+		if (Along <= 0.0 || FVector::DotProduct(Delta.GetSafeNormal2D(), Forward) < 0.74 || Score >= BestScore)
+		{
+			continue;
+		}
+		FCollisionQueryParams Sight = Query;
+		Sight.AddIgnoredActor(Actor);
+		if (!GetWorld()->LineTraceTestByObjectType(Origin, Point, Blockers, Sight))
+		{
+			BestScore = Score;
+			Focus = Hit;
+			bFound = true;
+		}
+	}
+	return bFound;
+}
+
+const AActor* AScapegoatGameMode::GetHeadbuttFocus() const
+{
+	if (!bFocusedHeadbutt || !CanHeadbutt() || !Goat->GetController())
+	{
+		return nullptr;
+	}
+	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
+	const FVector Forward = FRotator(0.f, Goat->GetControlRotation().Yaw, 0.f).Vector();
+	FHitResult Hit;
+	return FindFocusedHeadbutt(Origin, Forward, Hit) ? Hit.GetActor() : nullptr;
+}
+
 void AScapegoatGameMode::TryHeadbutt()
 {
 	if (!CanHeadbutt() || !Goat->GetController())
@@ -380,6 +453,16 @@ void AScapegoatGameMode::TryHeadbutt()
 	const bool bPowered = bFastApproach && SprintImpactLift > 0.f;
 	const float Lift = bPowered ? FMath::Lerp(205.f, SprintImpactLift, ForceAlpha) : 205.f;
 	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
+	const FVector ApproachVelocity = Goat->GetVelocity();
+	TArray<FHitResult> Hits;
+	if (bFocusedHeadbutt)
+	{
+		FHitResult Focus;
+		if (FindFocusedHeadbutt(Origin, Forward, Focus))
+		{
+			Hits.Add(Focus);
+		}
+	}
 	UCharacterMovementComponent* Movement = Goat->GetCharacterMovement();
 	if (bSpatial && Movement->IsMovingOnGround() && HeadbuttLungeDistance > 0.f)
 	{
@@ -395,9 +478,11 @@ void AScapegoatGameMode::TryHeadbutt()
 	Targets.AddObjectTypesToQuery(ECC_PhysicsBody);
 	FCollisionObjectQueryParams WorldGeometry(ECC_WorldStatic);
 	WorldGeometry.AddObjectTypesToQuery(ECC_WorldDynamic);
-	TArray<FHitResult> Hits;
-	GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Targets,
-		FCollisionShape::MakeSphere(HeadbuttRadius), Query);
+	if (!bFocusedHeadbutt)
+	{
+		GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Targets,
+			FCollisionShape::MakeSphere(HeadbuttRadius), Query);
+	}
 
 	TSet<AActor*> HitActors;
 	TArray<FScapegoatHeadbuttImpact, TInlineAllocator<4>> Impacts;
@@ -410,6 +495,7 @@ void AScapegoatGameMode::TryHeadbutt()
 	bool bPropHit = false;
 	bool bInteractionHit = false;
 	bool bStrongImpact = false;
+	bool bReportedFocusedCharacter = false;
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* Target = Hit.GetActor();
@@ -427,14 +513,30 @@ void AScapegoatGameMode::TryHeadbutt()
 			continue;
 		}
 
+		const FVector Toward = (TargetLocation - Origin).GetSafeNormal2D();
 		const FVector Direction = bSpatial
-			? FMath::Lerp(Forward, (TargetLocation - Origin).GetSafeNormal2D(), ImpactDirectionBlend).GetSafeNormal()
+			? FMath::Lerp(Forward, Toward, ImpactDirectionBlend).GetSafeNormal()
 			: Forward;
+		const float Alignment = FVector::DotProduct(Toward, Forward);
+		float ClosingSpeed = 0.f;
+		if (bFocusedHeadbutt)
+		{
+			const FVector TargetVelocity = Character ? Character->GetVelocity() : Component->GetPhysicsLinearVelocity(Hit.BoneName);
+			ClosingSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(ApproachVelocity - TargetVelocity, Toward)));
+		}
 		bool bFullImpact = false;
 		const bool bGuardHit = Character && Character->ActorHasTag(TEXT("ScapegoatGuard"));
+		const bool bFocusedCharacter = bFocusedHeadbutt && Character;
 		if (TryHeadbuttInteraction(*Target))
 		{
 			bInteractionHit = true;
+		}
+		else if (bFocusedCharacter)
+		{
+			bReportedFocusedCharacter = true;
+			bKingHit = Character == King.Get();
+			bFullImpact = ResolveFocusedCharacterHit(*Character, Direction, ClosingSpeed, Alignment, bGuardInterrupted);
+			bKingLaunched = bKingHit && bFullImpact;
 		}
 		else if (Character)
 		{
@@ -472,7 +574,11 @@ void AScapegoatGameMode::TryHeadbutt()
 		else if (Component->IsSimulatingPhysics(Hit.BoneName))
 		{
 			const float Weight = Target->ActorHasTag(TEXT("ScapegoatTable")) ? 0.6f : 1.f;
-			const FVector Impulse = (Direction + FVector(0.f, 0.f, PropImpulseLift)).GetSafeNormal() * (PropSpeed * Weight);
+			const float AimQuality = FMath::GetMappedRangeValueClamped(FVector2f(0.74f, 1.f), FVector2f(0.45f, 1.f), Alignment);
+			const float FocusedSpeed = FMath::Lerp(PropImpulseStrength, MaxMomentumPropImpulse,
+				FMath::Clamp(ClosingSpeed * AimQuality / FullMomentumSpeed, 0.f, 1.f)) * AimQuality;
+			const float LaunchSpeed = bFocusedHeadbutt ? FocusedSpeed : PropSpeed;
+			const FVector Impulse = (Direction + FVector(0.f, 0.f, PropImpulseLift)).GetSafeNormal() * (LaunchSpeed * Weight);
 			Component->AddImpulse(Impulse, Hit.BoneName, true);
 			bPropHit = true;
 			bFullImpact = true;
@@ -482,9 +588,9 @@ void AScapegoatGameMode::TryHeadbutt()
 			continue;
 		}
 		HitActors.Add(Target);
-		const bool bStrongHit = bFastApproach && (bFullImpact || bGuardHit);
+		const bool bStrongHit = bFocusedCharacter ? bFullImpact : bFastApproach && (bFullImpact || bGuardHit);
 		bStrongKingHit |= bStrongHit && Character == King.Get();
-		if (bStrongHit && Character && (Character == King.Get() || bGuardHit))
+		if (!bFocusedCharacter && bStrongHit && Character && (Character == King.Get() || bGuardHit))
 		{
 			PlayVisualImpact(*Character, Direction, bFullImpact ? 1.f : 0.72f, bPowered && bFullImpact ? Lift : 0.f);
 		}
@@ -521,7 +627,7 @@ void AScapegoatGameMode::TryHeadbutt()
 			RoundAudio->PlayEffect(EScapegoatCue::KingImpact, 0.9f);
 		}
 	}
-	if ((bKingLaunched && bKingWasWarning) || bGuardInterrupted)
+	if ((!bReportedFocusedCharacter && bKingLaunched && bKingWasWarning) || bGuardInterrupted)
 	{
 		RoundAudio->PlayInterruption(bGuardInterrupted);
 	}
@@ -531,36 +637,39 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 
 	const FLinearColor ImpactColor = bStrongImpact ? FLinearColor(1.f, 0.67f, 0.21f) : Cyan;
-	if (bGuardInterrupted)
+	if (!bReportedFocusedCharacter)
 	{
-		ShowFeedback(TEXT("GUARD INTERRUPTED"), ImpactColor);
-		UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT headbutt intercepted the guard"));
-	}
-	else if (bKingLaunched && bSpatial)
-	{
-		ShowFeedback(bPowered ? TEXT("KING LAUNCHED!") : bStrongImpact ? TEXT("RUNNING HEADBUTT!  KING SHOVED") : TEXT("KING SHOVED"), ImpactColor);
-	}
-	else if (bGuardLaunched)
-	{
-		ShowFeedback(TEXT("GUARD LAUNCHED!"), ImpactColor);
-	}
-	else if (bKingLaunched)
-	{
-		ShowFeedback(TEXT("DEMONSTRATION INTERRUPTED"), Cyan);
-		UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT headbutt interrupted the king"));
-	}
-	else if (bKingHit && King->IsStaggerResistant())
-	{
-		ShowFeedback(TEXT("CLONK!  THE KING IS BRACED"), Cyan);
-	}
-	else if (!bSpatial && bKingHit && IsGuardDemonstration()
-		&& King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
-	{
-		ShowFeedback(TEXT("CLONK!  HEADBUTT THE GUARD"), Cyan);
-	}
-	else if (!bInteractionHit)
-	{
-		ShowFeedback(bStrongImpact ? TEXT("RUNNING HEADBUTT!") : TEXT("HEADBUTT LANDED"), ImpactColor);
+		if (bGuardInterrupted)
+		{
+			ShowFeedback(TEXT("GUARD INTERRUPTED"), ImpactColor);
+			UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT headbutt intercepted the guard"));
+		}
+		else if (bKingLaunched && bSpatial)
+		{
+			ShowFeedback(bPowered ? TEXT("KING LAUNCHED!") : bStrongImpact ? TEXT("RUNNING HEADBUTT!  KING SHOVED") : TEXT("KING SHOVED"), ImpactColor);
+		}
+		else if (bGuardLaunched)
+		{
+			ShowFeedback(TEXT("GUARD LAUNCHED!"), ImpactColor);
+		}
+		else if (bKingLaunched)
+		{
+			ShowFeedback(TEXT("DEMONSTRATION INTERRUPTED"), Cyan);
+			UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT headbutt interrupted the king"));
+		}
+		else if (bKingHit && King->IsStaggerResistant())
+		{
+			ShowFeedback(TEXT("CLONK!  THE KING IS BRACED"), Cyan);
+		}
+		else if (!bSpatial && bKingHit && IsGuardDemonstration()
+			&& King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
+		{
+			ShowFeedback(TEXT("CLONK!  HEADBUTT THE GUARD"), Cyan);
+		}
+		else if (!bInteractionHit)
+		{
+			ShowFeedback(bStrongImpact ? TEXT("RUNNING HEADBUTT!") : TEXT("HEADBUTT LANDED"), ImpactColor);
+		}
 	}
 	if (bKingHit)
 	{

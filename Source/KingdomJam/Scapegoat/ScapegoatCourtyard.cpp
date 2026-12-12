@@ -345,6 +345,11 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	// One reaction per body and recipient until the body settles, plus a short shared receiver cooldown.
 	Motion.StruckActors.Add(TargetKey);
 	NextPropReactionAt.FindOrAdd(TargetKey) = Now + 0.48;
+	if (&Target != Goat && ResolvePropCharacterHit(Target, Toward, ApproachSpeed, Body->GetOwner()))
+	{
+		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.75f);
+		return;
+	}
 	const float Speed = FMath::Min(ApproachSpeed * 0.77f, MaxPropShoveSpeed);
 	const FVector Shove = Toward * Speed + FVector(0.f, 0.f, 126.f);
 	if (&Target == King)
@@ -587,7 +592,7 @@ void AScapegoatCourtyard::UpdateGuards()
 	}
 
 	const bool bPursuing = ShouldPursueKing();
-	if (IsValid(Guard) && !IsGuardWindingUp(*Guard) && !IsGuardDistracted(*Guard))
+	if (IsValid(Guard) && !IsCharacterDown(*Guard) && !IsGuardWindingUp(*Guard) && !IsGuardDistracted(*Guard))
 	{
 		if (bPursuing)
 		{
@@ -598,7 +603,7 @@ void AScapegoatCourtyard::UpdateGuards()
 			WalkTo(*Guard, GuardPost);
 		}
 	}
-	if (IsValid(PatrolGuard) && !IsGuardWindingUp(*PatrolGuard) && !IsGuardDistracted(*PatrolGuard))
+	if (IsValid(PatrolGuard) && !IsCharacterDown(*PatrolGuard) && !IsGuardWindingUp(*PatrolGuard) && !IsGuardDistracted(*PatrolGuard))
 	{
 		const FVector Position = PatrolGuard->GetActorLocation();
 		const FVector Flank = Hazards[0]->GetActorLocation() + FVector(0.f, GuardPostDistance, 0.f);
@@ -626,7 +631,7 @@ bool AScapegoatCourtyard::ShouldPursueKing() const
 {
 	// During Chaos the guards close in during the fire's downtime as well as during its warning.
 	return IsChaosDemonstration() || (Phase != ECourtyardPhase::Practice && IsGuardDemonstration()
-		&& GetElapsed() >= PursuitAvailableAt);
+		&& (bFocusedHeadbutt || GetElapsed() >= PursuitAvailableAt));
 }
 
 void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
@@ -643,7 +648,15 @@ void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
 	}
 
 	// Try the direct route, then a short sidestep along whatever blocks the capsule.
-	const FVector Heading = Delta.GetSafeNormal2D();
+	FVector Heading = Delta.GetSafeNormal2D();
+	if (bFocusedHeadbutt)
+	{
+		const ACharacter* Neighbor = &Attacker == Guard.Get() ? PatrolGuard.Get() : Guard.Get();
+		if (IsValid(Neighbor) && FVector::DistSquared2D(Position, Neighbor->GetActorLocation()) < FMath::Square(140.f))
+		{
+			Heading = (Heading + (Position - Neighbor->GetActorLocation()).GetSafeNormal2D() * 0.62f).GetSafeNormal2D();
+		}
+	}
 	const float LookAhead = FMath::Clamp(Distance - StopDistance, 24.f, 135.f);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardPursuit), false, &Attacker);
 	Query.AddIgnoredActor(King);
@@ -664,7 +677,7 @@ void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
 
 bool AScapegoatCourtyard::GuardInReach(const ACharacter* Attacker, const AScapegoatKing& Target) const
 {
-	if (!IsValid(Attacker) || IsGuardDistracted(*Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
+	if (!IsValid(Attacker) || IsCharacterDown(*Attacker) || IsGuardDistracted(*Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
 	{
 		return false;
 	}

@@ -80,6 +80,10 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	if ((State == EScapegoatKingState::Approach || State == EScapegoatKingState::Recover) && Prototype->IsCharacterDown(*this))
+	{
+		return;
+	}
 
 	const FVector Hazard = Prototype->GetHazardLocation();
 	if (Prototype->UsesSpatialDemonstrations() && (State == EScapegoatKingState::Approach || !Detour.IsEmpty())

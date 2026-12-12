@@ -99,6 +99,7 @@ protected:
 	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
 	static void EnablePropContacts(ACharacter& Character);
 	void ResetImpactProp(const UPrimitiveComponent& Body);
+	virtual bool ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop) { return false; }
 	void SetFireDoused(bool bDoused);
 	void NoteKingSetback(const TCHAR* Context = nullptr);
 
@@ -116,6 +117,12 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="2", Units="s"))
 	float TacticalBleatCooldown = 9.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ACharacter> PatrolGuard;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> PatrolArmor;
 
 private:
 	struct FPropMotion
@@ -143,12 +150,6 @@ private:
 	UFUNCTION()
 	void HandlePropHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent,
 		FVector NormalImpulse, const FHitResult& Hit);
-
-	UPROPERTY(Transient)
-	TObjectPtr<ACharacter> PatrolGuard;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> PatrolArmor;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ACharacter>> WindingGuards;

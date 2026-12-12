@@ -107,6 +107,8 @@ public:
 	virtual bool CanWarnAwayFromStation() const { return false; }
 	virtual bool DrivesKingForSequence() const { return false; }
 	virtual bool UsesSpatialDemonstrations() const { return false; }
+	virtual bool IsCharacterDown(const ACharacter& Character) const { return false; }
+	const AActor* GetHeadbuttFocus() const;
 	float GetImpactFlash() const;
 	bool WasLastImpactStrong() const { return bLastImpactStrong; }
 	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
@@ -215,6 +217,8 @@ protected:
 	virtual void OnKingPhaseChanged();
 	virtual bool TryInterruptGuard(ACharacter& Attacker);
 	virtual bool TryLaunchGuard(ACharacter& GuardTarget, const FVector& LaunchVelocity) { return false; }
+	virtual bool ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, float Alignment,
+		bool& bGuardInterrupted) { return false; }
 	virtual bool OnManualBleat() { return false; }
 	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
 	virtual void OnKingHeadbutted(bool bLaunched) {}
@@ -224,13 +228,14 @@ protected:
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
-	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift = 0.f);
+	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift = 0.f, float KnockdownSeconds = 0.f);
 	void ClearVisualImpact(USceneComponent& Visual);
 
 private:
 	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
 	void FinishRound(EScapegoatRound Result);
 	void UpdateVisualImpacts(double Now);
+	bool FindFocusedHeadbutt(const FVector& Origin, const FVector& Forward, FHitResult& Focus) const;
 
 protected:
 	UPROPERTY(Transient)
@@ -264,6 +269,7 @@ protected:
 	TObjectPtr<UMaterialInterface> ShapeMaterial;
 
 	int32 ActiveHazard = 0;
+	bool bFocusedHeadbutt = false;
 
 private:
 	struct FVisualImpact
@@ -275,6 +281,7 @@ private:
 		double StartedAt;
 		float Duration = 0.f;
 		float SpinDegrees = 0.f;
+		bool bKnockdown = false;
 		TWeakObjectPtr<ACharacter> AirborneActor;
 		FTransform LandingPose;
 		double LandedAt = -1.0;

@@ -189,6 +189,7 @@ void AScapegoatHUD::DrawHUD()
 	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(Prototype);
 	const AScapegoatFullGame* Full = Cast<AScapegoatFullGame>(Prototype);
 	const AScapegoatPlayground* Playground = Cast<AScapegoatPlayground>(Prototype);
+	const bool bDynamic = Playground && Playground->UsesDynamicInteractions();
 	const bool bSabotage = Full && Full->IsFestivalSabotageEnabled();
 	const EScapegoatFinaleStage Finale = Full ? Full->GetFinaleStage() : EScapegoatFinaleStage::Dormant;
 	const float W = Canvas->ClipX;
@@ -313,9 +314,25 @@ void AScapegoatHUD::DrawHUD()
 		return;
 	}
 
-	const FLinearColor Reticle = Prototype->CanHeadbutt() ? Cream : Muted.CopyWithNewOpacity(0.45f);
+	const AActor* Focus = bDynamic ? Prototype->GetHeadbuttFocus() : nullptr;
+	const FLinearColor Reticle = Prototype->CanHeadbutt() ? (Focus ? Mint : Cream) : Muted.CopyWithNewOpacity(0.45f);
 	DrawRect(Reticle, CenterX - 1.f * S, CenterY - 5.f * S, 2.f * S, 10.f * S);
 	DrawRect(Reticle, CenterX - 5.f * S, CenterY - 1.f * S, 10.f * S, 2.f * S);
+	if (Focus)
+	{
+		const FVector Point = Project(Focus->GetActorLocation(), false);
+		const float Edge = 29.f * S;
+		if (Point.Z > 0.f && Point.X > Edge && Point.X < W - Edge && Point.Y > Edge && Point.Y < H - Edge)
+		{
+			for (const float Side : { -1.f, 1.f })
+			{
+				const float X = Point.X + Side * Edge;
+				DrawLine(X, Point.Y - 15.f * S, X, Point.Y + 15.f * S, Mint, 2.f * S);
+				DrawLine(X, Point.Y - 15.f * S, X - Side * 8.f * S, Point.Y - 15.f * S, Mint, 2.f * S);
+				DrawLine(X, Point.Y + 15.f * S, X - Side * 8.f * S, Point.Y + 15.f * S, Mint, 2.f * S);
+			}
+		}
+	}
 	const float Impact = Prototype->GetImpactFlash();
 	if (Impact > 0.f)
 	{
@@ -339,7 +356,8 @@ void AScapegoatHUD::DrawHUD()
 		: TEXT("The king's damage is yours. Headbutt the marked target.");
 	if (Playground)
 	{
-		Hint = TEXT("Guards left   |   King center   |   Crate chain right");
+		Hint = bDynamic ? TEXT("Brackets mark your target. Use the table to cut off pursuit.")
+			: TEXT("Guards left   |   King center   |   Crate chain right");
 	}
 	if (bSabotage && Finale == EScapegoatFinaleStage::Dormant)
 	{
@@ -471,7 +489,8 @@ void AScapegoatHUD::DrawHUD()
 			: TEXT("SAFE PRACTICE  /  Try the props");
 		if (Playground)
 		{
-			Status = FString::Printf(TEXT("PHYSICAL PLAYGROUND / %s"), Playground->GetImpactPresetName());
+			Status = FString::Printf(TEXT("%s / %s"), bDynamic ? TEXT("DYNAMIC PLAYGROUND") : TEXT("PHYSICAL PLAYGROUND"),
+				Playground->GetImpactPresetName());
 		}
 		if (bSabotage && Full->GetFestivalDay() == 1)
 		{
@@ -531,8 +550,10 @@ void AScapegoatHUD::DrawHUD()
 	};
 
 	const bool bFrustrated = !bWarning && Courtyard && Courtyard->IsKingFrustrated();
-	const TCHAR* KingLabel = bFrustrated ? TEXT("ROYALLY ANNOYED")
-		: bWarning ? (bCourtyard || bGuardDemo ? TEXT("! KING IN DANGER") : TEXT("! HIT KING"))
+	const bool bKingDown = bDynamic && Playground->IsCharacterDown(*King);
+	const bool bKingBraced = bDynamic && Playground->IsCharacterBraced(*King);
+	const TCHAR* KingLabel = bWarning ? (bCourtyard || bGuardDemo ? TEXT("! KING IN DANGER") : TEXT("! HIT KING"))
+		: bKingDown ? TEXT("KING DOWN") : bKingBraced ? TEXT("KING BRACED") : bFrustrated ? TEXT("ROYALLY ANNOYED")
 		: King->IsStaggerResistant() ? TEXT("KING BRACED") : TEXT("KING");
 	if (!bShowingBond || bWarning)
 	{
@@ -544,6 +565,10 @@ void AScapegoatHUD::DrawHUD()
 		if (const AActor* Crate = Playground->GetCrateLead())
 		{
 			DrawMarker(Crate->GetActorLocation() + FVector(0.f, 0.f, 48.f), TEXT("CRATE CHAIN"), Mint, 112.f, false);
+		}
+		if (const AActor* Cover = Playground->GetPursuitCover())
+		{
+			DrawMarker(Cover->GetActorLocation() + FVector(0.f, 0.f, 54.f), TEXT("COVER TABLE"), Mint, 112.f, false);
 		}
 	}
 	if (bSabotage)
@@ -580,12 +605,15 @@ void AScapegoatHUD::DrawHUD()
 		{
 			const bool bWindup = Prototype->IsGuardWindingUp(*Guard);
 			const bool bDistracted = Courtyard && Courtyard->IsGuardDistracted(*Guard);
-			const bool bCover = bSabotage && bWindup && Courtyard->IsGuardStrikeBlocked(*Guard);
-			const TCHAR* Label = bDistracted ? TEXT("DISTRACTED")
+			const bool bCover = (bSabotage || bDynamic) && bWindup && Courtyard->IsGuardStrikeBlocked(*Guard);
+			const bool bDown = bDynamic && Playground->IsCharacterDown(*Guard);
+			const bool bBraced = bDynamic && Playground->IsCharacterBraced(*Guard);
+			const TCHAR* Label = bDown ? TEXT("GUARD DOWN") : bDistracted ? TEXT("DISTRACTED")
 				: bCover ? TEXT("COVER IN PLACE") : bWindup ? (bCourtyard ? TEXT("! STRIKE") : TEXT("! HIT GUARD")) : TEXT("GUARD");
 			const float Height = bCourtyard && bWindup ? (Guard == Prototype->GetSecondGuard() ? 214.f : 176.f) : 137.f;
 			DrawMarker(Guard->GetActorLocation() + FVector(0.f, 0.f, Height),
-				Label, bDistracted || bCover ? Mint : Violet, bDistracted || bCover ? 123.f : bWindup && !bCourtyard ? 130.f : 78.f, bWindup);
+				bBraced && !bDown && !bWindup ? TEXT("GUARD BRACED") : Label,
+				bDistracted || bCover || bDown ? Mint : Violet, bDistracted || bCover || bBraced ? 123.f : bWindup && !bCourtyard ? 130.f : 78.f, bWindup);
 		}
 	}
 }

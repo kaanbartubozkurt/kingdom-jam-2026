@@ -35,7 +35,8 @@ void AScapegoatPlayground::InitGame(const FString& MapName, const FString& Optio
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString Requested = UGameplayStatics::ParseOption(Options, TEXT("Impact"));
-	if (Requested.Equals(TEXT("Heavy"), ESearchCase::IgnoreCase))
+	bFocusedHeadbutt = UGameplayStatics::HasOption(Options, TEXT("SG20"));
+	if (bFocusedHeadbutt || Requested.Equals(TEXT("Heavy"), ESearchCase::IgnoreCase))
 	{
 		Preset = EScapegoatImpactPreset::Heavy;
 	}
@@ -63,6 +64,14 @@ void AScapegoatPlayground::InitGame(const FString& MapName, const FString& Optio
 		PropImpulseLift = bArcade ? 0.13f : 0.10f;
 		bShowPropRelay = true;
 	}
+	if (bFocusedHeadbutt)
+	{
+		HeadbuttRadius = 42.f;
+		ImpactDirectionBlend = 0.18f;
+		PracticeEndsAt = 0.f;
+		GuardEndsAt = RoundDuration + 1.f;
+		AirborneImpactSpin = 0.f;
+	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG19 physical playground preset: %s"), GetImpactPresetName());
 }
 
@@ -81,9 +90,22 @@ const AActor* AScapegoatPlayground::GetCrateLead() const
 	return CrateLead.Get();
 }
 
+const AActor* AScapegoatPlayground::GetPursuitCover() const
+{
+	return PursuitCover.Get();
+}
+
 FString AScapegoatPlayground::GetArenaOptions() const
 {
-	return FString::Printf(TEXT("game=ScapegoatPlayground?Impact=%s"), GetImpactPresetName());
+	return FString::Printf(TEXT("game=ScapegoatPlayground?Impact=%s%s"), GetImpactPresetName(), bFocusedHeadbutt ? TEXT("?SG20") : TEXT(""));
+}
+
+void AScapegoatPlayground::OnKingPhaseChanged()
+{
+	if (bFocusedHeadbutt)
+	{
+		Super::OnKingPhaseChanged();
+	}
 }
 
 FTransform AScapegoatPlayground::GetGoatStart() const
@@ -108,16 +130,22 @@ void AScapegoatPlayground::SpawnArena()
 	Guard = SpawnGuard(AtFloor(Origin + GuardMark, GuardHeight), Armor);
 	GuardArmor = Armor;
 	UStaticMeshComponent* SecondArmor = nullptr;
-	SecondGuard = SpawnGuard(AtFloor(Origin + SecondGuardMark, GuardHeight), SecondArmor);
+	const FVector Flank = bFocusedHeadbutt ? FVector(-425.f, -8.f, 0.f) : SecondGuardMark;
+	PatrolGuard = SpawnGuard(AtFloor(Origin + Flank, GuardHeight), SecondArmor);
+	PatrolArmor = SecondArmor;
 	if (SecondArmor)
 	{
 		SecondArmor->SetVectorParameterValueOnMaterials(TintParameter, FVector(0.75f, 0.28f, 0.50f));
 	}
-	for (ACharacter* Fighter : { static_cast<ACharacter*>(King.Get()), Guard.Get(), SecondGuard.Get() })
+	for (ACharacter* Fighter : { static_cast<ACharacter*>(King.Get()), Guard.Get(), PatrolGuard.Get() })
 	{
 		if (IsValid(Fighter))
 		{
 			EnablePropContacts(*Fighter);
+			if (bFocusedHeadbutt && Fighter != King)
+			{
+				Fighter->GetCharacterMovement()->bOrientRotationToMovement = true;
+			}
 		}
 	}
 
@@ -141,11 +169,20 @@ void AScapegoatPlayground::SpawnArena()
 	Place(CubeMesh, CrateMark + FVector(5.f, 203.f, 0.f), FVector(0.62f), FLinearColor(0.06f, 0.68f, 0.75f), 12.f, TEXT("PlaygroundEnd"));
 	Place(CylinderMesh, FVector(500.f, -265.f, 0.f), FVector(0.66f, 0.66f, 0.79f), FLinearColor(0.94f, 0.48f, 0.12f), 16.f, TEXT("PlaygroundBarrel"));
 	Place(CubeMesh, FVector(321.f, 93.f, 0.f), FVector(1.46f, 0.74f, 0.67f), FLinearColor(0.63f, 0.32f, 0.13f), 29.f, TEXT("ScapegoatTable"));
+	if (bFocusedHeadbutt)
+	{
+		PursuitCover = Place(CubeMesh, FVector(-160.f, -420.f, 0.f), FVector(0.73f, 1.36f, 0.73f),
+			FLinearColor(0.14f, 0.63f, 0.37f), 24.f, TEXT("PlaygroundCover"));
+		if (PursuitCover)
+		{
+			PursuitCover->Tags.Add(TEXT("ScapegoatTable"));
+		}
+	}
 }
 
 int32 AScapegoatPlayground::GetGuardIndex(const ACharacter& Fighter) const
 {
-	return &Fighter == Guard.Get() ? 0 : &Fighter == SecondGuard.Get() ? 1 : INDEX_NONE;
+	return &Fighter == Guard.Get() ? 0 : &Fighter == PatrolGuard.Get() ? 1 : INDEX_NONE;
 }
 
 bool AScapegoatPlayground::TryLaunchGuard(ACharacter& GuardTarget, const FVector& LaunchVelocity)
@@ -164,6 +201,10 @@ bool AScapegoatPlayground::TryLaunchGuard(ACharacter& GuardTarget, const FVector
 
 void AScapegoatPlayground::UpdateGuards()
 {
+	if (bFocusedHeadbutt)
+	{
+		Super::UpdateGuards();
+	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	for (int32 Index = GuardFlights.Num() - 1; Index >= 0; --Index)
 	{
@@ -187,10 +228,10 @@ void AScapegoatPlayground::UpdateGuards()
 bool AScapegoatPlayground::TryRelayGuardImpact(ACharacter& Source, const FVector& From, const FVector& To, double Now)
 {
 	const int32 ReceiverIndex = &Source == Guard.Get() ? 1 : 0;
-	ACharacter* Receiver = ReceiverIndex == 1 ? SecondGuard.Get() : Guard.Get();
+	ACharacter* Receiver = ReceiverIndex == 1 ? PatrolGuard.Get() : Guard.Get();
 	const float Speed = Source.GetVelocity().Size2D();
 	if (!IsValid(Receiver) || Now < NextLaunchAt[ReceiverIndex] || !Receiver->GetCharacterMovement()->IsMovingOnGround()
-		|| Speed < GuardRelayMinimumSpeed || FVector::DistSquared2D(From, To) < 1.f)
+		|| Speed < (bFocusedHeadbutt ? 400.f : GuardRelayMinimumSpeed) || FVector::DistSquared2D(From, To) < 1.f)
 	{
 		return false;
 	}
@@ -214,6 +255,21 @@ bool AScapegoatPlayground::TryRelayGuardImpact(ACharacter& Source, const FVector
 	}
 
 	// The recipient gets one smaller shove and cannot become a relay source.
+	if (bFocusedHeadbutt)
+	{
+		const float Closing = FVector::DotProduct(Source.GetVelocity() - Receiver->GetVelocity(), Direction);
+		if (Closing < 360.f)
+		{
+			return false;
+		}
+		bool bInterrupted = false;
+		ResolveDynamicHit(*Receiver, Direction, Closing * 0.72f, &Source, true, false, bInterrupted);
+		Source.GetCharacterMovement()->Velocity *= FVector(0.64f, 0.64f, 1.f);
+		ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), RelayColor);
+		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.72f, 0.89f);
+		UE_LOG(LogKingdomJam, Display, TEXT("SG20 guard contact: %s to %s, closing %.0f cm/s"), *Source.GetName(), *Receiver->GetName(), Closing);
+		return true;
+	}
 	const bool bArcade = Preset == EScapegoatImpactPreset::Arcade;
 	const float Carry = FMath::Min(Speed * 0.55f, bArcade ? 1020.f : 790.f);
 	const float Lift = bArcade ? 315.f : 235.f;
