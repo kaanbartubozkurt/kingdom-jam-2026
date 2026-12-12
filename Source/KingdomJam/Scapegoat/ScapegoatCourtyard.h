@@ -97,12 +97,14 @@ protected:
 	double GetElapsed() const;
 	virtual double GetCombinedEndTime() const { return RoundDuration; }
 	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
+	static void EnablePropContacts(ACharacter& Character);
 	void ResetImpactProp(const UPrimitiveComponent& Body);
 	void SetFireDoused(bool bDoused);
 	void NoteKingSetback(const TCHAR* Context = nullptr);
 
 	bool bBleatDistraction = false;
 	bool bPropChainReactions = false;
+	bool bShowPropRelay = false;
 	bool bKingFrustration = false;
 	bool bFestivalSabotage = false;
 
@@ -159,6 +161,7 @@ private:
 
 	TArray<FPropMotion, TInlineAllocator<8>> PropMotion;
 	TMap<TWeakObjectPtr<ACharacter>, double> NextPropReactionAt;
+	double NextRelayFeedbackAt = 0.0;
 	TWeakObjectPtr<ACharacter> DistractedGuard;
 	double DistractionEndsAt = 0.0;
 	double NextTacticalBleatAt = 0.0;

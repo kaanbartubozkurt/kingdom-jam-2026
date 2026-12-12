@@ -9,6 +9,7 @@
 #include "ScapegoatFullGame.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatKing.h"
+#include "ScapegoatPlayground.h"
 
 void UScapegoatImpactShake::Play(float Degrees, float Seconds)
 {
@@ -187,6 +188,7 @@ void AScapegoatHUD::DrawHUD()
 	const bool bCourtyard = Prototype->UsesSpatialDemonstrations();
 	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(Prototype);
 	const AScapegoatFullGame* Full = Cast<AScapegoatFullGame>(Prototype);
+	const AScapegoatPlayground* Playground = Cast<AScapegoatPlayground>(Prototype);
 	const bool bSabotage = Full && Full->IsFestivalSabotageEnabled();
 	const EScapegoatFinaleStage Finale = Full ? Full->GetFinaleStage() : EScapegoatFinaleStage::Dormant;
 	const float W = Canvas->ClipX;
@@ -297,11 +299,14 @@ void AScapegoatHUD::DrawHUD()
 			return;
 		}
 		DrawRect(Panel, CenterX - 210.f * S, CenterY - 55.f * S, 420.f * S, 111.f * S);
-		CenterText(bRestarting ? TEXT("RESTARTING") : (bWin ? TEXT("VICTORY") : TEXT("DEFEAT")),
+		const TCHAR* Result = bWin ? (Playground ? TEXT("TIME'S UP") : TEXT("VICTORY")) : TEXT("DEFEAT");
+		CenterText(bRestarting ? TEXT("RESTARTING") : Result,
 			CenterX, CenterY - 44.f * S, bWin ? Mint : Alert, 2.15f);
 		if (!bRestarting)
 		{
-			CenterText(bWin ? TEXT("You survived the king's demonstrations.") : TEXT("The damage bond drained your health."),
+			const TCHAR* Summary = bWin ? (Playground ? Playground->GetImpactPresetName() : TEXT("You survived the king's demonstrations."))
+				: TEXT("The damage bond drained your health.");
+			CenterText(Summary,
 				CenterX, CenterY + 1.f * S, Cream, 1.f);
 			CenterText(TEXT("Press R to play again"), CenterX, CenterY + 25.f * S, Muted, 0.9f);
 		}
@@ -332,6 +337,10 @@ void AScapegoatHUD::DrawHUD()
 	DrawRect(Panel, CenterX - HintHalfWidth * S, H - 91.f * S, HintHalfWidth * 2.f * S, 30.f * S);
 	const TCHAR* Hint = bCourtyard ? TEXT("Keep the king out of danger. Any damage he takes is yours.")
 		: TEXT("The king's damage is yours. Headbutt the marked target.");
+	if (Playground)
+	{
+		Hint = TEXT("Guards left   |   King center   |   Crate chain right");
+	}
 	if (bSabotage && Finale == EScapegoatFinaleStage::Dormant)
 	{
 		switch (Full->GetFestivalDay())
@@ -460,6 +469,10 @@ void AScapegoatHUD::DrawHUD()
 	case EScapegoatKingState::Approach:
 		Status = Prototype->CanApproachStation() ? FString::Printf(TEXT("APPROACHING  /  %s"), Prototype->GetHazardName())
 			: TEXT("SAFE PRACTICE  /  Try the props");
+		if (Playground)
+		{
+			Status = FString::Printf(TEXT("PHYSICAL PLAYGROUND / %s"), Playground->GetImpactPresetName());
+		}
 		if (bSabotage && Full->GetFestivalDay() == 1)
 		{
 			Status = Full->WasCeremonySpoiled() ? TEXT("THE ROYAL TOAST IS TOAST") : TEXT("THE ROYAL TOAST");
@@ -525,6 +538,13 @@ void AScapegoatHUD::DrawHUD()
 	{
 		DrawMarker(King->GetActorLocation() + FVector(0.f, 0.f, 121.f), KingLabel,
 			bWarning || bFrustrated ? Gold : StatusColor, bWarning || bFrustrated ? 146.f : 106.f, bWarning);
+	}
+	if (Playground)
+	{
+		if (const AActor* Crate = Playground->GetCrateLead())
+		{
+			DrawMarker(Crate->GetActorLocation() + FVector(0.f, 0.f, 48.f), TEXT("CRATE CHAIN"), Mint, 112.f, false);
+		}
 	}
 	if (bSabotage)
 	{

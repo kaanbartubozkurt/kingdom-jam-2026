@@ -32,13 +32,13 @@ namespace
 		}
 	}
 
-	void EnablePropContacts(ACharacter& Character)
-	{
-		Character.GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-		// Moving bodies produce the reaction. Character movement does not continuously kick them.
-		Character.GetCharacterMovement()->bEnablePhysicsInteraction = false;
-	}
+}
 
+void AScapegoatCourtyard::EnablePropContacts(ACharacter& Character)
+{
+	Character.GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	// Moving bodies produce the reaction. Character movement does not continuously kick them.
+	Character.GetCharacterMovement()->bEnablePhysicsInteraction = false;
 }
 
 AScapegoatCourtyard::AScapegoatCourtyard()
@@ -304,7 +304,16 @@ void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActo
 		{
 			Motion->RelayedVelocity = Direction * RelayedSpeed;
 		}
-		Motion->LastRelayAt = GetWorld()->GetTimeSeconds();
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (bShowPropRelay && Now >= NextRelayFeedbackAt && (Motion->LastRelayAt < 0.0 || Now - Motion->LastRelayAt > 0.55))
+		{
+			NextRelayFeedbackAt = Now + 0.42;
+			ShowFeedback(TEXT("PROP CHAIN!"), Cleared);
+			RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.52f, 1.12f);
+			UE_LOG(LogKingdomJam, Display, TEXT("SG19 prop relay: %s to %s at %.0f cm/s"),
+				*OtherActor->GetName(), *HitComponent->GetOwner()->GetName(), RelayedSpeed);
+		}
+		Motion->LastRelayAt = Now;
 	}
 }
 

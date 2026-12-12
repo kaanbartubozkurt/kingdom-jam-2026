@@ -189,7 +189,7 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 	}
 }
 
-void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength)
+void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift)
 {
 	USceneComponent* Visual = Actor.FindComponentByTag<USceneComponent>(TEXT("ScapegoatImpactVisual"));
 	if (!Visual || Visual == Actor.GetRootComponent() || ImpactRecoveryDuration <= 0.f
@@ -212,8 +212,23 @@ void AScapegoatGameMode::PlayVisualImpact(AActor& Actor, const FVector& WorldDir
 	ClearVisualImpact(*Visual);
 	const USceneComponent* Parent = Visual->GetAttachParent();
 	const FTransform Frame = Parent ? Parent->GetComponentTransform() : FTransform::Identity;
-	VisualImpacts.Add({ Visual, Visual->GetRelativeTransform(),
-		Frame.InverseTransformVectorNoScale(WorldDirection).GetSafeNormal2D(), Strength, GetWorld()->GetTimeSeconds() });
+	FVisualImpact& Impact = VisualImpacts.AddDefaulted_GetRef();
+	Impact.Visual = Visual;
+	Impact.RestPose = Visual->GetRelativeTransform();
+	Impact.Direction = Frame.InverseTransformVectorNoScale(WorldDirection).GetSafeNormal2D();
+	Impact.Strength = Strength;
+	Impact.StartedAt = GetWorld()->GetTimeSeconds();
+	Impact.Duration = ImpactRecoveryDuration;
+	if (LaunchLift > 0.f && AirborneImpactSpin > 0.f)
+	{
+		if (ACharacter* Airborne = Cast<ACharacter>(&Actor))
+		{
+			Impact.AirborneActor = Airborne;
+			Impact.SpinDegrees = AirborneImpactSpin;
+			const float Gravity = FMath::Abs(Airborne->GetCharacterMovement()->GetGravityZ());
+			Impact.Duration = FMath::Clamp(2.f * LaunchLift / FMath::Max(Gravity, 1.f), 0.42f, 1.4f);
+		}
+	}
 }
 
 void AScapegoatGameMode::ClearVisualImpact(USceneComponent& Visual)
@@ -230,10 +245,10 @@ void AScapegoatGameMode::UpdateVisualImpacts(double Now)
 {
 	for (int32 Index = VisualImpacts.Num() - 1; Index >= 0; --Index)
 	{
-		const FVisualImpact& Impact = VisualImpacts[Index];
+		FVisualImpact& Impact = VisualImpacts[Index];
 		USceneComponent* Visual = Impact.Visual.Get();
-		const float Phase = ImpactRecoveryDuration > 0.f
-			? static_cast<float>((Now - Impact.StartedAt) / ImpactRecoveryDuration) : 1.f;
+		const double Age = Now - Impact.StartedAt;
+		const float Phase = static_cast<float>(Age / Impact.Duration);
 		if (!Visual || Phase >= 1.f)
 		{
 			if (Visual)
@@ -241,6 +256,31 @@ void AScapegoatGameMode::UpdateVisualImpacts(double Now)
 				Visual->SetRelativeTransform(Impact.RestPose);
 			}
 			VisualImpacts.RemoveAtSwap(Index);
+			continue;
+		}
+
+		if (const ACharacter* Airborne = Impact.AirborneActor.Get(); Airborne && Impact.SpinDegrees > 0.f)
+		{
+			if (Impact.LandedAt < 0.0 && Age > 0.085 && Airborne->GetCharacterMovement()->IsMovingOnGround())
+			{
+				Impact.LandedAt = Now;
+				Impact.LandingPose = Visual->GetRelativeTransform();
+			}
+			FTransform Pose = Impact.RestPose;
+			if (Impact.LandedAt >= 0.0)
+			{
+				const float Settle = static_cast<float>(FMath::Clamp((Now - Impact.LandedAt) / 0.14, 0.0, 1.0));
+				Pose.Blend(Impact.LandingPose, Impact.RestPose, Settle);
+			}
+			else
+			{
+				const double Rotation = Impact.SpinDegrees >= 359.f
+					? 360.f * FMath::SmoothStep(0.f, 1.f, Phase)
+					: Impact.SpinDegrees * FMath::Sin(PI * Phase);
+				const FVector Axis = FVector::CrossProduct(FVector::UpVector, Impact.Direction);
+				Pose.SetRotation(FQuat(Axis, FMath::DegreesToRadians(Rotation)) * Impact.RestPose.GetRotation());
+			}
+			Visual->SetRelativeTransform(Pose);
 			continue;
 		}
 
@@ -333,9 +373,12 @@ void AScapegoatGameMode::TryHeadbutt()
 	const bool bSpatial = UsesSpatialDemonstrations();
 	const float ForwardSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(Goat->GetVelocity(), Forward)));
 	const float Momentum = bSpatial ? FMath::Clamp(ForwardSpeed / FMath::Max(FullMomentumSpeed, 1.f), 0.f, 1.f) : 0.f;
-	const float CharacterSpeed = FMath::Lerp(CharacterKnockback, FMath::Max(CharacterKnockback, MaxMomentumKnockback), Momentum);
-	const float PropSpeed = FMath::Lerp(PropImpulseStrength, FMath::Max(PropImpulseStrength, MaxMomentumPropImpulse), Momentum);
+	const float ForceAlpha = SprintImpactLift > 0.f ? FMath::Square(Momentum) : Momentum;
+	const float CharacterSpeed = FMath::Lerp(CharacterKnockback, FMath::Max(CharacterKnockback, MaxMomentumKnockback), ForceAlpha);
+	const float PropSpeed = FMath::Lerp(PropImpulseStrength, FMath::Max(PropImpulseStrength, MaxMomentumPropImpulse), ForceAlpha);
 	const bool bFastApproach = bSpatial && Momentum >= StrongImpactThreshold;
+	const bool bPowered = bFastApproach && SprintImpactLift > 0.f;
+	const float Lift = bPowered ? FMath::Lerp(205.f, SprintImpactLift, ForceAlpha) : 205.f;
 	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
 	UCharacterMovementComponent* Movement = Goat->GetCharacterMovement();
 	if (bSpatial && Movement->IsMovingOnGround() && HeadbuttLungeDistance > 0.f)
@@ -362,6 +405,7 @@ void AScapegoatGameMode::TryHeadbutt()
 	bool bStrongKingHit = false;
 	const bool bKingWasWarning = King->GetDemonstrationState() == EScapegoatKingState::Telegraph;
 	bool bGuardInterrupted = false;
+	bool bGuardLaunched = false;
 	bool bKingHit = false;
 	bool bPropHit = false;
 	bool bInteractionHit = false;
@@ -394,11 +438,11 @@ void AScapegoatGameMode::TryHeadbutt()
 		}
 		else if (Character)
 		{
-			const FVector Knockback = Direction * CharacterSpeed + FVector(0.f, 0.f, 205.f);
+			const FVector Knockback = Direction * CharacterSpeed + FVector(0.f, 0.f, Lift);
 			if (Character == King.Get())
 			{
 				bKingHit = true;
-				bKingLaunched = King->ReceiveHeadbutt(Knockback);
+				bKingLaunched = bPowered ? King->ApplyPhysicalImpact(Knockback) : King->ReceiveHeadbutt(Knockback);
 				bFullImpact = bKingLaunched;
 			}
 			else if (bGuardHit)
@@ -408,6 +452,11 @@ void AScapegoatGameMode::TryHeadbutt()
 					bGuardInterrupted = true;
 					bFullImpact = true;
 					Character->LaunchCharacter(Knockback, true, true);
+				}
+				else if (bPowered && TryLaunchGuard(*Character, Knockback))
+				{
+					bGuardLaunched = true;
+					bFullImpact = true;
 				}
 				else
 				{
@@ -437,7 +486,7 @@ void AScapegoatGameMode::TryHeadbutt()
 		bStrongKingHit |= bStrongHit && Character == King.Get();
 		if (bStrongHit && Character && (Character == King.Get() || bGuardHit))
 		{
-			PlayVisualImpact(*Character, Direction, bFullImpact ? 1.f : 0.72f);
+			PlayVisualImpact(*Character, Direction, bFullImpact ? 1.f : 0.72f, bPowered && bFullImpact ? Lift : 0.f);
 		}
 		bStrongImpact |= bStrongHit;
 		if (OnHeadbuttImpact.IsBound())
@@ -489,7 +538,11 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 	else if (bKingLaunched && bSpatial)
 	{
-		ShowFeedback(bStrongImpact ? TEXT("RUNNING HEADBUTT!  KING SHOVED") : TEXT("KING SHOVED"), ImpactColor);
+		ShowFeedback(bPowered ? TEXT("KING LAUNCHED!") : bStrongImpact ? TEXT("RUNNING HEADBUTT!  KING SHOVED") : TEXT("KING SHOVED"), ImpactColor);
+	}
+	else if (bGuardLaunched)
+	{
+		ShowFeedback(TEXT("GUARD LAUNCHED!"), ImpactColor);
 	}
 	else if (bKingLaunched)
 	{

@@ -144,6 +144,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="cm/s"))
 	float MaxMomentumKnockback = 880.f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="650", Units="cm/s"))
+	float SprintImpactLift = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="cm/s"))
 	float MaxMomentumPropImpulse = 1120.f;
 
@@ -173,6 +176,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="0.6", Units="s"))
 	float ImpactRecoveryDuration = 0.34f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Presentation", meta=(ClampMin="0", ClampMax="360", Units="deg"))
+	float AirborneImpactSpin = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0"))
 	float HeadbuttCooldown = 0.65f;
@@ -208,6 +214,7 @@ protected:
 	virtual void AdvanceHazard();
 	virtual void OnKingPhaseChanged();
 	virtual bool TryInterruptGuard(ACharacter& Attacker);
+	virtual bool TryLaunchGuard(ACharacter& GuardTarget, const FVector& LaunchVelocity) { return false; }
 	virtual bool OnManualBleat() { return false; }
 	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
 	virtual void OnKingHeadbutted(bool bLaunched) {}
@@ -217,7 +224,7 @@ protected:
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
-	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength);
+	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift = 0.f);
 	void ClearVisualImpact(USceneComponent& Visual);
 
 private:
@@ -266,6 +273,11 @@ private:
 		FVector Direction;
 		float Strength;
 		double StartedAt;
+		float Duration = 0.f;
+		float SpinDegrees = 0.f;
+		TWeakObjectPtr<ACharacter> AirborneActor;
+		FTransform LandingPose;
+		double LandedAt = -1.0;
 	};
 
 	TArray<FVisualImpact, TInlineAllocator<3>> VisualImpacts;
