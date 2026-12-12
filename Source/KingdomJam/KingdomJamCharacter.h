@@ -84,6 +84,8 @@ protected:
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 	virtual void UnPossessed() override;
+	virtual void OnJumped_Implementation() override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 protected:
 
@@ -118,5 +120,8 @@ public:
 
 	/** Returns FollowCamera subobject **/
 	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
+
+	bool EnableGoatPresentation();
+	bool TryGetHornOrigin(const FRotator& AttackYaw, FVector& OutOrigin) const;
 };
 

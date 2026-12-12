@@ -22,6 +22,12 @@ public class KingdomJam : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"UnrealEd", "AssetRegistry", "AnimGraph", "AnimGraphRuntime", "BlueprintGraph"
+			});
+		}
 
 		PublicIncludePaths.AddRange(new string[] {
 			"KingdomJam",

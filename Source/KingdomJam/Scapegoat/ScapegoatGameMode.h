@@ -235,7 +235,9 @@ private:
 	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
 	void FinishRound(EScapegoatRound Result);
 	void UpdateVisualImpacts(double Now);
-	bool FindFocusedHeadbutt(const FVector& Origin, const FVector& Forward, FHitResult& Focus) const;
+	bool FindFocusedHeadbutt(const FVector& Origin, const FVector& Start, const FVector& End,
+		const FVector& Forward, FHitResult& Focus) const;
+	bool bRequestedGoatPresentation = false;
 
 protected:
 	UPROPERTY(Transient)

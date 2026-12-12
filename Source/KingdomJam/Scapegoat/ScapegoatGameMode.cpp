@@ -13,6 +13,7 @@
 #include "KingdomJamCharacter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatGoatAnimation.h"
 #include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
 #include "UObject/ConstructorHelpers.h"
@@ -62,6 +63,11 @@ void AScapegoatGameMode::StartPlay()
 		return;
 	}
 
+	bRequestedGoatPresentation = UGameplayStatics::HasOption(OptionsString, TEXT("SG21"));
+	if (bRequestedGoatPresentation)
+	{
+		Goat->EnableGoatPresentation();
+	}
 	const FTransform Spawn = GetGoatStart();
 	Goat->SetActorLocationAndRotation(Spawn.GetLocation(), Spawn.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	Controller->SetControlRotation(FRotator(-7.f, Spawn.Rotator().Yaw, 0.f));
@@ -377,14 +383,14 @@ bool AScapegoatGameMode::GetBondVisual(float& Progress, FLinearColor& Color) con
 	return true;
 }
 
-bool AScapegoatGameMode::FindFocusedHeadbutt(const FVector& Origin, const FVector& Forward, FHitResult& Focus) const
+bool AScapegoatGameMode::FindFocusedHeadbutt(const FVector& Origin, const FVector& Start, const FVector& End,
+	const FVector& Forward, FHitResult& Focus) const
 {
-	const FVector Start = Origin + Forward * 24.f;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatFocusedHeadbutt), false, Goat);
 	FCollisionObjectQueryParams Targets(ECC_Pawn);
 	Targets.AddObjectTypesToQuery(ECC_PhysicsBody);
 	TArray<FHitResult> Candidates;
-	GetWorld()->SweepMultiByObjectType(Candidates, Start, Origin + Forward * HeadbuttRange,
+	GetWorld()->SweepMultiByObjectType(Candidates, Start, End,
 		FQuat::Identity, Targets, FCollisionShape::MakeSphere(HeadbuttRadius), Query);
 
 	FCollisionObjectQueryParams Blockers = Targets;
@@ -429,9 +435,14 @@ const AActor* AScapegoatGameMode::GetHeadbuttFocus() const
 		return nullptr;
 	}
 	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
-	const FVector Forward = FRotator(0.f, Goat->GetControlRotation().Yaw, 0.f).Vector();
+	const FRotator Aim(0.f, Goat->GetControlRotation().Yaw, 0.f);
+	const FVector Forward = Aim.Vector();
+	FVector Horn;
+	const bool bHorns = Goat->TryGetHornOrigin(Aim, Horn);
+	const FVector Start = bHorns ? Horn : Origin + Forward * 24.f;
+	const FVector End = (bHorns ? FVector(Origin.X, Origin.Y, Horn.Z) : Origin) + Forward * HeadbuttRange;
 	FHitResult Hit;
-	return FindFocusedHeadbutt(Origin, Forward, Hit) ? Hit.GetActor() : nullptr;
+	return FindFocusedHeadbutt(bHorns ? Horn : Origin, Start, End, Forward, Hit) ? Hit.GetActor() : nullptr;
 }
 
 void AScapegoatGameMode::TryHeadbutt()
@@ -442,7 +453,8 @@ void AScapegoatGameMode::TryHeadbutt()
 	}
 
 	NextHeadbuttAt = GetWorld()->GetTimeSeconds() + HeadbuttCooldown;
-	const FVector Forward = FRotator(0.f, Goat->GetControlRotation().Yaw, 0.f).Vector();
+	const FRotator Aim(0.f, Goat->GetControlRotation().Yaw, 0.f);
+	const FVector Forward = Aim.Vector();
 	const bool bSpatial = UsesSpatialDemonstrations();
 	const float ForwardSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(Goat->GetVelocity(), Forward)));
 	const float Momentum = bSpatial ? FMath::Clamp(ForwardSpeed / FMath::Max(FullMomentumSpeed, 1.f), 0.f, 1.f) : 0.f;
@@ -453,12 +465,20 @@ void AScapegoatGameMode::TryHeadbutt()
 	const bool bPowered = bFastApproach && SprintImpactLift > 0.f;
 	const float Lift = bPowered ? FMath::Lerp(205.f, SprintImpactLift, ForceAlpha) : 205.f;
 	const FVector Origin = Goat->GetActorLocation() - FVector(0.f, 0.f, 28.f);
+	FVector Horn;
+	const bool bHorns = Goat->TryGetHornOrigin(Aim, Horn);
+	const FVector End = (bHorns ? FVector(Origin.X, Origin.Y, Horn.Z) : Origin) + Forward * HeadbuttRange;
+	if (bHorns)
+	{
+		Goat->SetActorRotation(Aim);
+	}
+	UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Headbutt);
 	const FVector ApproachVelocity = Goat->GetVelocity();
 	TArray<FHitResult> Hits;
 	if (bFocusedHeadbutt)
 	{
 		FHitResult Focus;
-		if (FindFocusedHeadbutt(Origin, Forward, Focus))
+		if (FindFocusedHeadbutt(bHorns ? Horn : Origin, bHorns ? Horn : Origin + Forward * 24.f, End, Forward, Focus))
 		{
 			Hits.Add(Focus);
 		}
@@ -470,8 +490,7 @@ void AScapegoatGameMode::TryHeadbutt()
 		Movement->MoveUpdatedComponent(Forward * Distance, Goat->GetActorQuat(), true);
 	}
 	// One hit sweep from the committed attack origin keeps the same reach and per-target hit limit.
-	const FVector Start = Origin + Forward * 34.f;
-	const FVector End = Origin + Forward * HeadbuttRange;
+	const FVector Start = bHorns ? Horn : Origin + Forward * 34.f;
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatHeadbutt), false, Goat);
 	FCollisionObjectQueryParams Targets;
 	Targets.AddObjectTypesToQuery(ECC_Pawn);
@@ -690,6 +709,7 @@ void AScapegoatGameMode::TryBleat()
 	const bool bRecentBondHit = LastBondTransferAt >= 0.0 && GetWorld()->GetTimeSeconds() - LastBondTransferAt <= 2.4;
 	if (RoundState == EScapegoatRound::Playing && IsValid(Goat) && RoundAudio->TryBleat(1.f, bRecentBondHit))
 	{
+		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Bleat);
 		if (!OnManualBleat() && Feedback.IsEmpty())
 		{
 			ShowFeedback(TEXT("BLEAT!"), Cyan);
@@ -769,6 +789,7 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 		RecoilDirection = -Goat->GetActorForwardVector();
 	}
 	ApplyBondRecoil(RecoilDirection);
+	UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Damage);
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT bond transferred %.0f; goat health %.0f"), Actual, Goat->ScapegoatHealth);
 	LastBondTransferAt = GetWorld()->GetTimeSeconds();
 	LastBondDamage = Actual;
@@ -819,7 +840,12 @@ void AScapegoatGameMode::RestartRound()
 		RoundState = EScapegoatRound::Restarting;
 		RoundAudio->StopRound();
 		LastBondTransferAt = -1.0;
-		UGameplayStatics::OpenLevel(this, GetArenaMap(), true, GetArenaOptions());
+		FString ArenaOptions = GetArenaOptions();
+		if (bRequestedGoatPresentation)
+		{
+			ArenaOptions += TEXT("?SG21");
+		}
+		UGameplayStatics::OpenLevel(this, GetArenaMap(), true, ArenaOptions);
 	}
 }
 

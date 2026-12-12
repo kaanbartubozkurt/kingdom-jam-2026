@@ -21,7 +21,7 @@ namespace
 	const FVector CrateMark(320.f, -274.f, 0.f);
 	const FLinearColor BaseSlate(0.10f, 0.15f, 0.22f);
 	const FLinearColor RelayColor(0.38f, 0.96f, 0.78f);
-	const FName TintParameter(TEXT("Color"));
+	const FName PlaygroundTintParameter(TEXT("Color"));
 	constexpr double GuardLaunchCooldown = 1.30;
 	constexpr float GuardRelayMinimumSpeed = 620.f;
 }
@@ -135,7 +135,7 @@ void AScapegoatPlayground::SpawnArena()
 	PatrolArmor = SecondArmor;
 	if (SecondArmor)
 	{
-		SecondArmor->SetVectorParameterValueOnMaterials(TintParameter, FVector(0.75f, 0.28f, 0.50f));
+		SecondArmor->SetVectorParameterValueOnMaterials(PlaygroundTintParameter, FVector(0.75f, 0.28f, 0.50f));
 	}
 	for (ACharacter* Fighter : { static_cast<ACharacter*>(King.Get()), Guard.Get(), PatrolGuard.Get() })
 	{

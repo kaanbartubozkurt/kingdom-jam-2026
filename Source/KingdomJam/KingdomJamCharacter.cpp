@@ -12,6 +12,12 @@
 #include "InputActionValue.h"
 #include "KingdomJam.h"
 #include "Scapegoat/ScapegoatGameMode.h"
+#include "Scapegoat/ScapegoatGoatAnimation.h"
+
+namespace
+{
+	const FName HornContact(TEXT("horn_contact"));
+}
 
 AKingdomJamCharacter::AKingdomJamCharacter()
 {
@@ -119,6 +125,58 @@ void AKingdomJamCharacter::UnPossessed()
 {
 	StopSprint();
 	Super::UnPossessed();
+}
+
+bool AKingdomJamCharacter::EnableGoatPresentation()
+{
+	constexpr TCHAR MeshPath[] = TEXT("/Game/Scapegoat/Art/Characters/Goat/Rig/SK_Goat.SK_Goat");
+	constexpr TCHAR AnimPath[] = TEXT("/Game/Scapegoat/Art/Characters/Goat/Animation/ABP_Goat.ABP_Goat_C");
+	USkeletalMesh* GoatMesh = LoadObject<USkeletalMesh>(nullptr, MeshPath);
+	UClass* AnimClass = LoadClass<UScapegoatGoatAnimation>(nullptr, AnimPath);
+	if (!GoatMesh || !AnimClass)
+	{
+		UE_LOG(LogKingdomJam, Error, TEXT("SG-21 needs SK_Goat and ABP_Goat. Check the goat assets."));
+		return false;
+	}
+
+	constexpr float CapsuleHalfHeight = 50.f;
+	GetCapsuleComponent()->SetCapsuleSize(37.f, CapsuleHalfHeight);
+	USkeletalMeshComponent* CharacterMesh = GetMesh();
+	CharacterMesh->SetCollisionProfileName(TEXT("NoCollision"));
+	CharacterMesh->SetSkeletalMeshAsset(GoatMesh);
+	CharacterMesh->SetRelativeLocation(FVector(0, 0, -CapsuleHalfHeight));
+	// Legacy FBX imports the master's forward axis as +Y. Character movement faces +X.
+	CharacterMesh->SetRelativeRotation(FRotator(0, -90.f, 0));
+	CharacterMesh->SetRelativeScale3D(FVector::OneVector);
+	CharacterMesh->SetAnimInstanceClass(AnimClass);
+	GetCameraBoom()->TargetArmLength = 278.f;
+	GetCameraBoom()->SocketOffset = FVector(0, 48.f, 49.f);
+	GetCameraBoom()->TargetOffset = FVector(0, 0, 8.f);
+	return true;
+}
+
+bool AKingdomJamCharacter::TryGetHornOrigin(const FRotator& AttackYaw, FVector& OutOrigin) const
+{
+	const USkeletalMeshComponent* CharacterMesh = GetMesh();
+	if (!Cast<UScapegoatGoatAnimation>(CharacterMesh->GetAnimInstance()) || !CharacterMesh->DoesSocketExist(HornContact))
+	{
+		return false;
+	}
+	const FVector Horn = CharacterMesh->GetSocketTransform(HornContact, RTS_Actor).GetLocation();
+	OutOrigin = GetActorLocation() + AttackYaw.RotateVector(Horn);
+	return true;
+}
+
+void AKingdomJamCharacter::OnJumped_Implementation()
+{
+	Super::OnJumped_Implementation();
+	UScapegoatGoatAnimation::PlayFor(*this, EScapegoatGoatAction::Jump);
+}
+
+void AKingdomJamCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	UScapegoatGoatAnimation::PlayFor(*this, EScapegoatGoatAction::Land);
 }
 
 void AKingdomJamCharacter::Move(const FInputActionValue& Value)

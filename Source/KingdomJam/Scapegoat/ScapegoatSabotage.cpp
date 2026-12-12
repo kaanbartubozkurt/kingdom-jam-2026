@@ -14,7 +14,7 @@ namespace
 	const FLinearColor BanquetRed(0.73f, 0.17f, 0.24f);
 	const FLinearColor GobletGold(1.f, 0.74f, 0.12f);
 	const FLinearColor CoverGreen(0.13f, 0.64f, 0.38f);
-	const FName TintParameter(TEXT("Color"));
+	const FName SabotageTintParameter(TEXT("Color"));
 	constexpr float DouseRadius = 148.f;
 	constexpr float SteamDuration = 1.15f;
 }
@@ -115,7 +115,7 @@ void AScapegoatFullGame::UpdateSabotage()
 		SetFireDoused(false);
 		if (WaterBarrels.IsValidIndex(1) && IsValid(WaterBarrels[1]))
 		{
-			WaterBarrels[1]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(TintParameter, FVector(WaterBlue));
+			WaterBarrels[1]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(SabotageTintParameter, FVector(WaterBlue));
 		}
 		ShowFeedback(TEXT("THE BRAZIER IS LIT FOR ROYAL CHAOS"), GobletGold);
 	}
@@ -132,7 +132,7 @@ void AScapegoatFullGame::UpdateSabotage()
 	{
 		SetFireDoused(true);
 		FireDousedAt = GetWorld()->GetTimeSeconds();
-		Barrel->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(TintParameter, FVector(DryBlue));
+		Barrel->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(SabotageTintParameter, FVector(DryBlue));
 		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.76f, 1.24f);
 		RoundAudio->PlayCrowdReaction(0.85f);
 		NoteKingSetback(TEXT("a flooded brazier"));
