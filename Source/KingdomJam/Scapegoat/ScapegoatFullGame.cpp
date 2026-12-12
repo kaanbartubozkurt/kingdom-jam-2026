@@ -23,6 +23,8 @@ namespace
 	constexpr TCHAR DevBCourtyardOption[] = TEXT("SG29A");
 	constexpr TCHAR IntentionalPropLayoutOption[] = TEXT("SG30B");
 	constexpr TCHAR FestivalDepthOption[] = TEXT("SG33");
+	constexpr TCHAR AirSlamOption[] = TEXT("SG35AirSlam");
+	constexpr TCHAR RoyalFartOption[] = TEXT("SG35Fart");
 	constexpr double FinalePressureSeconds = 4.0;
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
@@ -75,6 +77,8 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	bComedyPhysics = bUseSkeletalGuards && UGameplayStatics::HasOption(Options, TEXT("SG28Comedy"));
 	bFestivalDepth = bIntentionalPropLayout && bComedyPhysics
 		&& UGameplayStatics::HasOption(Options, FestivalDepthOption);
+	bAirSlamEnabled = bRealCourtyard && bFocusedHeadbutt && UGameplayStatics::HasOption(Options, AirSlamOption);
+	bRoyalFartEnabled = bRealCourtyard && bFocusedHeadbutt && UGameplayStatics::HasOption(Options, RoyalFartOption);
 	if (bComedyPhysics)
 	{
 		ComedyStrength = ReadBoundedTuning(Options, TEXT("SG28Heavy"), ComedyStrength, 1.4f, 1.7f);
@@ -175,6 +179,14 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	{
 		Options.AppendChar(TEXT('?'));
 		Options.Append(FestivalDepthOption);
+	}
+	for (const TCHAR* EnabledOption : {bAirSlamEnabled ? AirSlamOption : nullptr, bRoyalFartEnabled ? RoyalFartOption : nullptr})
+	{
+		if (EnabledOption)
+		{
+			Options.AppendChar(TEXT('?'));
+			Options.Append(EnabledOption);
+		}
 	}
 	Options += bBleatDistraction ? TEXT("") : TEXT("?SG15NoBleat");
 	Options += bPropChainReactions ? TEXT("") : TEXT("?SG15ClassicProps");

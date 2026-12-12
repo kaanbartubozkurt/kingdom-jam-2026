@@ -697,6 +697,23 @@ void AScapegoatHUD::DrawHUD()
 			CenterText(Label, CenterX, CenterY + 23.f * S, Cream, 0.9f);
 		}
 	}
+	if (Full && (Full->UsesAirSlam() || Full->UsesRoyalFart()))
+	{
+		const float ControlY = H - (Full->UsesAirSlam() && Full->UsesRoyalFart() ? 77.f : 55.f) * S;
+		if (Full->UsesAirSlam())
+		{
+			DrawText(TEXT("LMB in descent  Air Slam"), Cream, Margin, ControlY, Font, .80f * S);
+		}
+		if (Full->UsesRoyalFart())
+		{
+			const double Cooldown = Full->GetRoyalFartCooldownRemaining();
+			const FString Control = Cooldown > 0.0
+				? FString::Printf(TEXT("F  Royal Fart  %ds"), FMath::CeilToInt(Cooldown)) : TEXT("F  Royal Fart");
+			DrawText(Control, Cooldown > 0.0 ? Muted : Cream, Margin, ControlY + (Full->UsesAirSlam() ? 20.f * S : 0.f),
+				Font, .80f * S);
+		}
+	}
+
 	const float Impact = Prototype->GetImpactFlash();
 	if (Impact > 0.f)
 	{

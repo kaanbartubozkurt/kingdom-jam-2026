@@ -91,6 +91,10 @@ void AKingdomJamCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			PlayerInputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AKingdomJamCharacter::PauseScapegoat);
 		}
+		if (AScapegoatFullGame* Festival = Cast<AScapegoatFullGame>(Prototype); Festival && Festival->UsesRoyalFart())
+		{
+			PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, Festival, &AScapegoatFullGame::TryRoyalFart);
+		}
 		if (Prototype->UsesSpatialDemonstrations())
 		{
 			PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Pressed, this, &AKingdomJamCharacter::StartSprint);
@@ -204,6 +208,19 @@ void AKingdomJamCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
 	UScapegoatGoatAnimation::PlayFor(*this, EScapegoatGoatAction::Land);
+	if (AScapegoatGameMode* Mode = GetWorld()->GetAuthGameMode<AScapegoatGameMode>())
+	{
+		Mode->NotifyGoatSlamContact(*this, Hit, true);
+	}
+}
+
+void AKingdomJamCharacter::MoveBlockedBy(const FHitResult& Impact)
+{
+	Super::MoveBlockedBy(Impact);
+	if (AScapegoatGameMode* Mode = GetWorld()->GetAuthGameMode<AScapegoatGameMode>())
+	{
+		Mode->NotifyGoatSlamContact(*this, Impact, false);
+	}
 }
 
 void AKingdomJamCharacter::Move(const FInputActionValue& Value)

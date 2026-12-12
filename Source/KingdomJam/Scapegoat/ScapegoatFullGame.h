@@ -35,6 +35,9 @@ public:
 	virtual const TCHAR* GetArenaPhaseName() const override;
 	virtual FVector GetKingApproachGoal() const override;
 	bool UsesPlayerExperience() const { return bPlayerExperience; }
+	bool UsesRoyalFart() const { return bRoyalFartEnabled; }
+	double GetRoyalFartCooldownRemaining() const;
+	void TryRoyalFart();
 	double GetDayElapsed() const { return GetElapsed() - DayStartedAt; }
 
 	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
@@ -92,6 +95,7 @@ protected:
 	virtual bool CanDistractGuard(const ACharacter& Attacker) const override;
 	virtual void OnGuardDisrupted(const ACharacter& Attacker) override;
 	virtual void OnKingHeadbutted(bool bLaunched) override;
+	virtual void OnAirSlamImpact(const FHitResult& Hit) override;
 	virtual double GetCombinedEndTime() const override { return CatapultStartsAt; }
 	virtual FName GetArenaMap() const override;
 	virtual FString GetArenaOptions() const override;
@@ -205,6 +209,9 @@ private:
 	void NotifyFestivalSet(const FFestivalSet& Set);
 	void SpawnSabotageProps();
 	void UpdateSabotage();
+	void ApplyComedyPulse(const FVector& Origin, float Radius, float PropSpeed, const FHitResult* SlamHit);
+	bool bRoyalFartEnabled = false;
+	double NextRoyalFartAt = 0.0;
 
 	void RefreshAim();
 	void BeginBoarding(double Now, bool bAssisted);

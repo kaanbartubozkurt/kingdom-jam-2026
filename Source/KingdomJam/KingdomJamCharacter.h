@@ -87,6 +87,7 @@ protected:
 	virtual void UnPossessed() override;
 	virtual void OnJumped_Implementation() override;
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual void MoveBlockedBy(const FHitResult& Impact) override;
 
 protected:
 

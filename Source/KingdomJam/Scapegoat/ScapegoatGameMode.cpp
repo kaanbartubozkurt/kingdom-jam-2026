@@ -484,7 +484,8 @@ bool AScapegoatGameMode::FindFocusedHeadbutt(const FVector& Origin, const FVecto
 
 const AActor* AScapegoatGameMode::GetHeadbuttFocus() const
 {
-	if (!bFocusedHeadbutt || !CanHeadbutt() || !Goat->GetController())
+	if (!bFocusedHeadbutt || !CanHeadbutt() || !Goat->GetController()
+		|| (bAirSlamEnabled && Goat->GetCharacterMovement()->IsFalling()))
 	{
 		return nullptr;
 	}
@@ -510,6 +511,10 @@ void AScapegoatGameMode::TryHeadbutt()
 		return;
 	}
 
+	if (TryHandleAirSlamInput())
+	{
+		return;
+	}
 	NextHeadbuttAt = GetWorld()->GetTimeSeconds() + HeadbuttCooldown;
 	const FRotator Aim(0.f, Goat->GetControlRotation().Yaw, 0.f);
 	const FVector ApproachVelocity = Goat->GetVelocity();
