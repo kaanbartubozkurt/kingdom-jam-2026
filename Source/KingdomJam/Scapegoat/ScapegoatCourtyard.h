@@ -34,6 +34,11 @@ public:
 	bool IsGuardDistracted(const ACharacter& Attacker) const;
 	double GetTacticalBleatCooldownRemaining() const;
 	bool IsKingFrustrated() const;
+	bool IsFestivalSabotageEnabled() const { return bFestivalSabotage; }
+	bool IsFireDoused() const { return bFireDoused; }
+	bool IsFireWindingUp() const;
+	bool IsGuardStrikeBlocked(const ACharacter& Attacker) const;
+	const AActor* GetBrazier() const;
 
 protected:
 	virtual void SpawnArena() override;
@@ -93,10 +98,22 @@ protected:
 	virtual double GetCombinedEndTime() const { return RoundDuration; }
 	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
 	void ResetImpactProp(const UPrimitiveComponent& Body);
+	void SetFireDoused(bool bDoused);
+	void NoteKingSetback(const TCHAR* Context = nullptr);
 
 	bool bBleatDistraction = false;
 	bool bPropChainReactions = false;
 	bool bKingFrustration = false;
+	bool bFestivalSabotage = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="1", Units="cm"))
+	float TacticalBleatRange = 575.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="0.1", Units="s"))
+	float GuardDistractionDuration = 1.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="2", Units="s"))
+	float TacticalBleatCooldown = 9.f;
 
 private:
 	struct FPropMotion
@@ -112,7 +129,8 @@ private:
 
 	FPropMotion* FindPropMotion(const UPrimitiveComponent* Body);
 	void ReactToPropContact(FPropMotion& Motion, ACharacter& Target);
-	void NoteKingSetback();
+	bool IsChaosDemonstration() const;
+	bool CanWarnForFire() const;
 	double GetPhaseEnd() const;
 	void RefreshSignals();
 	bool ShouldPursueKing() const;
@@ -148,15 +166,6 @@ private:
 	double NextFrustrationAt = 0.0;
 	bool bFrustrationVoicePending = false;
 
-	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="1", Units="cm"))
-	float TacticalBleatRange = 575.f;
-
-	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="0.1", Units="s"))
-	float GuardDistractionDuration = 1.1f;
-
-	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="2", Units="s"))
-	float TacticalBleatCooldown = 9.f;
-
 	FVector GuardPost;
 	FVector PatrolStart;
 	FVector PatrolTurn;
@@ -164,6 +173,8 @@ private:
 	double PursuitAvailableAt = 0.0;
 	bool bPatrolReturning = false;
 	bool bGuardWarningAtStation = false;
+	bool bFireWindingUp = false;
+	bool bFireDoused = false;
 	ECourtyardPhase Phase = ECourtyardPhase::Practice;
 	ECourtyardPhase WarningPhase = ECourtyardPhase::Practice;
 };

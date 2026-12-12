@@ -147,6 +147,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", Units="cm/s"))
 	float MaxMomentumPropImpulse = 1120.f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="0.5"))
+	float PropImpulseLift = 0.27f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="1"))
+	float GuardFreeShoveScale = 0.28f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Headbutt", meta=(ClampMin="0", ClampMax="1"))
 	float ImpactDirectionBlend = 0.28f;
 

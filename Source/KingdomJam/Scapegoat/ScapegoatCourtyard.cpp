@@ -454,7 +454,7 @@ bool AScapegoatCourtyard::IsKingFrustrated() const
 	return GetWorld()->GetTimeSeconds() < FrustrationEndsAt;
 }
 
-void AScapegoatCourtyard::NoteKingSetback()
+void AScapegoatCourtyard::NoteKingSetback(const TCHAR* Context)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (bKingFrustration && Now >= NextFrustrationAt)
@@ -462,8 +462,50 @@ void AScapegoatCourtyard::NoteKingSetback()
 		NextFrustrationAt = Now + 9.0;
 		FrustrationEndsAt = Now + 2.0;
 		bFrustrationVoicePending = true;
-		UE_LOG(LogKingdomJam, Display, TEXT("SG15 king frustrated at %.2fs: %s"), GetElapsed(), GetHazardName());
+		UE_LOG(LogKingdomJam, Display, TEXT("SG15 king frustrated at %.2fs: %s"), GetElapsed(), Context ? Context : GetHazardName());
 	}
+}
+
+const AActor* AScapegoatCourtyard::GetBrazier() const
+{
+	return Hazards.IsValidIndex(1) ? Hazards[1].Get() : nullptr;
+}
+
+bool AScapegoatCourtyard::IsChaosDemonstration() const
+{
+	return bFestivalSabotage && Phase >= ECourtyardPhase::Patrol;
+}
+
+bool AScapegoatCourtyard::CanWarnForFire() const
+{
+	return !IsGuardDemonstration() && !bFireDoused;
+}
+
+bool AScapegoatCourtyard::IsFireWindingUp() const
+{
+	return IsValid(King) && King->GetDemonstrationState() == EScapegoatKingState::Telegraph && bFireWindingUp;
+}
+
+void AScapegoatCourtyard::SetFireDoused(bool bDoused)
+{
+	if (bDoused == bFireDoused)
+	{
+		return;
+	}
+	bFireDoused = bDoused;
+	if (IsChaosDemonstration())
+	{
+		ActiveHazard = bDoused ? 0 : 1;
+	}
+	if (bDoused && IsFireWindingUp())
+	{
+		bFireWindingUp = false;
+		if (WindingGuards.IsEmpty())
+		{
+			King->CancelWarning();
+		}
+	}
+	RefreshSignals();
 }
 
 double AScapegoatCourtyard::GetPhaseEnd() const
@@ -494,6 +536,10 @@ const TCHAR* AScapegoatCourtyard::GetArenaPhaseName() const
 
 const TCHAR* AScapegoatCourtyard::GetHazardName() const
 {
+	if (IsChaosDemonstration() && !bFireDoused)
+	{
+		return WindingGuards.IsEmpty() ? TEXT("Fire burst") : TEXT("Fire and guards");
+	}
 	return IsGuardDemonstration() ? TEXT("Guard strike") : TEXT("Fire burst");
 }
 
@@ -504,9 +550,14 @@ void AScapegoatCourtyard::UpdateGuards()
 	{
 		Phase = static_cast<ECourtyardPhase>(static_cast<uint8>(Phase) + 1);
 		ActiveHazard = Phase == ECourtyardPhase::Fire || Phase == ECourtyardPhase::Finale ? 1 : 0;
+		if (IsChaosDemonstration())
+		{
+			ActiveHazard = bFireDoused ? 0 : 1;
+		}
 		NextWarningAt = Elapsed;
 		PursuitAvailableAt = Elapsed + GuardPursuitDelay;
 		WindingGuards.Reset();
+		bFireWindingUp = false;
 		RefreshSignals();
 		UE_LOG(LogKingdomJam, Display, TEXT("SG06 phase %.2fs: %s"), Elapsed, GetArenaPhaseName());
 	}
@@ -564,7 +615,9 @@ void AScapegoatCourtyard::UpdateGuards()
 
 bool AScapegoatCourtyard::ShouldPursueKing() const
 {
-	return Phase != ECourtyardPhase::Practice && IsGuardDemonstration() && GetElapsed() >= PursuitAvailableAt;
+	// During Chaos the guards close in during the fire's downtime as well as during its warning.
+	return IsChaosDemonstration() || (Phase != ECourtyardPhase::Practice && IsGuardDemonstration()
+		&& GetElapsed() >= PursuitAvailableAt);
 }
 
 void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
@@ -618,20 +671,28 @@ bool AScapegoatCourtyard::GuardHasClearStrike(const ACharacter& Attacker, const 
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardStrike), false, &Attacker);
 	Query.AddIgnoredActor(&Target);
 	const FVector Offset(0.f, 0.f, GuardChestOffset);
+	const float StrikeRadius = bFestivalSabotage ? 13.f : 9.f;
 	return !GetWorld()->SweepTestByObjectType(Attacker.GetActorLocation() - Offset,
-		Target.GetActorLocation() - Offset, FQuat::Identity, Blockers, FCollisionShape::MakeSphere(9.f), Query);
+		Target.GetActorLocation() - Offset, FQuat::Identity, Blockers, FCollisionShape::MakeSphere(StrikeRadius), Query);
+}
+
+bool AScapegoatCourtyard::IsGuardStrikeBlocked(const ACharacter& Attacker) const
+{
+	return IsGuardWindingUp(Attacker) && !GuardHasClearStrike(Attacker, *King);
 }
 
 bool AScapegoatCourtyard::CanBeginWarning() const
 {
 	const double Elapsed = GetElapsed();
+	const bool bGuardThreat = (IsGuardDemonstration() || IsChaosDemonstration())
+		&& (GuardInReach(Guard, *King) || GuardInReach(PatrolGuard, *King));
 	return Elapsed >= NextWarningAt && GetPhaseEnd() - Elapsed > King->GetWarningDuration() + 0.72
-		&& (!IsGuardDemonstration() || GuardInReach(Guard, *King) || GuardInReach(PatrolGuard, *King));
+		&& (CanWarnForFire() || bGuardThreat);
 }
 
 bool AScapegoatCourtyard::CanWarnAwayFromStation() const
 {
-	return ShouldPursueKing() && CanBeginWarning();
+	return ShouldPursueKing() && (!IsChaosDemonstration() || !CanWarnForFire()) && CanBeginWarning();
 }
 
 bool AScapegoatCourtyard::IsGuardWindingUp(const ACharacter& Attacker) const
@@ -642,13 +703,19 @@ bool AScapegoatCourtyard::IsGuardWindingUp(const ACharacter& Attacker) const
 void AScapegoatCourtyard::OnKingPhaseChanged()
 {
 	const EScapegoatKingState State = King->GetDemonstrationState();
-	if (State == EScapegoatKingState::Telegraph && IsGuardDemonstration())
+	if (State == EScapegoatKingState::Telegraph)
 	{
-		bGuardWarningAtStation = FVector::DistSquared2D(King->GetActorLocation(), GetHazardLocation()) <= FMath::Square(45.f);
-		for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
+		bFireWindingUp = CanWarnForFire();
+		if (IsGuardDemonstration() || IsChaosDemonstration())
 		{
-			if (GuardInReach(Attacker, *King))
+			bGuardWarningAtStation = FVector::DistSquared2D(King->GetActorLocation(),
+				Hazards[0]->GetActorLocation()) <= FMath::Square(45.f);
+			for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
 			{
+				if (!GuardInReach(Attacker, *King))
+				{
+					continue;
+				}
 				WindingGuards.Add(Attacker);
 				const FVector Facing = (King->GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
 				if (!Facing.IsNearlyZero())
@@ -657,12 +724,16 @@ void AScapegoatCourtyard::OnKingPhaseChanged()
 				}
 				Attacker->GetCharacterMovement()->StopMovementImmediately();
 			}
+			if (!WindingGuards.IsEmpty())
+			{
+				RoundAudio->RequestVoice(EScapegoatCue::Guards);
+			}
 		}
-		RoundAudio->RequestVoice(EScapegoatCue::Guards);
 	}
 	else if (State != EScapegoatKingState::Demonstrate)
 	{
 		WindingGuards.Reset();
+		bFireWindingUp = false;
 	}
 	RefreshSignals();
 	if (State == EScapegoatKingState::Telegraph)
@@ -673,6 +744,10 @@ void AScapegoatCourtyard::OnKingPhaseChanged()
 			RoundAudio->PlayFestivalEffect(EScapegoatCue::CrowdGasp, 0.85f);
 		}
 		UE_LOG(LogKingdomJam, Display, TEXT("SG06 warning %.2fs: %s, %d winding guards"), GetElapsed(), GetHazardName(), WindingGuards.Num());
+		if (bFireWindingUp && !WindingGuards.IsEmpty())
+		{
+			UE_LOG(LogKingdomJam, Display, TEXT("SG17 overlapping warning: fire and %d guards at %.2fs"), WindingGuards.Num(), GetElapsed());
+		}
 	}
 }
 
@@ -686,7 +761,8 @@ void AScapegoatCourtyard::RefreshSignals()
 		const FLinearColor Idle = Index == 0 ? FLinearColor(0.10f, 0.33f, 0.57f) : FLinearColor(0.43f, 0.12f, 0.02f);
 		const bool bActive = Index == ActiveHazard && Phase != ECourtyardPhase::Practice
 			&& (Index != 0 || bGuardWarningAtStation);
-		const FLinearColor Signal = bActive && bWarning ? SignalGold : bActive && bFired ? SignalFire : Idle;
+		const FLinearColor Signal = Index == 1 && bFireDoused ? FLinearColor(0.06f, 0.40f, 0.54f)
+			: bActive && bWarning ? SignalGold : bActive && bFired ? SignalFire : Idle;
 		Hazards[Index]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(CourtyardTintParameter, FVector(Signal));
 	}
 	if (GuardArmor)
@@ -703,7 +779,7 @@ void AScapegoatCourtyard::RefreshSignals()
 	}
 	for (AStaticMeshActor* Flare : FireFlares)
 	{
-		Flare->SetActorHiddenInGame(IsGuardDemonstration() || !bFired);
+		Flare->SetActorHiddenInGame(!bFireWindingUp || bFireDoused || !bFired);
 	}
 }
 
@@ -714,7 +790,7 @@ bool AScapegoatCourtyard::TryInterruptGuard(ACharacter& Attacker)
 		return false;
 	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard interrupted at %.2fs; %d windups left"), GetElapsed(), WindingGuards.Num());
-	if (WindingGuards.IsEmpty())
+	if (WindingGuards.IsEmpty() && !bFireWindingUp)
 	{
 		King->CancelWarning();
 		NoteKingSetback();
@@ -731,7 +807,8 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 {
 	AActor* Causer = nullptr;
 	float Damage = 0.f;
-	if (IsGuardDemonstration())
+	const TCHAR* MissFeedback = nullptr;
+	if (IsGuardDemonstration() || !WindingGuards.IsEmpty())
 	{
 		bool bCovered = false;
 		for (ACharacter* Attacker : WindingGuards)
@@ -754,29 +831,33 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 		}
 		if (!Causer)
 		{
-			ShowFeedback(bCovered ? TEXT("STRIKE BLOCKED BY COVER") : TEXT("GUARD STRIKE MISSED"), Cleared);
+			MissFeedback = bCovered ? TEXT("STRIKE BLOCKED BY COVER") : TEXT("GUARD STRIKE MISSED");
 			UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard missed at %.2fs: %s"), GetElapsed(), bCovered ? TEXT("physical cover") : TEXT("out of reach"));
 		}
 	}
-	else
+	if (!Causer && bFireWindingUp && !bFireDoused)
 	{
-		const FVector Pad = GetHazardLocation();
+		const FVector Pad = Hazards[1]->GetActorLocation();
 		const float Feet = Target.GetActorLocation().Z - Target.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		const bool bOnFire = FVector::DistSquared2D(Target.GetActorLocation(), Pad) <= FMath::Square(FireRadius)
 			&& FMath::Abs(Feet - Pad.Z) <= 38.f;
 		if (bOnFire)
 		{
-			Causer = Hazards[ActiveHazard];
+			Causer = Hazards[1];
 			Damage = Phase == ECourtyardPhase::Finale ? 18.f : 12.f;
 		}
 		else
 		{
-			ShowFeedback(TEXT("KING CLEAR OF THE FIRE"), Cleared);
+			MissFeedback = TEXT("KING CLEAR OF THE FIRE");
 			UE_LOG(LogKingdomJam, Display, TEXT("SG06 fire missed at %.2fs: king outside the burst"), GetElapsed());
 		}
 	}
 	if (!Causer)
 	{
+		if (MissFeedback)
+		{
+			ShowFeedback(MissFeedback, Cleared);
+		}
 		NoteKingSetback();
 	}
 	else
@@ -799,11 +880,11 @@ void AScapegoatCourtyard::AdvanceHazard()
 {
 	if (WarningPhase == Phase)
 	{
-		if (Phase == ECourtyardPhase::Finale)
+		if (Phase == ECourtyardPhase::Finale && !bFestivalSabotage)
 		{
 			ActiveHazard = 1 - ActiveHazard;
 		}
-		NextWarningAt = GetElapsed() + (Phase == ECourtyardPhase::Finale ? 0.15f : DemonstrationRest);
+		NextWarningAt = GetElapsed() + (Phase == ECourtyardPhase::Finale && !bFestivalSabotage ? 0.15f : DemonstrationRest);
 		PursuitAvailableAt = NextWarningAt + GuardPursuitDelay;
 	}
 	RoundAudio->RequestVoice(EScapegoatCue::Recover);

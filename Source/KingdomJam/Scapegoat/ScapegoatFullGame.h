@@ -65,6 +65,11 @@ public:
 	float GetFlightTrailFraction() const;
 	FVector GetFlightPosition(float Progress) const;
 	bool GetCatapultBurst(FVector& Origin, float& Progress, FLinearColor& Color) const;
+	const AActor* GetWaterBarrel() const;
+	const AActor* GetReserveWaterBarrel() const;
+	const AActor* GetCeremonyTable() const;
+	bool WasCeremonySpoiled() const { return bCeremonySpoiled; }
+	bool GetSteam(FVector& Origin, float& Progress) const;
 
 protected:
 	virtual void StartPlay() override;
@@ -179,6 +184,8 @@ private:
 	bool CanActivateFestivalSet(const FFestivalSet& Set) const;
 	void ActivateFestivalSet(FFestivalSet& Set);
 	void NotifyFestivalSet(const FFestivalSet& Set);
+	void SpawnSabotageProps();
+	void UpdateSabotage();
 
 	void RefreshAim();
 	void BeginBoarding(double Now, bool bAssisted);
@@ -199,6 +206,17 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AStaticMeshActor> Arm;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AStaticMeshActor>> CeremonyProps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AStaticMeshActor>> WaterBarrels;
+
+	TArray<FVector, TInlineAllocator<3>> CeremonyStarts;
+	double FireDousedAt = -1.0;
+	bool bCeremonySpoiled = false;
+	bool bSpareWaterActive = false;
 
 	TArray<FVector, TInlineAllocator<2>> ControlRest;
 	TArray<FVector, TInlineAllocator<3>> LandingAnchors;

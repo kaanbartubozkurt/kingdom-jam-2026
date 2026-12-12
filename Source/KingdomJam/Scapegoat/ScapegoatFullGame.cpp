@@ -43,6 +43,21 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	bBleatDistraction = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
 	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
 	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
+	bFestivalSabotage = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG17ClassicFestival"));
+	if (bFestivalSabotage)
+	{
+		MaxMomentumKnockback = 1010.f;
+		MaxMomentumPropImpulse = 1450.f;
+		PropImpulseLift = 0.15f;
+		GuardFreeShoveScale = 0.46f;
+		StrongImpactThreshold = 0.66f;
+		ImpactTiltDegrees = 28.f;
+		ImpactStumbleDistance = 13.f;
+		TacticalBleatRange = 625.f;
+		GuardDistractionDuration = 1.4f;
+		TacticalBleatCooldown = 8.5f;
+		LandingBurstDuration = 0.72f;
+	}
 }
 
 void AScapegoatFullGame::StartPlay()
@@ -77,6 +92,7 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	Options += bBleatDistraction ? TEXT("") : TEXT("?SG15NoBleat");
 	Options += bPropChainReactions ? TEXT("") : TEXT("?SG15ClassicProps");
 	Options += bKingFrustration ? TEXT("") : TEXT("?SG15NoFrustration");
+	Options += bFestivalSabotage ? TEXT("") : TEXT("?SG17ClassicFestival");
 	return Options;
 }
 
@@ -148,6 +164,10 @@ void AScapegoatFullGame::SpawnArena()
 	{
 		return;
 	}
+	if (bFestivalSabotage)
+	{
+		SpawnSabotageProps();
+	}
 
 	KingHalfHeight = King->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	BaseAnchor = AtFloor(FindAnchor(TEXT("CatapultBase")), 0.f);
@@ -205,6 +225,10 @@ void AScapegoatFullGame::UpdateGuards()
 	if (Now < CatapultStartsAt)
 	{
 		Super::UpdateGuards();
+		if (bFestivalSabotage)
+		{
+			UpdateSabotage();
+		}
 		return;
 	}
 
@@ -354,7 +378,9 @@ bool AScapegoatFullGame::TryHeadbuttInteraction(AActor& Target)
 		ControlReturnAt[Index] = GetElapsed() + 0.24;
 		Target.SetActorLocation(ControlRest[Index] - FVector(0.f, 0.f, ControlTravel));
 		RefreshAim();
-		ShowFeedback(FString::Printf(TEXT("AIM %s  /  %s"), AimNames[Aim], IsSafeLanding() ? TEXT("HAY") : TEXT("UNSAFE")),
+		const TCHAR* TargetDescription = bFestivalSabotage ? (IsSafeLanding() ? TEXT("HAY SAVES THE GOAT") : TEXT("STONE HURTS THE GOAT"))
+			: (IsSafeLanding() ? TEXT("HAY") : TEXT("UNSAFE"));
+		ShowFeedback(FString::Printf(TEXT("AIM %s  /  %s"), AimNames[Aim], TargetDescription),
 			IsSafeLanding() ? FinaleMint : Red);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG08 %s lever selected %s"), AimNames[Index == 0 ? 0 : 2], AimNames[Aim]);
 		return true;
@@ -464,14 +490,14 @@ void AScapegoatFullGame::ResolveLanding()
 	CatapultBurstAt = GetWorld()->GetTimeSeconds();
 	bLandingBurst = true;
 	const FVector TowardLanding = (FlightEnd - Seat).GetSafeNormal2D();
-	PlayVisualImpact(*King, TowardLanding, bSafe ? 0.54f : 1.f);
+	PlayVisualImpact(*King, TowardLanding, bSafe ? (bFestivalSabotage ? 0.70f : 0.54f) : 1.f);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG08 landing %.2fs: %s %s, damage %.0f"),
 		GetElapsed(), AimNames[Aim], bSafe ? TEXT("SAFE") : TEXT("UNSAFE"), bSafe ? 0.f : UnsafeLandingDamage);
 	if (bSafe)
 	{
 		RoundAudio->PlayFestivalEffect(EScapegoatCue::HayLanding, 0.88f);
 		RoundAudio->PlayCrowdReaction(1.f);
-		ShowFeedback(TEXT("SAFE IN THE HAY"), FinaleMint);
+		ShowFeedback(bFestivalSabotage ? TEXT("ROYAL HAY DELIVERY") : TEXT("SAFE IN THE HAY"), FinaleMint);
 	}
 	else
 	{
@@ -522,7 +548,12 @@ FString AScapegoatFullGame::GetFinaleStatus() const
 		return FString::Printf(TEXT("%s / %s / LAUNCH IN %.1fs"), AimNames[Aim],
 			IsSafeLanding() ? TEXT("SAFE HAY") : TEXT("UNSAFE"), FMath::Max(0.0, StageEndsAt - GetElapsed()));
 	case EScapegoatFinaleStage::Flight: return FString::Printf(TEXT("KING IN FLIGHT / %s"), AimNames[Aim]);
-	case EScapegoatFinaleStage::Landed: return IsSafeLanding() ? TEXT("SAFE LANDING") : TEXT("UNSAFE LANDING");
+	case EScapegoatFinaleStage::Landed:
+		if (bFestivalSabotage)
+		{
+			return IsSafeLanding() ? TEXT("THE KING HAS LANDED IN LUXURY") : TEXT("THE KING IS FINE. THE GOAT IS NOT.");
+		}
+		return IsSafeLanding() ? TEXT("SAFE LANDING") : TEXT("UNSAFE LANDING");
 	case EScapegoatFinaleStage::Ending: return bFinalHeadbutt ? TEXT("SCAPEGOAT / ONE LAST HEADBUTT") : TEXT("SCAPEGOAT / STILL IMMORTAL!");
 	default: return FString();
 	}

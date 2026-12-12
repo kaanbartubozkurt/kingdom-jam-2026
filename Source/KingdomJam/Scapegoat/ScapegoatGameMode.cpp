@@ -411,7 +411,7 @@ void AScapegoatGameMode::TryHeadbutt()
 				}
 				else
 				{
-					Character->GetCharacterMovement()->AddImpulse(Direction * (CharacterSpeed * 0.28f), true);
+					Character->GetCharacterMovement()->AddImpulse(Direction * (CharacterSpeed * GuardFreeShoveScale), true);
 				}
 			}
 			else
@@ -423,7 +423,7 @@ void AScapegoatGameMode::TryHeadbutt()
 		else if (Component->IsSimulatingPhysics(Hit.BoneName))
 		{
 			const float Weight = Target->ActorHasTag(TEXT("ScapegoatTable")) ? 0.6f : 1.f;
-			const FVector Impulse = (Direction + FVector(0.f, 0.f, 0.27f)).GetSafeNormal() * (PropSpeed * Weight);
+			const FVector Impulse = (Direction + FVector(0.f, 0.f, PropImpulseLift)).GetSafeNormal() * (PropSpeed * Weight);
 			Component->AddImpulse(Impulse, Hit.BoneName, true);
 			bPropHit = true;
 			bFullImpact = true;

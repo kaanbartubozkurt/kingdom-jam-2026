@@ -1,0 +1,156 @@
+#include "ScapegoatFullGame.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "KingdomJam.h"
+#include "ScapegoatAudio.h"
+
+namespace
+{
+	const FLinearColor WaterBlue(0.06f, 0.68f, 0.94f);
+	const FLinearColor ReserveBlue(0.10f, 0.36f, 0.56f);
+	const FLinearColor DryBlue(0.14f, 0.25f, 0.31f);
+	const FLinearColor BanquetRed(0.73f, 0.17f, 0.24f);
+	const FLinearColor GobletGold(1.f, 0.74f, 0.12f);
+	const FLinearColor CoverGreen(0.13f, 0.64f, 0.38f);
+	const FName TintParameter(TEXT("Color"));
+	constexpr float DouseRadius = 148.f;
+	constexpr float SteamDuration = 1.15f;
+}
+
+void AScapegoatFullGame::SpawnSabotageProps()
+{
+	const auto Place = [this](UStaticMesh* Mesh, const FVector& Position, const FVector& Scale,
+		const FLinearColor& Color, float Mass)
+	{
+		AStaticMeshActor* Prop = SpawnShape(Mesh, Position, Scale, Color, true);
+		if (Prop)
+		{
+			UStaticMeshComponent* Body = Prop->GetStaticMeshComponent();
+			Body->SetMassOverrideInKg(NAME_None, Mass, true);
+			Body->SetLinearDamping(0.19f);
+			Body->SetAngularDamping(0.52f);
+			RegisterImpactProp(*Prop);
+		}
+		return Prop;
+	};
+
+	const auto AddCeremonyProp = [&](UStaticMesh* Mesh, const FVector& Position, const FVector& Scale,
+		const FLinearColor& Color, float Mass)
+	{
+		if (AStaticMeshActor* Prop = Place(Mesh, Position, Scale, Color, Mass))
+		{
+			CeremonyProps.Add(Prop);
+			CeremonyStarts.Add(Position);
+		}
+	};
+
+	const FVector Offering = AtFloor(FindAnchor(TEXT("GoatStart")) + FVector(125.f, 345.f, 0.f), 0.f);
+	AddCeremonyProp(CubeMesh, Offering + FVector(0.f, 0.f, 31.f), FVector(1.20f, 0.69f, 0.58f), BanquetRed, 22.f);
+	for (const float X : { -34.f, 34.f })
+	{
+		AddCeremonyProp(CylinderMesh, Offering + FVector(X, 0.f, 78.f), FVector(0.29f, 0.29f, 0.33f), GobletGold, 6.f);
+	}
+
+	const FVector Duel = FindAnchor(TEXT("GuardStation"));
+	if (AStaticMeshActor* Cover = Place(CubeMesh, AtFloor(Duel + FVector(194.f, -222.f, 0.f), 39.f),
+		FVector(1.36f, 0.68f, 0.73f), CoverGreen, 28.f))
+	{
+		Cover->Tags.Add(TEXT("ScapegoatTable"));
+		Cover->Tags.Add(TEXT("ScapegoatDuelCover"));
+	}
+
+	const FVector Fire = FindAnchor(TEXT("FireStation"));
+	for (const FVector Offset : { FVector(-288.f, -270.f, 0.f), FVector(255.f, -260.f, 0.f) })
+	{
+		const bool bSpare = !WaterBarrels.IsEmpty();
+		WaterBarrels.Add(Place(CylinderMesh, AtFloor(Fire + Offset, 43.f), FVector(0.66f, 0.66f, 0.80f),
+			bSpare ? ReserveBlue : WaterBlue, 18.f));
+	}
+	for (const FVector Offset : { FVector(-415.f, 98.f, 0.f), FVector(-318.f, 119.f, 0.f) })
+	{
+		Place(CubeMesh, AtFloor(Fire + Offset, 35.f), FVector(0.64f), CoverGreen, 14.f);
+	}
+}
+
+const AActor* AScapegoatFullGame::GetCeremonyTable() const
+{
+	return CeremonyProps.IsEmpty() ? nullptr : CeremonyProps[0].Get();
+}
+
+const AActor* AScapegoatFullGame::GetWaterBarrel() const
+{
+	const int32 Index = bSpareWaterActive ? 1 : 0;
+	return WaterBarrels.IsValidIndex(Index) ? WaterBarrels[Index].Get() : nullptr;
+}
+
+const AActor* AScapegoatFullGame::GetReserveWaterBarrel() const
+{
+	return !bSpareWaterActive && WaterBarrels.IsValidIndex(1) ? WaterBarrels[1].Get() : nullptr;
+}
+
+void AScapegoatFullGame::UpdateSabotage()
+{
+	if (FestivalDay == 1 && !bCeremonySpoiled)
+	{
+		for (int32 Index = 0; Index < CeremonyProps.Num(); ++Index)
+		{
+			const AStaticMeshActor* Piece = CeremonyProps[Index];
+			if (IsValid(Piece) && FVector::DistSquared(Piece->GetActorLocation(), CeremonyStarts[Index]) > FMath::Square(52.f))
+			{
+				bCeremonySpoiled = true;
+				NoteKingSetback(TEXT("the royal toast"));
+				RoundAudio->PlayCrowdReaction(0.9f);
+				ShowFeedback(TEXT("THE ROYAL TOAST IS TOAST"), GobletGold);
+				UE_LOG(LogKingdomJam, Display, TEXT("SG17 royal toast spoiled by a displaced prop at %.2fs"), GetElapsed());
+				break;
+			}
+		}
+	}
+
+	if (FestivalDay == 4 && !bSpareWaterActive)
+	{
+		bSpareWaterActive = true;
+		SetFireDoused(false);
+		if (WaterBarrels.IsValidIndex(1) && IsValid(WaterBarrels[1]))
+		{
+			WaterBarrels[1]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(TintParameter, FVector(WaterBlue));
+		}
+		ShowFeedback(TEXT("THE BRAZIER IS LIT FOR ROYAL CHAOS"), GobletGold);
+	}
+
+	const int32 Index = bSpareWaterActive ? 1 : 0;
+	AStaticMeshActor* Barrel = WaterBarrels.IsValidIndex(Index) ? WaterBarrels[Index].Get() : nullptr;
+	const AActor* Brazier = GetBrazier();
+	if (IsFireDoused() || !IsValid(Barrel) || !IsValid(Brazier) || !Barrel->GetStaticMeshComponent()->IsSimulatingPhysics())
+	{
+		return;
+	}
+	const FVector Delta = Barrel->GetActorLocation() - Brazier->GetActorLocation();
+	if (Delta.SizeSquared2D() <= FMath::Square(DouseRadius) && FMath::Abs(Delta.Z) <= 95.f)
+	{
+		SetFireDoused(true);
+		FireDousedAt = GetWorld()->GetTimeSeconds();
+		Barrel->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(TintParameter, FVector(DryBlue));
+		RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.76f, 1.24f);
+		RoundAudio->PlayCrowdReaction(0.85f);
+		NoteKingSetback(TEXT("a flooded brazier"));
+		ShowFeedback(TEXT("BRAZIER OUT!"), WaterBlue);
+		UE_LOG(LogKingdomJam, Display, TEXT("SG17 water barrel doused the brazier at %.2fs on Day %d; guards remain independent"),
+			GetElapsed(), FestivalDay);
+	}
+}
+
+bool AScapegoatFullGame::GetSteam(FVector& Origin, float& Progress) const
+{
+	const AActor* Brazier = GetBrazier();
+	const double Age = GetWorld()->GetTimeSeconds() - FireDousedAt;
+	if (!IsValid(Brazier) || FireDousedAt < 0.0 || Age >= SteamDuration)
+	{
+		return false;
+	}
+	Origin = Brazier->GetActorLocation();
+	Progress = static_cast<float>(Age / SteamDuration);
+	return true;
+}

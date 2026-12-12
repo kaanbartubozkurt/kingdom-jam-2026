@@ -187,6 +187,7 @@ void AScapegoatHUD::DrawHUD()
 	const bool bCourtyard = Prototype->UsesSpatialDemonstrations();
 	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(Prototype);
 	const AScapegoatFullGame* Full = Cast<AScapegoatFullGame>(Prototype);
+	const bool bSabotage = Full && Full->IsFestivalSabotageEnabled();
 	const EScapegoatFinaleStage Finale = Full ? Full->GetFinaleStage() : EScapegoatFinaleStage::Dormant;
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
@@ -255,6 +256,25 @@ void AScapegoatHUD::DrawHUD()
 	if (Full)
 	{
 		DrawCatapultEffects(*Full, S);
+		FVector SteamOrigin;
+		float SteamProgress = 0.f;
+		if (bSabotage && Full->GetSteam(SteamOrigin, SteamProgress))
+		{
+			const FLinearColor Steam(0.45f, 0.88f, 1.f, 1.f - SteamProgress);
+			for (int32 Plume = 0; Plume < 7; ++Plume)
+			{
+				const float Angle = Plume * (2.f * PI / 7.f);
+				const FVector Axis(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+				const FVector Base = Project(SteamOrigin + Axis * (22.f + SteamProgress * 86.f)
+					+ FVector(0.f, 0.f, SteamProgress * 125.f), false);
+				const FVector Tip = Project(SteamOrigin + Axis * (48.f + SteamProgress * 105.f)
+					+ FVector(0.f, 0.f, 40.f + SteamProgress * 150.f), false);
+				if (Base.Z > 0.f && Tip.Z > 0.f)
+				{
+					DrawLine(Base.X, Base.Y, Tip.X, Tip.Y, Steam, 4.f * S);
+				}
+			}
+		}
 	}
 	const bool bShowingBond = IsValid(King) && Prototype->GetBondVisual(BondProgress, BondColor);
 	if (bShowingBond)
@@ -308,12 +328,26 @@ void AScapegoatHUD::DrawHUD()
 		}
 	}
 
-	DrawRect(Panel, CenterX - 224.f * S, H - 91.f * S, 448.f * S, 30.f * S);
+	const float HintHalfWidth = bSabotage ? 265.f : 224.f;
+	DrawRect(Panel, CenterX - HintHalfWidth * S, H - 91.f * S, HintHalfWidth * 2.f * S, 30.f * S);
 	const TCHAR* Hint = bCourtyard ? TEXT("Keep the king out of danger. Any damage he takes is yours.")
 		: TEXT("The king's damage is yours. Headbutt the marked target.");
+	if (bSabotage && Finale == EScapegoatFinaleStage::Dormant)
+	{
+		switch (Full->GetFestivalDay())
+		{
+		case 1: Hint = Full->WasCeremonySpoiled() ? TEXT("Stage props for the duel. The king's damage is yours.")
+			: TEXT("Ruin the royal toast. Try a running headbutt."); break;
+		case 2: Hint = TEXT("Stop the guard with a headbutt, a bleat, or physical cover."); break;
+		case 3: Hint = Full->IsFireDoused() ? TEXT("Brazier out. Stage the spare barrel or props for Royal Chaos.")
+			: TEXT("Knock the blue water barrel into the brazier."); break;
+		case 4: Hint = TEXT("Guards and fire can strike together. Watch both warnings."); break;
+		}
+	}
 	if (Finale == EScapegoatFinaleStage::Aiming)
 	{
-		Hint = TEXT("Headbutt a lever to aim the king at the hay.");
+		Hint = bSabotage ? TEXT("Headbutt a lever to move the aim one step. Hay saves the goat.")
+			: TEXT("Headbutt a lever to aim the king at the hay.");
 	}
 	else if (Finale == EScapegoatFinaleStage::Flight)
 	{
@@ -366,8 +400,11 @@ void AScapegoatHUD::DrawHUD()
 			{
 				if (const AActor* Control = Full->GetAimControl(Index))
 				{
+					const bool bAtLimit = bSabotage && Full->GetSelectedLanding() == (Index == 0 ? 0 : 2);
+					const TCHAR* Label = bSabotage ? (Index == 0 ? TEXT("< AIM LEFT") : TEXT("AIM RIGHT >"))
+						: (Index == 0 ? TEXT("LEFT LEVER") : TEXT("RIGHT LEVER"));
 					Tag(Control->GetActorLocation() + FVector(0.f, 0.f, 51.f),
-						Index == 0 ? TEXT("LEFT LEVER") : TEXT("RIGHT LEVER"), Gold, 54.f);
+						Label, bAtLimit ? Muted : Gold, 54.f);
 				}
 			}
 		}
@@ -423,6 +460,14 @@ void AScapegoatHUD::DrawHUD()
 	case EScapegoatKingState::Approach:
 		Status = Prototype->CanApproachStation() ? FString::Printf(TEXT("APPROACHING  /  %s"), Prototype->GetHazardName())
 			: TEXT("SAFE PRACTICE  /  Try the props");
+		if (bSabotage && Full->GetFestivalDay() == 1)
+		{
+			Status = Full->WasCeremonySpoiled() ? TEXT("THE ROYAL TOAST IS TOAST") : TEXT("THE ROYAL TOAST");
+		}
+		else if (bSabotage && Full->GetFestivalDay() == 3 && Full->IsFireDoused())
+		{
+			Status = TEXT("BRAZIER OUT");
+		}
 		StatusColor = Muted;
 		break;
 	case EScapegoatKingState::Telegraph:
@@ -481,17 +526,46 @@ void AScapegoatHUD::DrawHUD()
 		DrawMarker(King->GetActorLocation() + FVector(0.f, 0.f, 121.f), KingLabel,
 			bWarning || bFrustrated ? Gold : StatusColor, bWarning || bFrustrated ? 146.f : 106.f, bWarning);
 	}
+	if (bSabotage)
+	{
+		if (Full->GetFestivalDay() == 1 && !Full->WasCeremonySpoiled())
+		{
+			if (const AActor* Table = Full->GetCeremonyTable())
+			{
+				DrawMarker(Table->GetActorLocation() + FVector(0.f, 0.f, 83.f), TEXT("ROYAL TOAST"), Gold, 115.f, false);
+			}
+		}
+		if (Full->GetFestivalDay() >= 3)
+		{
+			const bool bDoused = Full->IsFireDoused();
+			if (const AActor* Brazier = Full->GetBrazier())
+			{
+				DrawMarker(Brazier->GetActorLocation() + FVector(0.f, 0.f, 45.f),
+					bDoused ? TEXT("BRAZIER OUT") : Full->IsFireWindingUp() ? TEXT("! FIRE") : TEXT("BRAZIER"),
+					bDoused ? Mint : Gold, 115.f, Full->IsFireWindingUp());
+			}
+			if (const AActor* Barrel = Full->GetWaterBarrel(); Barrel && !bDoused)
+			{
+				DrawMarker(Barrel->GetActorLocation() + FVector(0.f, 0.f, 52.f), TEXT("WATER BARREL"), Mint, 116.f, false);
+			}
+			if (const AActor* Reserve = Full->GetReserveWaterBarrel(); Reserve && bDoused)
+			{
+				DrawMarker(Reserve->GetActorLocation() + FVector(0.f, 0.f, 52.f), TEXT("SPARE FOR CHAOS"), Mint, 145.f, false);
+			}
+		}
+	}
 	for (const ACharacter* Guard : { Prototype->GetGuard(), Prototype->GetSecondGuard() })
 	{
 		if (IsValid(Guard) && (bCourtyard || bGuardDemo))
 		{
 			const bool bWindup = Prototype->IsGuardWindingUp(*Guard);
 			const bool bDistracted = Courtyard && Courtyard->IsGuardDistracted(*Guard);
+			const bool bCover = bSabotage && bWindup && Courtyard->IsGuardStrikeBlocked(*Guard);
 			const TCHAR* Label = bDistracted ? TEXT("DISTRACTED")
-				: bWindup ? (bCourtyard ? TEXT("! STRIKE") : TEXT("! HIT GUARD")) : TEXT("GUARD");
+				: bCover ? TEXT("COVER IN PLACE") : bWindup ? (bCourtyard ? TEXT("! STRIKE") : TEXT("! HIT GUARD")) : TEXT("GUARD");
 			const float Height = bCourtyard && bWindup ? (Guard == Prototype->GetSecondGuard() ? 214.f : 176.f) : 137.f;
 			DrawMarker(Guard->GetActorLocation() + FVector(0.f, 0.f, Height),
-				Label, bDistracted ? Mint : Violet, bDistracted ? 112.f : bWindup && !bCourtyard ? 130.f : 78.f, bWindup);
+				Label, bDistracted || bCover ? Mint : Violet, bDistracted || bCover ? 123.f : bWindup && !bCourtyard ? 130.f : 78.f, bWindup);
 		}
 	}
 }
