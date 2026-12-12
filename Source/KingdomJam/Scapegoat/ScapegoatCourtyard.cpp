@@ -213,6 +213,20 @@ AScapegoatCourtyard::FPropMotion* AScapegoatCourtyard::FindPropMotion(const UPri
 	});
 }
 
+void AScapegoatCourtyard::ApplyPropHeadbuttImpulse(UPrimitiveComponent& Body, const FVector& Impulse, FName Bone)
+{
+	Super::ApplyPropHeadbuttImpulse(Body, Impulse, Bone);
+	if (bComedyPhysics && bPropChainReactions)
+	{
+		if (FPropMotion* Motion = FindPropMotion(&Body))
+		{
+			// AddImpulse queues a velocity change that Chaos has yet to apply.
+			Motion->HeadbuttIncomingVelocity = Body.GetPhysicsLinearVelocity() + Impulse;
+			Motion->HeadbuttFrame = GFrameCounter;
+		}
+	}
+}
+
 void AScapegoatCourtyard::Tick(float DeltaSeconds)
 {
 	if (GetRoundState() == EScapegoatRound::Playing)
@@ -300,7 +314,13 @@ void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActo
 		return;
 	}
 	const FVector Direction = (HitComponent->GetComponentLocation() - OtherComponent->GetComponentLocation()).GetSafeNormal2D();
-	const float SourceSpeed = FVector::DotProduct(Source->IncomingVelocity, Direction);
+	float SourceSpeed = FVector::DotProduct(Source->IncomingVelocity, Direction);
+	// A contact from the launch step can be dispatched on the next game frame.
+	if (GFrameCounter - Source->HeadbuttFrame <= 1)
+	{
+		const float HeadbuttSpeed = FVector::DotProduct(Source->HeadbuttIncomingVelocity, Direction);
+		SourceSpeed = FMath::Max(SourceSpeed, HeadbuttSpeed);
+	}
 	// Estimate what the solver already passed to this body. This never adds another physics impulse.
 	const float Evidence = FMath::Max(FVector::DotProduct(HitComponent->GetPhysicsLinearVelocity(), Direction),
 		NormalImpulse.Size2D() / FMath::Max(1.f, HitComponent->GetMass()));

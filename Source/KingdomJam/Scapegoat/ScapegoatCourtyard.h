@@ -58,6 +58,7 @@ protected:
 	virtual void OnKingPhaseChanged() override;
 	virtual bool TryInterruptGuard(ACharacter& Attacker) override;
 	virtual bool OnManualBleat() override;
+	virtual void ApplyPropHeadbuttImpulse(UPrimitiveComponent& Body, const FVector& Impulse, FName Bone) override;
 	virtual FName GetArenaMap() const override;
 	virtual FString GetArenaOptions() const override { return TEXT("game=ScapegoatCourtyard"); }
 
@@ -184,6 +185,8 @@ private:
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Body;
 		FVector IncomingVelocity = FVector::ZeroVector;
+		FVector HeadbuttIncomingVelocity = FVector::ZeroVector;
+		uint64 HeadbuttFrame = 0;
 		float RestSeconds = 0.f;
 		TSet<TWeakObjectPtr<ACharacter>> StruckActors;
 		TSet<TWeakObjectPtr<ACharacter>> PendingContacts;

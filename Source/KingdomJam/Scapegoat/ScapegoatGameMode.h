@@ -262,6 +262,7 @@ protected:
 		bool bFastApproach, bool& bGuardInterrupted) { return false; }
 	virtual bool OnManualBleat() { return false; }
 	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
+	virtual void ApplyPropHeadbuttImpulse(UPrimitiveComponent& Body, const FVector& Impulse, FName Bone);
 	virtual void OnKingHeadbutted(bool bLaunched) {}
 	virtual FName GetArenaMap() const;
 	virtual FString GetArenaOptions() const { return TEXT("game=Scapegoat"); }

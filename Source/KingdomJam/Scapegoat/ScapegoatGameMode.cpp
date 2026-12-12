@@ -556,6 +556,11 @@ void AScapegoatGameMode::TryHeadbutt()
 	ResolveHeadbutt(Hits, Origin, Forward, ApproachVelocity, false);
 }
 
+void AScapegoatGameMode::ApplyPropHeadbuttImpulse(UPrimitiveComponent& Body, const FVector& Impulse, FName Bone)
+{
+	Body.AddImpulse(Impulse, Bone, true);
+}
+
 void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const FVector& Origin,
 	const FVector& Forward, const FVector& ApproachVelocity, bool bPhysicalContact)
 {
@@ -668,7 +673,7 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 				FMath::Clamp(ClosingSpeed * AimQuality / FullMomentumSpeed, 0.f, 1.f)) * AimQuality;
 			const float LaunchSpeed = bFocusedHeadbutt ? FocusedSpeed : PropSpeed;
 			const FVector Impulse = (Direction + FVector(0.f, 0.f, PropImpulseLift)).GetSafeNormal() * (LaunchSpeed * Weight);
-			Component->AddImpulse(Impulse, Hit.BoneName, true);
+			ApplyPropHeadbuttImpulse(*Component, Impulse, Hit.BoneName);
 			bPropHit = true;
 			bFullImpact = true;
 		}
