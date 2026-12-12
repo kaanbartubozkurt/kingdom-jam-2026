@@ -22,9 +22,9 @@ namespace
 void AScapegoatFullGame::SpawnSabotageProps()
 {
 	const auto Place = [this](UStaticMesh* Mesh, const FVector& Position, const FVector& Scale,
-		const FLinearColor& Color, float Mass)
+		const FLinearColor& Color, float Mass, const FRotator& Rotation = FRotator::ZeroRotator)
 	{
-		AStaticMeshActor* Prop = SpawnShape(Mesh, Position, Scale, Color, true);
+		AStaticMeshActor* Prop = SpawnShape(Mesh, Position, Scale, Color, true, Rotation);
 		if (Prop)
 		{
 			if (Mesh == CubeMesh)
@@ -58,21 +58,26 @@ void AScapegoatFullGame::SpawnSabotageProps()
 	}
 
 	const FVector Duel = FindAnchor(TEXT("GuardStation"));
-	if (AStaticMeshActor* Cover = Place(CubeMesh, AtFloor(Duel + FVector(194.f, -222.f, 0.f), 39.f),
-		FVector(1.36f, 0.68f, 0.73f), CoverGreen, 28.f))
+	const FVector CoverOffset = bIntentionalPropLayout ? FVector(-87.f, -202.f, 0.f) : FVector(194.f, -222.f, 0.f);
+	const FRotator CoverRotation(0.f, bIntentionalPropLayout ? 90.f : 0.f, 0.f);
+	if (AStaticMeshActor* Cover = Place(CubeMesh, AtFloor(Duel + CoverOffset, 39.f),
+		FVector(1.36f, 0.68f, 0.73f), CoverGreen, 28.f, CoverRotation))
 	{
 		Cover->Tags.Add(TEXT("ScapegoatTable"));
 		Cover->Tags.Add(TEXT("ScapegoatDuelCover"));
 	}
 
 	const FVector Fire = FindAnchor(TEXT("FireStation"));
-	for (const FVector Offset : { FVector(-288.f, -270.f, 0.f), FVector(255.f, -260.f, 0.f) })
+	const FVector PrimaryBarrel = bIntentionalPropLayout ? FVector(-245.f, -190.f, 0.f) : FVector(-288.f, -270.f, 0.f);
+	for (const FVector Offset : { PrimaryBarrel, FVector(255.f, -260.f, 0.f) })
 	{
 		const bool bSpare = !bOrganicFestival && !WaterBarrels.IsEmpty();
 		WaterBarrels.Add(Place(CylinderMesh, AtFloor(Fire + Offset, 43.f), FVector(0.66f, 0.66f, 0.80f),
 			bSpare ? ReserveBlue : WaterBlue, 18.f));
 	}
-	for (const FVector Offset : { FVector(-415.f, 98.f, 0.f), FVector(-318.f, 119.f, 0.f) })
+	const FVector LeadCrate = bIntentionalPropLayout ? FVector(-520.f, 0.f, 0.f) : FVector(-415.f, 98.f, 0.f);
+	const FVector RelayCrate = bIntentionalPropLayout ? FVector(-355.f, 0.f, 0.f) : FVector(-318.f, 119.f, 0.f);
+	for (const FVector Offset : { LeadCrate, RelayCrate })
 	{
 		Place(CubeMesh, AtFloor(Fire + Offset, 35.f), FVector(0.64f), CoverGreen, 14.f);
 	}

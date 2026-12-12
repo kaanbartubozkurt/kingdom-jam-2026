@@ -1,5 +1,9 @@
 #include "ScapegoatKing.h"
 
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/PoseSnapshot.h"
+#include "Animation/Skeleton.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -10,6 +14,8 @@
 #include "KingdomJam.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatKingAnimation.h"
 #include "ScapegoatRagdoll.h"
@@ -67,6 +73,8 @@ bool AScapegoatKing::EnableRoyalPresentation()
 	GetCapsuleComponent()->SetCapsuleSize(40.f, HalfHeight);
 	RoyalMeshRest = FTransform(FRotator(0, -90, 0), FVector(0, 0, -HalfHeight));
 	Visual.SetRelativeTransform(RoyalMeshRest);
+	Visual.RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(
+		this, &AScapegoatKing::GroundRecoveryPose));
 	Visual.SetLightingChannels(true, true, false);
 	// The thick authored brows shadow both eyes under the greybox's high key.
 	// A close, unshadowed fill restores the eye whites without editing the atlas.
@@ -117,8 +125,9 @@ bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity, const A
 	const ScapegoatRagdoll::FKnockdownTuning* Tuning)
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
-	if (!HasRoyalPresentation() || !Visual.GetPhysicsAsset() || Visual.GetPhysicsAsset()->FindBodyIndex(RoyalPelvis) == INDEX_NONE
-		|| bOnScriptedRide || IsRoyalRagdoll() || RoyalBlendStartedAt >= 0.0)
+	const UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(Visual.GetAnimInstance());
+	if (!Animation || !Visual.GetPhysicsAsset() || Visual.GetPhysicsAsset()->FindBodyIndex(RoyalPelvis) == INDEX_NONE
+		|| bOnScriptedRide || IsRoyalRagdoll() || Animation->RecoveryPoseWeight > UE_KINDA_SMALL_NUMBER)
 	{
 		return false;
 	}
@@ -235,6 +244,123 @@ bool ScapegoatRagdoll::FindStandingSpot(const ACharacter& Character, const FVect
 	return false;
 }
 
+bool ScapegoatRagdoll::FindGetUpSpot(const ACharacter& Character, const UAnimSequence* Sequence, const FTransform& MeshRest,
+	FName PelvisBone, FName HeadBone, bool bFaceDown, const FVector* Fallback, FVector& Spot, FRotator& Yaw)
+{
+	const USkeletalMeshComponent& Visual = *Character.GetMesh();
+	const FVector Pelvis = Visual.GetSocketLocation(PelvisBone);
+	const FVector Torso = Visual.GetSocketLocation(HeadBone) - Pelvis;
+	const FVector LieAxis = Torso.SizeSquared2D() >= FMath::Square(20.) ? Torso.GetSafeNormal2D() : FVector::ZeroVector;
+	Yaw = Character.GetActorRotation();
+	if (!LieAxis.IsNearlyZero())
+	{
+		Yaw = (bFaceDown ? LieAxis : -LieAxis).Rotation();
+		if (Sequence && Sequence->GetSkeleton())
+		{
+			const FReferenceSkeleton& Ref = Sequence->GetSkeleton()->GetReferenceSkeleton();
+			const auto GetEntryBone = [Sequence, &Ref](int32 Index)
+			{
+				FTransform Frame = FTransform::Identity;
+				for (; Index != INDEX_NONE; Index = Ref.GetParentIndex(Index))
+				{
+					FTransform Local;
+					Sequence->GetBoneTransform(Local, FSkeletonPoseBoneIndex(Index), FAnimExtractContext(0.), false);
+					Frame *= Local;
+				}
+				return Frame.GetLocation();
+			};
+			const int32 PelvisIndex = Ref.FindBoneIndex(PelvisBone);
+			const int32 HeadIndex = Ref.FindBoneIndex(HeadBone);
+			if (PelvisIndex != INDEX_NONE && HeadIndex != INDEX_NONE)
+			{
+				const FVector EntryPelvis = MeshRest.TransformPosition(GetEntryBone(PelvisIndex));
+				const FVector EntryHead = MeshRest.TransformPosition(GetEntryBone(HeadIndex));
+				const FVector EntryAxis = (EntryHead - EntryPelvis).GetSafeNormal2D();
+				if (!EntryAxis.IsNearlyZero())
+				{
+					// Match the clip's opening body axis and pelvis before picking a standing capsule.
+					Yaw.Yaw = FMath::FindDeltaAngleDegrees(EntryAxis.Rotation().Yaw, LieAxis.Rotation().Yaw);
+					const FVector Offset = Yaw.RotateVector(FVector(EntryPelvis.X, EntryPelvis.Y, 0.));
+					if (FindStandingSpot(Character, Pelvis - Offset, Spot)
+						&& FVector::DistSquared2D(Pelvis, Spot) <= FMath::Square(82.))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return FindStandingSpot(Character, Pelvis, Spot)
+		|| (Fallback && FindStandingSpot(Character, *Fallback, Spot));
+}
+
+void ScapegoatRagdoll::CaptureGetUpPose(UAnimInstance& Animation, FName SnapshotName, const FTransform& MeshWorld)
+{
+	FPoseSnapshot& Snapshot = Animation.AddPoseSnapshot(SnapshotName);
+	Animation.SnapshotPose(Snapshot);
+	if (Snapshot.bIsValid && !Snapshot.LocalTransforms.IsEmpty())
+	{
+		// Only the root changes spaces. All child bones stay relative to their original parents.
+		const FTransform RootWorld = Snapshot.LocalTransforms[0] * Animation.GetSkelMeshComponent()->GetComponentTransform();
+		Snapshot.LocalTransforms[0] = RootWorld.GetRelativeTransform(MeshWorld);
+	}
+}
+
+double ScapegoatRagdoll::GetLowestMeshPoint(USkeletalMeshComponent& Visual, const FVector& Normal)
+{
+	const FSkeletalMeshRenderData* RenderData = Visual.GetSkeletalMeshRenderData();
+	const FSkinWeightVertexBuffer* Weights = Visual.GetSkinWeightBuffer(0);
+	if (!Weights || !RenderData || RenderData->LODRenderData.IsEmpty())
+	{
+		return FVector::DotProduct(Normal, Visual.GetComponentLocation());
+	}
+	const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
+	if (!LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData() || LOD.GetNumVertices() == 0)
+	{
+		return FVector::DotProduct(Normal, Visual.GetComponentLocation());
+	}
+	TArray<FMatrix44f> RefToLocal;
+	Visual.CacheRefToLocalMatrices(RefToLocal);
+	const FTransform World = Visual.GetComponentTransform();
+	double Lowest = TNumericLimits<double>::Max();
+	for (uint32 Index = 0; Index < LOD.GetNumVertices(); ++Index)
+	{
+		const FVector Point(Visual.GetSkinnedVertexPosition(&Visual, Index, LOD, *Weights, RefToLocal));
+		Lowest = FMath::Min(Lowest, FVector::DotProduct(Normal, World.TransformPosition(Point)));
+	}
+	return Lowest;
+}
+
+float ScapegoatRagdoll::GetGroundingWeight(const UAnimInstance& Animation, const UAnimMontage* Montage, float SnapshotWeight)
+{
+	if (!Montage || !Animation.Montage_IsActive(Montage))
+	{
+		return 0.f;
+	}
+	const float Progress = Animation.Montage_GetPosition(Montage) / Montage->GetPlayLength();
+	return (1.f - FMath::SmoothStep(.70f, .96f, Progress)) * (1.f - SnapshotWeight);
+}
+
+void ScapegoatRagdoll::GroundGetUpPose(ACharacter& Character, const FTransform& MeshRest, float Weight, double& PreviousOffset)
+{
+	USkeletalMeshComponent& Visual = *Character.GetMesh();
+	const FFindFloorResult& Floor = Character.GetCharacterMovement()->CurrentFloor;
+	double Lift = 0.;
+	if (Weight > 0.f && Floor.IsWalkableFloor())
+	{
+		const FVector Normal = Floor.HitResult.ImpactNormal;
+		const double Gap = (FVector::DotProduct(Normal, Floor.HitResult.ImpactPoint) - GetLowestMeshPoint(Visual, Normal)) / Normal.Z;
+		// Compare with the floor from the uncorrected mesh position. Ease the correction in from the snapshot.
+		const double Correction = FMath::Clamp(Gap + PreviousOffset + .5, -24., 42.);
+		Lift = FMath::Max(Weight * Correction, Correction - 1.);
+	}
+	if (!FMath::IsNearlyEqual(Lift, PreviousOffset, .02))
+	{
+		Visual.SetRelativeLocation(MeshRest.GetLocation() + FVector(0., 0., Lift));
+		PreviousOffset = Lift;
+	}
+}
+
 bool ScapegoatRagdoll::HasCourtyardFloor(const ACharacter& Character, const FVector& Point)
 {
 	FHitResult Floor;
@@ -306,16 +432,26 @@ void AScapegoatKing::UpdateRoyalPhysics()
 		// Remain down while the body and takeoff area have no standing clearance.
 		RoyalSimEndsAt = Now + .10;
 	}
-	if (RoyalBlendStartedAt >= 0.0)
+	if (RoyalRideBlendStartedAt >= 0.)
 	{
-		const float Age = (Now - RoyalBlendStartedAt) / UScapegoatKingAnimation::RecoveryBlendSeconds;
+		const float Age = (Now - RoyalRideBlendStartedAt) / .23;
 		FTransform Frame;
-		Frame.Blend(RoyalRecoveryStart, RoyalMeshRest, FMath::SmoothStep(0.f, 1.f, Age));
+		Frame.Blend(RoyalRideMeshFrom, RoyalMeshRest, FMath::SmoothStep(0.f, 1.f, Age));
 		GetMesh()->SetRelativeTransform(Frame);
 		if (Age >= 1.f)
 		{
-			RoyalBlendStartedAt = -1.0;
+			RoyalRideBlendStartedAt = -1.;
 		}
+	}
+}
+
+void AScapegoatKing::GroundRecoveryPose()
+{
+	if (!IsRoyalRagdoll() && !bOnScriptedRide)
+	{
+		const UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(GetMesh()->GetAnimInstance());
+		ScapegoatRagdoll::GroundGetUpPose(*this, RoyalMeshRest, Animation ? Animation->GetGroundingWeight() : 0.f,
+			RoyalRecoveryFloorOffset);
 	}
 }
 
@@ -324,6 +460,10 @@ void AScapegoatKing::Landed(const FHitResult& Hit)
 	if (Prototype && !bOnScriptedRide && GetVelocity().Z < -180.f)
 	{
 		Prototype->PresentGroundImpact(*this, Hit.ImpactPoint);
+		if (IsStaggerResistant())
+		{
+			ResumeAfterImpactAt = GetWorld()->GetTimeSeconds() + .22;
+		}
 	}
 	Super::Landed(Hit);
 }
@@ -331,53 +471,57 @@ void AScapegoatKing::Landed(const FHitResult& Hit)
 bool AScapegoatKing::FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback)
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
+	const FTransform Visible = Visual.GetComponentTransform();
 	const FVector Pelvis = Visual.GetSocketLocation(RoyalPelvis);
 	FVector Spot = GetActorLocation();
-	if (bPlayGetUp && !FindRoyalRecoverySpot(Pelvis, Spot))
+	FRotator Yaw = GetActorRotation();
+	const bool bOnFront = Visual.GetSocketQuaternion(RoyalChest).RotateVector(RoyalChestFront).Z < 0.f;
+	const EScapegoatKingAction Action = bOnFront ? EScapegoatKingAction::GetUpFront : EScapegoatKingAction::GetUpBack;
+	UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(Visual.GetAnimInstance());
+	if (bPlayGetUp && !ScapegoatRagdoll::FindGetUpSpot(*this, Animation ? Animation->Actions.FindRef(Action) : nullptr,
+		RoyalMeshRest, RoyalPelvis, RoyalHead, bOnFront, bAllowFallback ? &RoyalStandingAnchor : nullptr, Spot, Yaw))
 	{
-		if (!bAllowFallback)
+		if (bAllowFallback && !bRoyalRecoveryWaiting)
 		{
-			return false;
+			UE_LOG(LogKingdomJam, Display, TEXT("SG-22A recovery deferred while the body and takeoff area are obstructed"));
+			bRoyalRecoveryWaiting = true;
 		}
-		if (!FindRoyalRecoverySpot(RoyalStandingAnchor, Spot))
-		{
-			if (!bRoyalRecoveryWaiting)
-			{
-				UE_LOG(LogKingdomJam, Display, TEXT("SG-22A recovery deferred while the body and takeoff area are obstructed"));
-				bRoyalRecoveryWaiting = true;
-			}
-			return false;
-		}
+		return false;
 	}
-	const FVector ChestFront = Visual.GetSocketQuaternion(RoyalChest).RotateVector(RoyalChestFront);
-	const bool bOnFront = ChestFront.Z < 0.f;
-	const FVector LieAxis = (Visual.GetSocketLocation(RoyalHead) - Pelvis).GetSafeNormal2D();
-	const FVector Facing = bOnFront ? LieAxis : -LieAxis;
-	const FRotator Yaw = Facing.IsNearlyZero() ? GetActorRotation() : Facing.Rotation();
-	const FTransform Visible = Visual.GetComponentTransform();
-	if (bPlayGetUp)
+	if (bPlayGetUp && Animation)
 	{
-		if (UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(Visual.GetAnimInstance()))
-		{
-			Animation->BeginRecovery(bOnFront ? EScapegoatKingAction::GetUpFront : EScapegoatKingAction::GetUpBack, bRoyalComedyRagdoll);
-		}
+		const FTransform MeshWorld = RoyalMeshRest * FTransform(Yaw, Spot);
+		Animation->BeginRecovery(Action, bRoyalComedyRagdoll, &MeshWorld);
 	}
 	Visual.SetSimulatePhysics(false);
 	Visual.SetAllBodiesPhysicsBlendWeight(0.f);
 	Visual.SetCollisionProfileName(RoyalNoCollisionProfile);
-	Visual.SetWorldTransform(Visible, false, nullptr, ETeleportType::TeleportPhysics);
 	if (bPlayGetUp)
 	{
 		SetActorLocationAndRotation(Spot, Yaw, false, nullptr, ETeleportType::TeleportPhysics);
+		Visual.AttachToComponent(PresentationRoot, FAttachmentTransformRules::KeepRelativeTransform);
+		Visual.SetRelativeTransform(RoyalMeshRest);
 	}
-	Visual.AttachToComponent(PresentationRoot, FAttachmentTransformRules::KeepWorldTransform);
-	RoyalRecoveryStart = Visual.GetRelativeTransform();
-	RoyalBlendStartedAt = GetWorld()->GetTimeSeconds();
+	else
+	{
+		// Scripted boarding keeps its existing visual transition if it takes over a ragdoll.
+		Visual.SetWorldTransform(Visible, false, nullptr, ETeleportType::TeleportPhysics);
+		Visual.AttachToComponent(PresentationRoot, FAttachmentTransformRules::KeepWorldTransform);
+		RoyalRideMeshFrom = Visual.GetRelativeTransform();
+		RoyalRideBlendStartedAt = GetWorld()->GetTimeSeconds();
+	}
+	RoyalRecoveryFloorOffset = 0.;
 	RoyalSimEndsAt = -1.0;
-	RoyalWalkLockedUntil = RoyalBlendStartedAt + (bPlayGetUp ? bRoyalComedyRagdoll ? UScapegoatKingAnimation::ComedyRecoverySeconds : .84 : 0.);
+	RoyalWalkLockedUntil = GetWorld()->GetTimeSeconds() + (bPlayGetUp
+		? (bRoyalComedyRagdoll ? UScapegoatKingAnimation::ComedyRecoverySeconds : .84) : 0.);
 	bRoyalComedyRagdoll = false;
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	if (bPlayGetUp && Animation)
+	{
+		Visual.TickAnimation(0.f, false);
+		Visual.RefreshBoneTransforms();
+	}
 	if (bPlayGetUp)
 	{
 		UE_LOG(LogKingdomJam, Display, TEXT("SG-22 recovery %s, clearance offset %.0f cm"),

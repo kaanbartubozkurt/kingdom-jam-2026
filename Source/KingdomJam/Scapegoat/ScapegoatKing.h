@@ -91,9 +91,13 @@ protected:
 
 private:
 	void EnterState(EScapegoatKingState NewState, float Duration);
+	void Face(const FVector& Direction, float DeltaSeconds);
+	void WalkToward(const FVector& Goal, float StopDistance, float DeltaSeconds, float Pace = 1.f);
+	void WatchStation(const FVector& Station, float DeltaSeconds);
 	bool IsMovementBlocked(const FVector& Destination);
 	void PlanDetour();
 	void UpdateRoyalPhysics();
+	void GroundRecoveryPose();
 	bool FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback);
 	bool FindRoyalRecoverySpot(const FVector& Pelvis, FVector& Spot) const;
 
@@ -104,23 +108,30 @@ private:
 	double StateEndsAt = 0.0;
 	double StaggerResistanceEndsAt = 0.0;
 	double NextProgressCheck = 0.0;
+	double ApproachReadyAt = 0.0;
+	double ResumeAfterImpactAt = 0.0;
+	double IdleGlanceEndsAt = 0.0;
+	double NextIdleGlanceAt = 0.0;
+	FVector IdleGlanceDirection = FVector::ZeroVector;
 	double ApproachDelayedUntil = 0.0;
 	double NextApproachDelayAt = 0.0;
 	float DistanceAtLastCheck = 0.f;
+	int32 BlockedAttempts = 0;
 	bool bAdvanceAfterRecovery = false;
 	bool bOnScriptedRide = false;
 	float LaneCenterX = 0.f;
 	FVector LastApproachTarget = FVector::ZeroVector;
 	TArray<FVector, TInlineAllocator<4>> Detour;
 	FTransform RoyalMeshRest = FTransform::Identity;
-	FTransform RoyalRecoveryStart = FTransform::Identity;
+	FTransform RoyalRideMeshFrom = FTransform::Identity;
+	double RoyalRecoveryFloorOffset = 0.;
 	FVector RoyalStandingAnchor = FVector::ZeroVector;
 	FVector RoyalRagdollOrigin = FVector::ZeroVector;
 	FVector RoyalRagdollDirection = FVector::ForwardVector;
 	FVector RoyalChestFront = FVector::ForwardVector;
 	double RoyalSimEndsAt = -1.0;
 	double RoyalSimTimeout = 0.0;
-	double RoyalBlendStartedAt = -1.0;
+	double RoyalRideBlendStartedAt = -1.;
 	double RoyalWalkLockedUntil = 0.0;
 	float RoyalRagdollSpeedScale = 1.f;
 	float RoyalRagdollLiftScale = 1.f;

@@ -126,6 +126,11 @@ void AScapegoatCourtyard::SpawnArena()
 	TArray<AActor*> TableAnchors;
 	for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
 	{
+		if ((!bIntentionalPropLayout && Actor->ActorHasTag(TEXT("SG30BCrate")))
+			|| (bIntentionalPropLayout && Actor->ActorHasTag(TEXT("SG30BReplacedCrate"))))
+		{
+			continue;
+		}
 		if (Actor->ActorHasTag(TEXT("PracticeCrate")))
 		{
 			CrateAnchors.Add(*Actor);
@@ -696,9 +701,21 @@ void AScapegoatCourtyard::UpdateGuards()
 	}
 
 	const bool bPursuing = ShouldPursueKing();
+	const FVector KingLocation = King->GetActorLocation();
 	if (IsValid(Guard) && !IsCharacterDown(*Guard) && !IsGuardWindingUp(*Guard) && !IsGuardDistracted(*Guard))
 	{
-		if (bPursuing)
+		if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(Guard))
+		{
+			if (Skeletal->CanPursueKing(GuardPost, KingLocation, bPursuing))
+			{
+				WalkToKing(*Skeletal);
+			}
+			else
+			{
+				Skeletal->Patrol(GuardPost, FVector::RightVector, Goat, KingLocation);
+			}
+		}
+		else if (bPursuing)
 		{
 			WalkToKing(*Guard);
 		}
@@ -711,7 +728,19 @@ void AScapegoatCourtyard::UpdateGuards()
 	{
 		const FVector Position = PatrolGuard->GetActorLocation();
 		const FVector Flank = Hazards[0]->GetActorLocation() + FVector(0.f, GuardPostDistance, 0.f);
-		if (bPursuing)
+		if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(PatrolGuard))
+		{
+			const FVector Post = IsGuardDemonstration() && !IsChaosDemonstration() ? Flank : PatrolStart;
+			if (Skeletal->CanPursueKing(Post, KingLocation, bPursuing))
+			{
+				WalkToKing(*Skeletal);
+			}
+			else
+			{
+				Skeletal->Patrol(Post, (PatrolTurn - PatrolStart).GetSafeNormal2D(), Goat, KingLocation);
+			}
+		}
+		else if (bPursuing)
 		{
 			WalkToKing(*PatrolGuard);
 		}
@@ -753,8 +782,13 @@ void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
 	const float Distance = Delta.Size2D();
 	const float StopDistance = FMath::Max(Radius * 2.f, GuardReach * 0.67f) + (bRoyalDown ? 8.f : 0.f);
 	FVector Heading = Delta.GetSafeNormal2D();
+	AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(&Attacker);
 	if (Distance <= StopDistance)
 	{
+		if (Skeletal)
+		{
+			Skeletal->FaceBetweenAttacks(Delta);
+		}
 		if (bRoyalDown)
 		{
 			FVector& Velocity = Attacker.GetCharacterMovement()->Velocity;
@@ -788,6 +822,10 @@ void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
 		if (!GetWorld()->SweepTestByChannel(Start, Start + Travel * LookAhead, FQuat::Identity,
 			Capsule->GetCollisionObjectType(), Shape, Query, Responses))
 		{
+			if (Skeletal)
+			{
+				Skeletal->FaceBetweenAttacks(Travel * 100.);
+			}
 			Attacker.AddMovementInput(Travel);
 			return;
 		}
