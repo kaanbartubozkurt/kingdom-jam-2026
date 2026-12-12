@@ -143,6 +143,7 @@ void AScapegoatFullGame::TickOpening(double Elapsed)
 	if (!bOpeningImpact && Elapsed >= OpeningImpactAt)
 	{
 		bOpeningImpact = true;
+		PresentBondVfx();
 		King->PresentRoyalAction(EScapegoatKingAction::LightHit);
 		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Damage);
 		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, .7f);
@@ -163,6 +164,7 @@ void AScapegoatFullGame::SkipOpening()
 	{
 		return;
 	}
+	StopFestivalVfx();
 	const bool bHadScene = IsValid(StoryCamera);
 	if (bHadScene)
 	{

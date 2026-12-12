@@ -1,5 +1,6 @@
 #include "ScapegoatCourtyard.h"
 #include "ScapegoatGuard.h"
+#include "ScapegoatFestivalVfx.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -162,7 +163,7 @@ void AScapegoatCourtyard::SpawnArena()
 		EnablePropContacts(*King);
 	}
 
-	if (ConeMesh)
+	if (ConeMesh && !HasFestivalVfx(EScapegoatVfx::FireSmoke))
 	{
 		for (const FVector& Offset : { FVector(-98.f, -80.f, 0.f), FVector(79.f, -94.f, 0.f),
 			FVector(-50.f, 105.f, 0.f), FVector(101.f, 57.f, 0.f), FVector(0.f, 0.f, 0.f) })
@@ -366,7 +367,7 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	const bool bComedyChain = bComedyPhysics && &Target != Goat && (bChain || Motion.StruckActors.Num() > 1)
 		&& !IsCharacterBraced(Target) && Target.GetCharacterMovement()->IsMovingOnGround();
 	PresentBurst(bComedyChain ? EScapegoatBurst::Chain : ApproachSpeed >= 575.f ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
-		Body->GetComponentLocation() + Toward * 22., Toward);
+		Body->GetComponentLocation() + Toward * 22., Toward, Target.ActorHasTag(TEXT("ScapegoatGuard")));
 	const auto PlayPropContact = [&]()
 	{
 		if (RoundAudio->IsFestivalAudioEnabled() && ApproachSpeed >= 575.f && IsWoodenAudioProp(*Body->GetOwner()))

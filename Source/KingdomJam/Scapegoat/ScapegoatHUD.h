@@ -72,7 +72,7 @@ private:
 	void DrawFestivalHint(const class AScapegoatFullGame& Festival, float Scale);
 	void DrawStoryFrame(const class AScapegoatFullGame& Festival, const AActor& Goat, float Scale);
 	void DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage, const FLinearColor& Color,
-		float Scale, bool bPreview = false);
+		float Scale, bool bWorldEffect, bool bPreview = false);
 	void DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Scale);
 	void DrawSoftParticle(const FVector& Position, float Radius, const FLinearColor& Tint);
 	void DrawCatapultEffects(const class AScapegoatFullGame& Full, float Scale);

@@ -15,6 +15,7 @@
 #include "KingdomJamCharacter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatFestivalVfx.h"
 #include "ScapegoatFullGame.h"
 #include "ScapegoatGoatAnimation.h"
 #include "ScapegoatHUD.h"
@@ -41,6 +42,7 @@ AScapegoatGameMode::AScapegoatGameMode()
 	HUDClass = AScapegoatHUD::StaticClass();
 	KingClass = AScapegoatKing::StaticClass();
 	RoundAudio = CreateDefaultSubobject<UScapegoatAudio>(TEXT("RoundAudio"));
+	FestivalVfx = CreateDefaultSubobject<UScapegoatFestivalVfx>(TEXT("FestivalVfx"));
 
 	static ConstructorHelpers::FClassFinder<AKingdomJamCharacter> Player(
 		TEXT("/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter"));
@@ -677,7 +679,7 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 		HitActors.Add(Target);
 		const bool bStrongHit = bFocusedCharacter ? bFullImpact : bFastApproach && (bFullImpact || bGuardHit);
 		PresentBurst(bStrongHit ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
-			Hit.ImpactPoint + Hit.ImpactNormal * 4., Direction);
+			Hit.ImpactPoint + Hit.ImpactNormal * 4., Direction, bGuardHit);
 		bStrongKingHit |= bStrongHit && Character == King.Get();
 		if (bGuardHit && !bArmorImpact)
 		{
@@ -877,6 +879,7 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 	UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT bond transferred %.0f; goat health %.0f"), Actual, Goat->ScapegoatHealth);
 	LastBondTransferAt = GetWorld()->GetTimeSeconds();
 	LastBondDamage = Actual;
+	PresentBondVfx();
 	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.95f);
 	const float PainPitch = FMath::GetMappedRangeValueClamped(FVector2f(0.f, 1.f), FVector2f(.89f, 1.02f), GetHealthFraction());
 	RoundAudio->PlayEffect(EScapegoatCue::GoatPain, 0.90f, PainPitch);
@@ -924,7 +927,29 @@ double AScapegoatGameMode::GetFeedbackAge() const
 	return GetWorld()->GetTimeSeconds() - (FeedbackEndsAt - FeedbackDuration);
 }
 
-void AScapegoatGameMode::PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction)
+void AScapegoatGameMode::PresentBondVfx()
+{
+	bWorldBondEffect = FestivalVfx->PlayBond(King->GetActorLocation() + FVector(0, 0, 48),
+		Goat->GetActorLocation() + FVector(0, 0, 24), BondColor);
+}
+
+bool AScapegoatGameMode::PlayFestivalVfx(EScapegoatVfx Effect, const FVector& Origin, float SizeMultiplier)
+{
+	return FestivalVfx->Play(Effect, Origin, SizeMultiplier);
+}
+
+bool AScapegoatGameMode::HasFestivalVfx(EScapegoatVfx Effect) const
+{
+	return FestivalVfx->HasEffect(Effect);
+}
+
+void AScapegoatGameMode::StopFestivalVfx()
+{
+	FestivalVfx->Stop();
+	bWorldBondEffect = false;
+}
+
+void AScapegoatGameMode::PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction, bool bArmor)
 {
 	if (RoundState != EScapegoatRound::Playing)
 	{
@@ -935,7 +960,35 @@ void AScapegoatGameMode::PresentBurst(EScapegoatBurst Kind, const FVector& Origi
 	{
 		FeedbackBursts.RemoveAt(0, 1, EAllowShrinking::No);
 	}
-	FeedbackBursts.Add({Origin, Direction.GetSafeNormal2D(), GetWorld()->GetTimeSeconds(), Kind});
+	EScapegoatVfx Effect = EScapegoatVfx::LightImpact;
+	switch (Kind)
+	{
+	case EScapegoatBurst::Heavy:
+	case EScapegoatBurst::Chain:
+		Effect = EScapegoatVfx::HeavyImpact;
+		break;
+	case EScapegoatBurst::Fall:
+		Effect = EScapegoatVfx::GroundDust;
+		break;
+	case EScapegoatBurst::Fire:
+		Effect = EScapegoatVfx::FireSmoke;
+		break;
+	case EScapegoatBurst::Quench:
+		PlayFestivalVfx(EScapegoatVfx::WaterSplash, Origin);
+		Effect = EScapegoatVfx::ExtinguishSteam;
+		break;
+	case EScapegoatBurst::Light:
+		break;
+	}
+	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(this);
+	const bool bComedyAccent = Courtyard && Courtyard->UsesComedyPhysics()
+		&& (Kind == EScapegoatBurst::Heavy || Kind == EScapegoatBurst::Chain || Kind == EScapegoatBurst::Fall);
+	const bool bWorldEffect = PlayFestivalVfx(Effect, Origin, bComedyAccent ? 1.28f : 1.f);
+	if (bArmor)
+	{
+		PlayFestivalVfx(EScapegoatVfx::ArmorSparks, Origin);
+	}
+	FeedbackBursts.Add({Origin, Direction.GetSafeNormal2D(), GetWorld()->GetTimeSeconds(), Kind, bWorldEffect});
 }
 
 void AScapegoatGameMode::PresentGroundImpact(const AActor& Character, const FVector& BodyPoint)
@@ -965,6 +1018,7 @@ void AScapegoatGameMode::PresentSpearLanding(const FVector& Point)
 {
 	if (RoundState == EScapegoatRound::Playing)
 	{
+		PlayFestivalVfx(EScapegoatVfx::ArmorSparks, Point, .64f);
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::SpearClatter, Point, .63f);
 	}
 }
@@ -1027,6 +1081,7 @@ void AScapegoatGameMode::TravelFromRound(FName Map, const FString& Options)
 	}
 	RoundState = EScapegoatRound::Restarting;
 	RoundAudio->StopRound();
+	StopFestivalVfx();
 	LastBondTransferAt = -1.0;
 	if (UGameplayStatics::IsGamePaused(this))
 	{

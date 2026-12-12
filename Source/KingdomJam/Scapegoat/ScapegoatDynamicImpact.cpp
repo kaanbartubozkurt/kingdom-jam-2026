@@ -330,7 +330,8 @@ bool AScapegoatCourtyard::ResolveGuardRelay(ACharacter& Source, ACharacter& Rece
 	bool bInterrupted = false;
 	const float RelayPower = Closing * 0.72f;
 	ResolveDynamicHit(Receiver, Direction, RelayPower, RelayPower, &Source, true, false, bInterrupted);
-	PresentBurst(bComedyPhysics ? EScapegoatBurst::Chain : EScapegoatBurst::Heavy, Receiver.GetActorLocation() - Direction * 33., Direction);
+	PresentBurst(bComedyPhysics ? EScapegoatBurst::Chain : EScapegoatBurst::Heavy,
+		Receiver.GetActorLocation() - Direction * 33., Direction, true);
 	Source.GetCharacterMovement()->Velocity *= FVector(0.64f, 0.64f, 1.f);
 	ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), DynamicRelayColor);
 	RoundAudio->PlayEffect(EScapegoatCue::PropCrash, 0.72f, 0.89f);

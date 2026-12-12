@@ -41,7 +41,7 @@ bool UScapegoatImpactShake::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOu
 }
 
 void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage,
-	const FLinearColor& Color, float Scale, bool bPreview)
+	const FLinearColor& Color, float Scale, bool bWorldEffect, bool bPreview)
 {
 	const FVector Source = Project(King.GetActorLocation() + FVector(0.f, 0.f, 48.f), false);
 	const FVector Target = Project(Goat.GetActorLocation() + FVector(0.f, 0.f, 24.f), false);
@@ -76,52 +76,55 @@ void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, flo
 	};
 
 	const float Fade = 1.f - FMath::SmoothStep(0.48f, 1.f, Progress);
-	const float Pulse = FMath::Clamp(Progress * 4.5f, 0.f, 1.f);
-	const FLinearColor Glow = Color.CopyWithNewOpacity(.60f * Fade);
 	const FLinearColor Core = FMath::Lerp(Color, FLinearColor::White, 0.70f).CopyWithNewOpacity(Fade);
-	FVector2D Previous = Start;
-	for (int32 Segment = 1; Segment <= 14; ++Segment)
+	if (!bWorldEffect || Source.Z <= 0.f)
 	{
-		const float T = Segment / 14.f;
-		const FVector2D Next = Arc(T);
-		const float Charge = FMath::Max(0.f, 1.f - FMath::Abs(Pulse - T) * 5.f);
-		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Glow, (4.f + Charge * 7.f) * Scale);
-		DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Core.CopyWithNewOpacity(Fade * (.36f + .64f * Charge)),
-			(1.5f + Charge * 2.f) * Scale);
-		Previous = Next;
-	}
-	Previous = Arc(Pulse);
-	const FVector2D Direction = (Arc(Pulse) - Arc(FMath::Max(0.f, Pulse - 0.07f))).GetSafeNormal();
-	const FVector2D Wing(-Direction.Y, Direction.X);
-	for (float WingSide : { -1.f, 1.f })
-	{
-		const FVector2D Tip = Previous + Direction * (8.0 * Scale);
-		const FVector2D Tail = Previous + (Wing * WingSide - Direction) * (11.0 * Scale);
-		DrawLine(Tail.X, Tail.Y, Tip.X, Tip.Y, Core, 3.f * Scale);
-	}
-
-	// The receipt appears with the health change. The travelling pulse shows its direction.
-	for (int32 Ring = 0; Ring < 2; ++Ring)
-	{
-		const float Expansion = FMath::Clamp(Progress * (1.5f + .35f * Ring), 0.f, 1.f);
-		const float Radius = (13.f + 10.f * Ring + Expansion * 36.f) * Scale;
-		const FLinearColor Tint = Color.CopyWithNewOpacity(Fade * (1.f - Expansion) * .85f);
-		FVector2D A = End + FVector2D(Radius, 0.f);
-		for (int32 Segment = 1; Segment <= 16; ++Segment)
+		const float Pulse = FMath::Clamp(Progress * 4.5f, 0.f, 1.f);
+		const FLinearColor Glow = Color.CopyWithNewOpacity(.60f * Fade);
+		FVector2D Previous = Start;
+		for (int32 Segment = 1; Segment <= 14; ++Segment)
 		{
-			const float Angle = Segment * (2.f * PI / 16.f);
-			const FVector2D B = End + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle) * .73f) * Radius;
-			DrawLine(A.X, A.Y, B.X, B.Y, Tint, 2.f * Scale);
-			A = B;
+			const float T = Segment / 14.f;
+			const FVector2D Next = Arc(T);
+			const float Charge = FMath::Max(0.f, 1.f - FMath::Abs(Pulse - T) * 5.f);
+			DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Glow, (4.f + Charge * 7.f) * Scale);
+			DrawLine(Previous.X, Previous.Y, Next.X, Next.Y, Core.CopyWithNewOpacity(Fade * (.36f + .64f * Charge)),
+				(1.5f + Charge * 2.f) * Scale);
+			Previous = Next;
 		}
-	}
-
-	for (float Offset : { 0.035f, 0.20f, 0.35f })
-	{
-		if (Pulse > Offset)
+		Previous = Arc(Pulse);
+		const FVector2D Direction = (Arc(Pulse) - Arc(FMath::Max(0.f, Pulse - 0.07f))).GetSafeNormal();
+		const FVector2D Wing(-Direction.Y, Direction.X);
+		for (float WingSide : { -1.f, 1.f })
 		{
-			const FVector2D Spark = Arc(Pulse - Offset);
-			DrawRect(Core, Spark.X - 3.f * Scale, Spark.Y - 3.f * Scale, 6.f * Scale, 6.f * Scale);
+			const FVector2D Tip = Previous + Direction * (8.0 * Scale);
+			const FVector2D Tail = Previous + (Wing * WingSide - Direction) * (11.0 * Scale);
+			DrawLine(Tail.X, Tail.Y, Tip.X, Tip.Y, Core, 3.f * Scale);
+		}
+
+		// The receipt appears with the health change. The travelling pulse shows its direction.
+		for (int32 Ring = 0; Ring < 2; ++Ring)
+		{
+			const float Expansion = FMath::Clamp(Progress * (1.5f + .35f * Ring), 0.f, 1.f);
+			const float Radius = (13.f + 10.f * Ring + Expansion * 36.f) * Scale;
+			const FLinearColor Tint = Color.CopyWithNewOpacity(Fade * (1.f - Expansion) * .85f);
+			FVector2D A = End + FVector2D(Radius, 0.f);
+			for (int32 Segment = 1; Segment <= 16; ++Segment)
+			{
+				const float Angle = Segment * (2.f * PI / 16.f);
+				const FVector2D B = End + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle) * .73f) * Radius;
+				DrawLine(A.X, A.Y, B.X, B.Y, Tint, 2.f * Scale);
+				A = B;
+			}
+		}
+
+		for (float Offset : { 0.035f, 0.20f, 0.35f })
+		{
+			if (Pulse > Offset)
+			{
+				const FVector2D Spark = Arc(Pulse - Offset);
+				DrawRect(Core, Spark.X - 3.f * Scale, Spark.Y - 3.f * Scale, 6.f * Scale, 6.f * Scale);
+			}
 		}
 	}
 
@@ -170,7 +173,7 @@ void AScapegoatHUD::DrawStoryFrame(const AScapegoatFullGame& Festival, const AAc
 		const AScapegoatKing* King = Festival.GetKing();
 		if (IsValid(King) && Festival.GetOpeningBond(Progress, Color))
 		{
-			DrawBondTransfer(*King, Goat, Progress, 0.f, Color, S, true);
+			DrawBondTransfer(*King, Goat, Progress, 0.f, Color, S, Festival.HasWorldBondEffect(), true);
 		}
 		const TCHAR* Line = Age < 3.1 ? TEXT("The king is immortal.")
 			: Age < 6.7 ? TEXT("His wounds pass to you.")
@@ -226,6 +229,10 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 	const FCollisionQueryParams Sight(SCENE_QUERY_STAT(ScapegoatFeedbackSight), false, &Mode);
 	for (const FScapegoatFeedbackBurst& Burst : Mode.GetFeedbackBursts())
 	{
+		if (Burst.bWorldEffect)
+		{
+			continue;
+		}
 		const bool bFire = Burst.Kind == EScapegoatBurst::Fire;
 		const bool bQuench = Burst.Kind == EScapegoatBurst::Quench;
 		const bool bFall = Burst.Kind == EScapegoatBurst::Fall;
@@ -575,7 +582,7 @@ void AScapegoatHUD::DrawHUD()
 	const bool bShowingBond = IsValid(King) && Prototype->GetBondVisual(BondProgress, BondColor);
 	if (bShowingBond)
 	{
-		DrawBondTransfer(*King, *Goat, BondProgress, Prototype->GetLastBondDamage(), BondColor, S);
+		DrawBondTransfer(*King, *Goat, BondProgress, Prototype->GetLastBondDamage(), BondColor, S, Prototype->HasWorldBondEffect());
 	}
 
 	if (Prototype->GetRoundState() != EScapegoatRound::Playing)

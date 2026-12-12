@@ -12,6 +12,8 @@ class AStaticMeshActor;
 class UMaterialInterface;
 class USceneComponent;
 class UScapegoatAudio;
+class UScapegoatFestivalVfx;
+enum class EScapegoatVfx : uint8;
 class UScapegoatImpactShake;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -33,6 +35,7 @@ struct FScapegoatFeedbackBurst
 	FVector Direction;
 	double StartedAt;
 	EScapegoatBurst Kind;
+	bool bWorldEffect = false;
 };
 
 UENUM(BlueprintType)
@@ -90,7 +93,7 @@ public:
 	void RestartRound();
 	void LeaveForMainMenu();
 	void TryBleat();
-	void PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction = FVector::ZeroVector);
+	void PresentBurst(EScapegoatBurst Kind, const FVector& Origin, const FVector& Direction = FVector::ZeroVector, bool bArmor = false);
 	void PresentGroundImpact(const AActor& Character, const FVector& BodyPoint);
 	void PresentSpearLanding(const FVector& Point);
 	TConstArrayView<FScapegoatFeedbackBurst> GetFeedbackBursts() const { return FeedbackBursts; }
@@ -143,6 +146,7 @@ public:
 	float GetImpactFlash() const;
 	bool WasLastImpactStrong() const { return bLastImpactStrong; }
 	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
+	bool HasWorldBondEffect() const { return bWorldBondEffect; }
 	float GetLastBondDamage() const { return LastBondDamage; }
 	FVector GetHazardLocation() const;
 	virtual const TCHAR* GetHazardName() const;
@@ -245,6 +249,10 @@ protected:
 	virtual FTransform GetGoatStart() const;
 	virtual void UpdateGuards();
 	virtual void FireHazard(AScapegoatKing& Target);
+	void PresentBondVfx();
+	bool PlayFestivalVfx(EScapegoatVfx Effect, const FVector& Origin, float SizeMultiplier = 1.f);
+	bool HasFestivalVfx(EScapegoatVfx Effect) const;
+	void StopFestivalVfx();
 	virtual void ApplyBondRecoil(const FVector& Direction) {}
 	virtual void AdvanceHazard();
 	virtual void OnKingPhaseChanged();
@@ -354,6 +362,10 @@ private:
 	double FeedbackEndsAt = 0.0;
 	double LastImpactAt = -1.0;
 	bool bLastImpactStrong = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UScapegoatFestivalVfx> FestivalVfx;
+
+	bool bWorldBondEffect = false;
 	double LastBondTransferAt = -1.0;
 	float LastBondDamage = 0.f;
 	FString Feedback;

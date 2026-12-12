@@ -21,7 +21,7 @@ public class KingdomJam : ModuleRules
 			"Slate"
 		});
 
-		PrivateDependencyModuleNames.Add("SlateCore");
+		PrivateDependencyModuleNames.AddRange(new[] { "SlateCore", "Niagara" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] {

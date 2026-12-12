@@ -10,6 +10,7 @@
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatFestivalVfx.h"
 #include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
 #include "ScapegoatKingAnimation.h"
@@ -590,6 +591,7 @@ void AScapegoatFullGame::ResolveLanding()
 		GetElapsed(), AimNames[Aim], bSafe ? TEXT("SAFE") : TEXT("UNSAFE"), bSafe ? 0.f : UnsafeLandingDamage);
 	if (bSafe)
 	{
+		PlayFestivalVfx(EScapegoatVfx::RoyalConfetti, LandingAnchors[Aim] + FVector(0, 0, 55));
 		RoundAudio->PlayFestivalEffect(EScapegoatCue::HayLanding, 0.88f);
 		RoundAudio->PlayCrowdReaction(1.f);
 		ShowFeedback(bFestivalSabotage ? TEXT("ROYAL HAY DELIVERY") : TEXT("SAFE IN THE HAY"), FinaleMint);
