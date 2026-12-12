@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "ScapegoatFullGame.h"
 
 const FName UScapegoatGoatAnimation::ActionSlot(TEXT("GoatAction"));
 
@@ -29,7 +30,19 @@ void UScapegoatGoatAnimation::NativeUpdateAnimation(float DeltaSeconds)
 	const float RunToSprint = FMath::GetMappedRangeValueClamped(FVector2f(525.f, 740.f), FVector2f(0.f, 1.f), Speed);
 	GroundGait = IdleToWalk + WalkToRun + RunToSprint;
 	const float ReferenceSpeed = FMath::Lerp(FMath::Lerp(100.f, 500.f, WalkToRun), 760.f, RunToSprint);
-	StrideRate = FMath::Lerp(1.f, FMath::Clamp(Speed / ReferenceSpeed, 0.4f, 1.8f), IdleToWalk);
+	float IdleRate = 1.f;
+	if (!Character->GetCharacterMovement()->IsFalling())
+	{
+		if (const AScapegoatFullGame* Festival = GetWorld()->GetAuthGameMode<AScapegoatFullGame>();
+			Festival && Festival->UsesPlayerExperience())
+		{
+			// Speed up the existing idle breathing. Walking, sprinting and the action slot keep their rates.
+			const EScapegoatGoatCondition Condition = Festival->GetGoatCondition();
+			IdleRate = Condition == EScapegoatGoatCondition::Critical ? 1.60f
+				: Condition == EScapegoatGoatCondition::Bruised ? 1.25f : 1.f;
+		}
+	}
+	StrideRate = FMath::Lerp(IdleRate, FMath::Clamp(Speed / ReferenceSpeed, 0.4f, 1.8f), IdleToWalk);
 
 	if (ActiveAction == EScapegoatGoatAction::Jump && ActiveMontage && Montage_IsActive(ActiveMontage))
 	{

@@ -7,12 +7,15 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "KingdomJam.h"
 #include "Scapegoat/ScapegoatGameMode.h"
 #include "Scapegoat/ScapegoatGoatAnimation.h"
+#include "Scapegoat/ScapegoatFullGame.h"
+#include "Scapegoat/ScapegoatHUD.h"
 
 namespace
 {
@@ -83,10 +86,31 @@ void AKingdomJamCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, Prototype, &AScapegoatGameMode::TryHeadbutt);
 		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, Prototype, &AScapegoatGameMode::RestartRound);
 		PlayerInputComponent->BindKey(EKeys::Q, IE_Pressed, Prototype, &AScapegoatGameMode::TryBleat);
+		if (const AScapegoatFullGame* Festival = Cast<AScapegoatFullGame>(Prototype);
+			Festival && Festival->UsesPlayerExperience())
+		{
+			PlayerInputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AKingdomJamCharacter::PauseScapegoat);
+		}
 		if (Prototype->UsesSpatialDemonstrations())
 		{
 			PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Pressed, this, &AKingdomJamCharacter::StartSprint);
 			PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Released, this, &AKingdomJamCharacter::StopSprint);
+		}
+	}
+}
+
+void AKingdomJamCharacter::PauseScapegoat()
+{
+	if (APlayerController* Player = Cast<APlayerController>(GetController()))
+	{
+		if (AScapegoatHUD* HUD = Player->GetHUD<AScapegoatHUD>())
+		{
+			HUD->PauseFestival();
+			if (Player->IsPaused())
+			{
+				StopSprint();
+				StopJumping();
+			}
 		}
 	}
 }

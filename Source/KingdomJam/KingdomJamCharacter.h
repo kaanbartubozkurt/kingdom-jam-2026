@@ -40,6 +40,7 @@ class AKingdomJamCharacter : public ACharacter
 
 	void StartSprint();
 	void StopSprint();
+	void PauseScapegoat();
 
 	float WalkSpeedBeforeSprint = 0.f;
 	float AccelerationBeforeSprint = 0.f;

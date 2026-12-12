@@ -2,8 +2,31 @@
 
 #include "CoreMinimal.h"
 #include "Camera/CameraModifier.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "ScapegoatHUD.generated.h"
+
+class SWidget;
+
+UCLASS()
+class AScapegoatMenuMode : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	AScapegoatMenuMode();
+	static FName GetMenuMap();
+};
+
+enum class EScapegoatScreen : uint8
+{
+	None,
+	Main,
+	Controls,
+	Paused,
+	Victory,
+	Defeat
+};
 
 UCLASS()
 class AScapegoatHUD : public AHUD
@@ -12,10 +35,20 @@ class AScapegoatHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void PauseFestival();
 
 private:
+	void ShowScreen(EScapegoatScreen Screen);
+	void ResumeFestival();
+	void RemoveScreen();
+	void DrawFestivalStatus(const class AScapegoatFullGame& Festival, float Scale);
+	void DrawFestivalHint(const class AScapegoatFullGame& Festival, float Scale);
 	void DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage, const FLinearColor& Color, float Scale);
 	void DrawCatapultEffects(const class AScapegoatFullGame& Full, float Scale);
+
+	TSharedPtr<SWidget> ScreenWidget;
+	EScapegoatScreen ActiveScreen = EScapegoatScreen::None;
 };
 
 UCLASS()

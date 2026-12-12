@@ -11,6 +11,14 @@
 #include "ScapegoatKing.h"
 #include "ScapegoatPlayground.h"
 
+namespace
+{
+	const FLinearColor FestivalPanel(0.047f, 0.027f, 0.025f, 0.94f);
+	const FLinearColor FestivalGold(1.f, 0.73f, 0.36f);
+	const FLinearColor FestivalCream(1.f, 0.94f, 0.81f);
+	const FLinearColor FestivalRed(1.f, 0.36f, 0.26f);
+}
+
 void UScapegoatImpactShake::Play(float Degrees, float Seconds)
 {
 	Amplitude = Degrees;
@@ -168,9 +176,168 @@ void AScapegoatHUD::DrawCatapultEffects(const AScapegoatFullGame& Full, float Sc
 	}
 }
 
+void AScapegoatHUD::DrawFestivalStatus(const AScapegoatFullGame& Festival, float S)
+{
+	const float X = 24.f * S;
+	const float Y = X;
+	const float Health = FMath::Clamp(Festival.GetHealthFraction(), 0.f, 1.f);
+	const EScapegoatGoatCondition Condition = Festival.GetGoatCondition();
+	const FLinearColor HealthColor = Condition == EScapegoatGoatCondition::Critical ? FestivalRed
+		: Condition == EScapegoatGoatCondition::Bruised ? FestivalGold : FLinearColor(0.68f, 0.85f, 0.42f);
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* LargeFont = GEngine->GetLargeFont();
+	const FString Percent = FString::Printf(TEXT("%d%%"), FMath::CeilToInt(Health * 100.f));
+
+	DrawRect(FestivalPanel, X, Y, 244.f * S, 83.f * S);
+	DrawRect(HealthColor, X, Y, 244.f * S, 2.f * S);
+	DrawText(TEXT("GOAT HEALTH"), FestivalCream, X + 13.f * S, Y + 12.f * S, Font, 0.92f * S);
+	DrawText(Percent, HealthColor, X + 13.f * S, Y + 29.f * S, Font, 1.6f * S);
+	const TCHAR* ConditionText = Condition == EScapegoatGoatCondition::Critical ? TEXT("Exhausted")
+		: Condition == EScapegoatGoatCondition::Bruised ? TEXT("Bruised") : TEXT("");
+	DrawText(ConditionText, HealthColor, X + 125.f * S, Y + 40.f * S, Font, 0.9f * S);
+	DrawRect(FLinearColor(0.22f, 0.12f, 0.10f), X + 13.f * S, Y + 61.f * S, 218.f * S, 10.f * S);
+	DrawRect(HealthColor, X + 13.f * S, Y + 61.f * S, 218.f * S * Health, 10.f * S);
+
+	const float Right = Canvas->ClipX - X - 238.f * S;
+	const int32 Day = Festival.GetFestivalDay();
+	const int32 Seconds = FMath::CeilToInt(Festival.GetTimeRemaining());
+	DrawRect(FestivalPanel, Right, Y, 238.f * S, 83.f * S);
+	DrawRect(FestivalGold, Right, Y, 238.f * S, 2.f * S);
+	DrawText(FString::Printf(TEXT("DAY %d  /  5"), Day), FestivalGold,
+		Right + 13.f * S, Y + 12.f * S, Font, 0.92f * S);
+	DrawText(FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60), Seconds <= 10 ? FestivalRed : FestivalCream,
+		Right + 176.f * S, Y + 12.f * S, Font, 1.10f * S);
+	DrawText(Festival.GetFestivalEventTitle().ToString(), FestivalCream,
+		Right + 13.f * S, Y + 31.f * S, Font, 1.12f * S);
+	for (int32 Index = 1; Index <= 5; ++Index)
+	{
+		const FLinearColor Tint = Index == Day ? FestivalGold : Index < Day
+			? FLinearColor(0.59f, 0.39f, 0.19f) : FLinearColor(0.25f, 0.16f, 0.13f);
+		DrawRect(Tint, Right + (13.f + 43.f * (Index - 1)) * S, Y + 63.f * S, 39.f * S, 5.f * S);
+	}
+
+	if (Day > 1 && Festival.GetFestivalTransitionRemaining() > 0.f)
+	{
+		const FString Title = Festival.GetFestivalEventTitle().ToString();
+		const float Center = Canvas->ClipX * 0.5f;
+		float Width = 0.f;
+		float Height = 0.f;
+		GetTextSize(Title, Width, Height, LargeFont, S);
+		const float Left = Center - Width * 0.5f - 28.f * S;
+		DrawRect(FestivalPanel, Left, 87.f * S, Width + 56.f * S, 42.f * S);
+		DrawRect(FestivalGold, Left, 87.f * S, Width + 56.f * S, 2.f * S);
+		DrawText(Title, FestivalCream, Center - Width * 0.5f, 93.f * S, LargeFont, S);
+	}
+}
+
+void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S)
+{
+	const double DayTime = Festival.GetDayElapsed();
+	const TCHAR* Key = nullptr;
+	const TCHAR* Hint = nullptr;
+	FString Cooldown;
+	switch (Festival.GetFestivalDay())
+	{
+	case 1:
+		if (DayTime < 5.2)
+		{
+			Key = TEXT("THE BOND");
+			Hint = TEXT("The king is immortal. Every wound he takes passes to you.");
+		}
+		else if (DayTime < 9.5)
+		{
+			Key = TEXT("WASD  +  LEFT SHIFT");
+			Hint = TEXT("Move around the courtyard. Hold Shift to sprint.");
+		}
+		else if (DayTime < 15.0)
+		{
+			Key = TEXT("LEFT MOUSE");
+			Hint = Festival.WasCeremonySpoiled() ? TEXT("A running headbutt hits harder.")
+				: TEXT("Sprint into a headbutt to scatter the royal toast.");
+		}
+		else
+		{
+			Key = TEXT("Q");
+			Hint = TEXT("Try a bleat. Use it near guards to distract them.");
+		}
+		break;
+	case 2:
+	case 4:
+		if (DayTime < 6.0)
+		{
+			Key = TEXT("LEFT MOUSE  /  Q");
+			Hint = Festival.GetFestivalDay() == 2 ? TEXT("Interrupt the guard, or shove a prop into his path.")
+				: TEXT("Guards and fire can strike together. Watch both warnings.");
+		}
+		else if (const AScapegoatKing* King = Festival.GetKing(); King && GetOwningPawn()
+			&& King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
+		{
+			for (const ACharacter* Guard : { Festival.GetGuard(), Festival.GetSecondGuard() })
+			{
+				if (IsValid(Guard) && Festival.IsGuardWindingUp(*Guard) && !Festival.IsGuardStrikeBlocked(*Guard)
+					&& FVector::DistSquared2D(Guard->GetActorLocation(), GetOwningPawn()->GetActorLocation()) < FMath::Square(600.f))
+				{
+					const double Remaining = Festival.GetTacticalBleatCooldownRemaining();
+					Key = Remaining > 0.0 ? TEXT("LEFT MOUSE") : TEXT("LEFT MOUSE  /  Q");
+					Cooldown = Remaining > 0.0 ? FString::Printf(TEXT("Headbutt the guard. Bleat ready in %ds."), FMath::CeilToInt(Remaining))
+						: TEXT("Headbutt or bleat to interrupt the guard.");
+					Hint = *Cooldown;
+					break;
+				}
+			}
+		}
+		break;
+	case 3:
+		if (!Festival.IsFireDoused() && (DayTime < 7.0 || Festival.IsFireWindingUp()))
+		{
+			Key = TEXT("LEFT MOUSE");
+			Hint = TEXT("Headbutt the blue water barrel into the brazier.");
+		}
+		break;
+	case 5:
+		if (Festival.GetFinaleStage() == EScapegoatFinaleStage::Aiming)
+		{
+			Key = TEXT("LEFT MOUSE");
+			Hint = TEXT("Headbutt a lever to aim the king at the hay.");
+		}
+		else if (Festival.GetFinaleStage() == EScapegoatFinaleStage::Ending && !Festival.HasFinalHeadbutt())
+		{
+			Key = TEXT("LEFT MOUSE");
+			Hint = TEXT("Give the king one last headbutt.");
+		}
+		break;
+	}
+	if (!Hint)
+	{
+		return;
+	}
+
+	UFont* Font = GEngine->GetMediumFont();
+	float TextWidth = 0.f, KeyWidth = 0.f, Height = 0.f;
+	GetTextSize(Hint, TextWidth, Height, Font, 0.98f * S);
+	GetTextSize(Key, KeyWidth, Height, Font, 0.84f * S);
+	const float Width = TextWidth + KeyWidth + 55.f * S;
+	const float Left = (Canvas->ClipX - Width) * 0.5f;
+	const float Top = Canvas->ClipY - 61.f * S;
+	DrawRect(FestivalPanel, Left, Top, Width, 38.f * S);
+	DrawRect(FestivalGold, Left, Top, 2.f * S, 38.f * S);
+	DrawRect(FLinearColor(0.23f, 0.14f, 0.10f), Left + 10.f * S, Top + 7.f * S, KeyWidth + 18.f * S, 24.f * S);
+	DrawText(Key, FestivalGold, Left + 19.f * S, Top + 10.f * S, Font, 0.84f * S);
+	DrawText(Hint, FestivalCream, Left + KeyWidth + 40.f * S, Top + 9.f * S, Font, 0.98f * S);
+}
+
 void AScapegoatHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	if (GetWorld()->GetAuthGameMode<AScapegoatMenuMode>())
+	{
+		if (ActiveScreen == EScapegoatScreen::None)
+		{
+			ShowScreen(EScapegoatScreen::Main);
+		}
+		return;
+	}
+
 	const AScapegoatGameMode* Prototype = GetWorld()->GetAuthGameMode<AScapegoatGameMode>();
 	const AKingdomJamCharacter* Goat = Cast<AKingdomJamCharacter>(GetOwningPawn());
 	if (!Canvas || !Prototype || !Goat)
@@ -178,7 +345,9 @@ void AScapegoatHUD::DrawHUD()
 		return;
 	}
 
-	const FLinearColor Panel(0.016f, 0.023f, 0.034f, 0.91f);
+	const AScapegoatFullGame* Full = Cast<AScapegoatFullGame>(Prototype);
+	const bool bCandidate = Full && Full->UsesPlayerExperience();
+	const FLinearColor Panel = bCandidate ? FestivalPanel : FLinearColor(0.016f, 0.023f, 0.034f, 0.91f);
 	const FLinearColor Cream(1.f, 0.95f, 0.85f);
 	const FLinearColor Muted(0.67f, 0.75f, 0.83f);
 	const FLinearColor Gold(1.f, 0.74f, 0.24f);
@@ -187,14 +356,14 @@ void AScapegoatHUD::DrawHUD()
 	const FLinearColor Violet(0.88f, 0.63f, 1.f);
 	const bool bCourtyard = Prototype->UsesSpatialDemonstrations();
 	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(Prototype);
-	const AScapegoatFullGame* Full = Cast<AScapegoatFullGame>(Prototype);
 	const AScapegoatPlayground* Playground = Cast<AScapegoatPlayground>(Prototype);
 	const bool bDynamic = Playground && Playground->UsesDynamicInteractions();
 	const bool bSabotage = Full && Full->IsFestivalSabotageEnabled();
 	const EScapegoatFinaleStage Finale = Full ? Full->GetFinaleStage() : EScapegoatFinaleStage::Dormant;
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
-	const float S = FMath::Clamp(W / 1280.f, 0.64f, 1.5f);
+	const float S = bCandidate ? FMath::Min3(W / 1280.f, H / 720.f, 1.5f)
+		: FMath::Clamp(W / 1280.f, 0.64f, 1.5f);
 	const float Margin = 24.f * S;
 	const float CenterX = W * 0.5f;
 	const float CenterY = H * 0.5f;
@@ -208,50 +377,57 @@ void AScapegoatHUD::DrawHUD()
 		DrawText(Text, Color, X - Width * 0.5f, Y, Font, Scale * S);
 	};
 
-	const float PanelWidth = 234.f * S;
-	DrawRect(Panel, Margin, Margin, PanelWidth, 93.f * S);
-	DrawRect(Gold, Margin, Margin, 3.f * S, 93.f * S);
-	DrawText(TEXT("SCAPEGOAT"), Gold, Margin + 13.f * S, Margin + 8.f * S, Font, 0.82f * S);
-	DrawText(FString::Printf(TEXT("Goat health  %d HP"), FMath::CeilToInt(Goat->GetScapegoatHealth())),
-		Cream, Margin + 13.f * S, Margin + 30.f * S, Font, 1.18f * S);
-	const float Health = Prototype->GetHealthFraction();
-	const float BarWidth = PanelWidth - 26.f * S;
-	DrawRect(FLinearColor(0.15f, 0.2f, 0.25f), Margin + 13.f * S, Margin + 66.f * S, BarWidth, 10.f * S);
-	const EScapegoatGoatCondition Condition = Prototype->GetGoatCondition();
-	const FLinearColor HealthColor = Full
-		? (Condition == EScapegoatGoatCondition::Healthy ? Mint : Condition == EScapegoatGoatCondition::Bruised ? Gold : Alert)
-		: Health > 0.25f ? Mint : Alert;
-	DrawRect(HealthColor, Margin + 13.f * S, Margin + 66.f * S, BarWidth * Health, 10.f * S);
-
-	const int32 Seconds = FMath::CeilToInt(Prototype->GetTimeRemaining());
-	const float TimerX = W - Margin - 73.f * S;
-	DrawRect(Panel, TimerX - 73.f * S, Margin, 146.f * S, 72.f * S);
-	CenterText(TEXT("TIME LEFT"), TimerX, Margin + 8.f * S, Muted, 0.82f);
-	CenterText(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60),
-		TimerX, Margin + 29.f * S, Seconds <= 10 ? Alert : Cream, 1.5f);
-
-	if (Full && Full->GetFestivalDay() > 0)
+	if (bCandidate)
 	{
-		const bool bDayOpening = Full->GetFestivalTransitionRemaining() > 0.f;
-		const float BannerY = Margin + 62.f * S;
-		DrawRect(Panel, CenterX - 190.f * S, BannerY, 380.f * S, 35.f * S);
-		if (bDayOpening)
-		{
-			DrawRect(Gold, CenterX - 190.f * S, BannerY, 380.f * S, 2.f * S);
-		}
-		CenterText(FString::Printf(TEXT("DAY %d  /  %s"), Full->GetFestivalDay(), *Full->GetFestivalEventTitle().ToString()),
-			CenterX, BannerY + 6.f * S, bDayOpening ? Gold : Cream, bDayOpening ? 1.18f : 1.0f);
+		DrawFestivalStatus(*Full, S);
 	}
+	else
+	{
+		const float PanelWidth = 234.f * S;
+		DrawRect(Panel, Margin, Margin, PanelWidth, 93.f * S);
+		DrawRect(Gold, Margin, Margin, 3.f * S, 93.f * S);
+		DrawText(TEXT("SCAPEGOAT"), Gold, Margin + 13.f * S, Margin + 8.f * S, Font, 0.82f * S);
+		DrawText(FString::Printf(TEXT("Goat health  %d HP"), FMath::CeilToInt(Goat->GetScapegoatHealth())),
+			Cream, Margin + 13.f * S, Margin + 30.f * S, Font, 1.18f * S);
+		const float Health = Prototype->GetHealthFraction();
+		const float BarWidth = PanelWidth - 26.f * S;
+		DrawRect(FLinearColor(0.15f, 0.2f, 0.25f), Margin + 13.f * S, Margin + 66.f * S, BarWidth, 10.f * S);
+		const EScapegoatGoatCondition Condition = Prototype->GetGoatCondition();
+		const FLinearColor HealthColor = Full
+			? (Condition == EScapegoatGoatCondition::Healthy ? Mint : Condition == EScapegoatGoatCondition::Bruised ? Gold : Alert)
+			: Health > 0.25f ? Mint : Alert;
+		DrawRect(HealthColor, Margin + 13.f * S, Margin + 66.f * S, BarWidth * Health, 10.f * S);
 
-	const double BleatCooldown = Courtyard ? Courtyard->GetTacticalBleatCooldownRemaining() : 0.0;
-	const FString BleatControl = BleatCooldown > 0.0
-		? FString::Printf(TEXT("Q  Bleat (distract %ds)"), FMath::CeilToInt(BleatCooldown)) : TEXT("Q  Bleat");
-	const FString Controls = bCourtyard
-		? FString::Printf(TEXT("WASD  Move    LShift  Sprint    Space  Jump    LMB  Headbutt    %s    R  Restart"), *BleatControl)
-		: TEXT("WASD  Move    Space  Jump    LMB  Headbutt    Q  Bleat    R  Restart");
-	const float ControlsWidth = bCourtyard ? (BleatCooldown > 0.0 ? 650.f : 570.f) : 480.f;
-	DrawRect(Panel, CenterX - ControlsWidth * S / 2.f, H - 55.f * S, ControlsWidth * S, 32.f * S);
-	CenterText(Controls, CenterX, H - 49.f * S, Cream, 0.9f);
+		const int32 Seconds = FMath::CeilToInt(Prototype->GetTimeRemaining());
+		const float TimerX = W - Margin - 73.f * S;
+		DrawRect(Panel, TimerX - 73.f * S, Margin, 146.f * S, 72.f * S);
+		CenterText(TEXT("TIME LEFT"), TimerX, Margin + 8.f * S, Muted, 0.82f);
+		CenterText(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60),
+			TimerX, Margin + 29.f * S, Seconds <= 10 ? Alert : Cream, 1.5f);
+
+		if (Full && Full->GetFestivalDay() > 0)
+		{
+			const bool bDayOpening = Full->GetFestivalTransitionRemaining() > 0.f;
+			const float BannerY = Margin + 62.f * S;
+			DrawRect(Panel, CenterX - 190.f * S, BannerY, 380.f * S, 35.f * S);
+			if (bDayOpening)
+			{
+				DrawRect(Gold, CenterX - 190.f * S, BannerY, 380.f * S, 2.f * S);
+			}
+			CenterText(FString::Printf(TEXT("DAY %d  /  %s"), Full->GetFestivalDay(), *Full->GetFestivalEventTitle().ToString()),
+				CenterX, BannerY + 6.f * S, bDayOpening ? Gold : Cream, bDayOpening ? 1.18f : 1.0f);
+		}
+
+		const double BleatCooldown = Courtyard ? Courtyard->GetTacticalBleatCooldownRemaining() : 0.0;
+		const FString BleatControl = BleatCooldown > 0.0
+			? FString::Printf(TEXT("Q  Bleat (distract %ds)"), FMath::CeilToInt(BleatCooldown)) : TEXT("Q  Bleat");
+		const FString Controls = bCourtyard
+			? FString::Printf(TEXT("WASD  Move    LShift  Sprint    Space  Jump    LMB  Headbutt    %s    R  Restart"), *BleatControl)
+			: TEXT("WASD  Move    Space  Jump    LMB  Headbutt    Q  Bleat    R  Restart");
+		const float ControlsWidth = bCourtyard ? (BleatCooldown > 0.0 ? 650.f : 570.f) : 480.f;
+		DrawRect(Panel, CenterX - ControlsWidth * S / 2.f, H - 55.f * S, ControlsWidth * S, 32.f * S);
+		CenterText(Controls, CenterX, H - 49.f * S, Cream, 0.9f);
+	}
 
 	const AScapegoatKing* King = Prototype->GetKing();
 	float BondProgress = 0.f;
@@ -289,6 +465,14 @@ void AScapegoatHUD::DrawHUD()
 	{
 		const bool bWin = Prototype->GetRoundState() == EScapegoatRound::Victory;
 		const bool bRestarting = Prototype->GetRoundState() == EScapegoatRound::Restarting;
+		if (bCandidate)
+		{
+			if (!bRestarting && !bShowingBond)
+			{
+				ShowScreen(bWin ? EScapegoatScreen::Victory : EScapegoatScreen::Defeat);
+			}
+			return;
+		}
 		if (Full && !bRestarting)
 		{
 			DrawRect(Panel, CenterX - 230.f * S, CenterY - 79.f * S, 460.f * S, 150.f * S);
@@ -350,42 +534,49 @@ void AScapegoatHUD::DrawHUD()
 		}
 	}
 
-	const float HintHalfWidth = bSabotage ? 265.f : 224.f;
-	DrawRect(Panel, CenterX - HintHalfWidth * S, H - 91.f * S, HintHalfWidth * 2.f * S, 30.f * S);
-	const TCHAR* Hint = bCourtyard ? TEXT("Keep the king out of danger. Any damage he takes is yours.")
-		: TEXT("The king's damage is yours. Headbutt the marked target.");
-	if (Playground)
+	if (bCandidate)
 	{
-		Hint = bDynamic ? TEXT("Brackets mark your target. Use the table to cut off pursuit.")
-			: TEXT("Guards left   |   King center   |   Crate chain right");
+		DrawFestivalHint(*Full, S);
 	}
-	if (bSabotage && Finale == EScapegoatFinaleStage::Dormant)
+	else
 	{
-		switch (Full->GetFestivalDay())
+		const float HintHalfWidth = bSabotage ? 265.f : 224.f;
+		DrawRect(Panel, CenterX - HintHalfWidth * S, H - 91.f * S, HintHalfWidth * 2.f * S, 30.f * S);
+		const TCHAR* Hint = bCourtyard ? TEXT("Keep the king out of danger. Any damage he takes is yours.")
+			: TEXT("The king's damage is yours. Headbutt the marked target.");
+		if (Playground)
 		{
-		case 1: Hint = Full->WasCeremonySpoiled() ? TEXT("Stage props for the duel. The king's damage is yours.")
-			: TEXT("Ruin the royal toast. Try a running headbutt."); break;
-		case 2: Hint = TEXT("Stop the guard with a headbutt, a bleat, or physical cover."); break;
-		case 3: Hint = Full->IsFireDoused() ? TEXT("Brazier out. Stage the spare barrel or props for Royal Chaos.")
-			: TEXT("Knock the blue water barrel into the brazier."); break;
-		case 4: Hint = TEXT("Guards and fire can strike together. Watch both warnings."); break;
+			Hint = bDynamic ? TEXT("Brackets mark your target. Use the table to cut off pursuit.")
+				: TEXT("Guards left   |   King center   |   Crate chain right");
 		}
+		if (bSabotage && Finale == EScapegoatFinaleStage::Dormant)
+		{
+			switch (Full->GetFestivalDay())
+			{
+			case 1: Hint = Full->WasCeremonySpoiled() ? TEXT("Stage props for the duel. The king's damage is yours.")
+				: TEXT("Ruin the royal toast. Try a running headbutt."); break;
+			case 2: Hint = TEXT("Stop the guard with a headbutt, a bleat, or physical cover."); break;
+			case 3: Hint = Full->IsFireDoused() ? TEXT("Brazier out. Stage the spare barrel or props for Royal Chaos.")
+				: TEXT("Knock the blue water barrel into the brazier."); break;
+			case 4: Hint = TEXT("Guards and fire can strike together. Watch both warnings."); break;
+			}
+		}
+		if (Finale == EScapegoatFinaleStage::Aiming)
+		{
+			Hint = bSabotage ? TEXT("Headbutt a lever to move the aim one step. Hay saves the goat.")
+				: TEXT("Headbutt a lever to aim the king at the hay.");
+		}
+		else if (Finale == EScapegoatFinaleStage::Flight)
+		{
+			Hint = TEXT("Follow the king to his landing.");
+		}
+		else if (Finale == EScapegoatFinaleStage::Ending)
+		{
+			Hint = Full->HasFinalHeadbutt() ? TEXT("The king lives. The goat gets the last word.")
+				: TEXT("One last headbutt before the curtain.");
+		}
+		CenterText(Hint, CenterX, H - 86.f * S, Cream, 0.9f);
 	}
-	if (Finale == EScapegoatFinaleStage::Aiming)
-	{
-		Hint = bSabotage ? TEXT("Headbutt a lever to move the aim one step. Hay saves the goat.")
-			: TEXT("Headbutt a lever to aim the king at the hay.");
-	}
-	else if (Finale == EScapegoatFinaleStage::Flight)
-	{
-		Hint = TEXT("Follow the king to his landing.");
-	}
-	else if (Finale == EScapegoatFinaleStage::Ending)
-	{
-		Hint = Full->HasFinalHeadbutt() ? TEXT("The king lives. The goat gets the last word.")
-			: TEXT("One last headbutt before the curtain.");
-	}
-	CenterText(Hint, CenterX, H - 86.f * S, Cream, 0.9f);
 	if (!Prototype->GetFeedback().IsEmpty()
 		&& !(bShowingBond && Prototype->GetFeedback().StartsWith(TEXT("BOND DAMAGE"))))
 	{
@@ -405,7 +596,10 @@ void AScapegoatHUD::DrawHUD()
 		DrawRect(Panel, CenterX - 228.f * S, Margin, 456.f * S, 56.f * S);
 		CenterText(Full->GetFinaleStatus(), CenterX, Margin + 7.f * S,
 			Finale == EScapegoatFinaleStage::Ending ? Gold : AimColor, 1.06f);
-		CenterText(Full->GetArenaPhaseName(), CenterX, Margin + 31.f * S, Muted, 0.77f);
+		if (!bCandidate)
+		{
+			CenterText(Full->GetArenaPhaseName(), CenterX, Margin + 31.f * S, Muted, 0.77f);
+		}
 		if (bAim)
 		{
 			DrawRect(AimColor, CenterX - 228.f * S, Margin + 53.f * S, 456.f * S * Full->GetAimFraction(), 3.f * S);
@@ -520,11 +714,36 @@ void AScapegoatHUD::DrawHUD()
 		StatusColor = Muted;
 		break;
 	}
-	DrawRect(Panel, CenterX - 209.f * S, Margin, 418.f * S, 33.f * S);
-	CenterText(Status, CenterX, Margin + 6.f * S, StatusColor, 1.06f);
+	if (bCandidate && bWarning)
+	{
+		int32 GuardsWindingUp = 0;
+		for (const ACharacter* Guard : { Full->GetGuard(), Full->GetSecondGuard() })
+		{
+			GuardsWindingUp += IsValid(Guard) && Full->IsGuardWindingUp(*Guard) ? 1 : 0;
+		}
+		FString Threat;
+		if (Full->IsFireWindingUp())
+		{
+			Threat = TEXT("Fire");
+		}
+		if (GuardsWindingUp > 0)
+		{
+			Threat += Threat.IsEmpty() ? TEXT("") : TEXT(" + ");
+			Threat += GuardsWindingUp > 1 ? TEXT("two guards") : TEXT("guard strike");
+		}
+		Status = FString::Printf(TEXT("!  %s in %.1fs"),
+			Threat.IsEmpty() ? Prototype->GetHazardName() : *Threat, King->GetStateTimeRemaining());
+		StatusColor = FestivalRed;
+	}
+	if (!bCandidate || bWarning)
+	{
+		DrawRect(Panel, CenterX - 209.f * S, Margin, 418.f * S, 33.f * S);
+		CenterText(Status, CenterX, Margin + 6.f * S, StatusColor, 1.06f);
+	}
 	if (bWarning)
 	{
-		DrawRect(Gold, CenterX - 209.f * S, Margin + 30.f * S, 418.f * S * WarningFraction, 3.f * S);
+		DrawRect(bCandidate ? FestivalRed : Gold, CenterX - 209.f * S, Margin + 30.f * S,
+			418.f * S * WarningFraction, 3.f * S);
 	}
 	if (const TCHAR* ArenaPhase = Prototype->GetArenaPhaseName(); !Full && ArenaPhase && Prototype->CanApproachStation())
 	{
@@ -593,7 +812,7 @@ void AScapegoatHUD::DrawHUD()
 			{
 				DrawMarker(Barrel->GetActorLocation() + FVector(0.f, 0.f, 52.f), TEXT("WATER BARREL"), Mint, 116.f, false);
 			}
-			if (const AActor* Reserve = Full->GetReserveWaterBarrel(); Reserve && bDoused)
+			if (const AActor* Reserve = Full->GetReserveWaterBarrel(); Reserve && bDoused && !bCandidate)
 			{
 				DrawMarker(Reserve->GetActorLocation() + FVector(0.f, 0.f, 52.f), TEXT("SPARE FOR CHAOS"), Mint, 145.f, false);
 			}

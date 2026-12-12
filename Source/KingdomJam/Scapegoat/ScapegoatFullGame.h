@@ -31,6 +31,8 @@ public:
 
 	virtual bool DrivesKingForSequence() const override;
 	virtual const TCHAR* GetArenaPhaseName() const override;
+	bool UsesPlayerExperience() const { return bPlayerExperience; }
+	double GetDayElapsed() const { return GetElapsed() - DayStartedAt; }
 
 	UFUNCTION(BlueprintPure, Category="Scapegoat|Festival")
 	int32 GetFestivalDay() const { return FestivalDay; }
@@ -238,6 +240,8 @@ private:
 	EScapegoatFinaleStage Stage = EScapegoatFinaleStage::Dormant;
 	TArray<FFestivalSet> FestivalSets;
 	int32 FestivalDay = 0;
+	double DayStartedAt = 0.0;
+	bool bPlayerExperience = false;
 	double FestivalTransitionEndsAt = 0.0;
 	double NextFestivalActivationCheck = 0.0;
 	bool bFestivalTransitionPending = false;

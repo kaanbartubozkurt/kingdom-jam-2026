@@ -71,6 +71,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	void TryHeadbutt();
 	void RestartRound();
+	void LeaveForMainMenu();
 	void TryBleat();
 
 	UPROPERTY(BlueprintAssignable, Category="Scapegoat|Presentation")
@@ -232,6 +233,7 @@ protected:
 	void ClearVisualImpact(USceneComponent& Visual);
 
 private:
+	void TravelFromRound(FName Map, const FString& Options);
 	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
 	void FinishRound(EScapegoatRound Result);
 	void UpdateVisualImpacts(double Now);

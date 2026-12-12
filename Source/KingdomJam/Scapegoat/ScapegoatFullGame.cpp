@@ -5,6 +5,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
@@ -40,6 +41,7 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const bool bGreybox = GetArenaMap() == Super::GetArenaMap();
+	bPlayerExperience = UGameplayStatics::HasOption(Options, TEXT("SG21B"));
 	bBleatDistraction = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
 	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
 	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
@@ -67,6 +69,18 @@ void AScapegoatFullGame::StartPlay()
 	Super::StartPlay();
 	if (GetRoundState() == EScapegoatRound::Playing)
 	{
+		if (bPlayerExperience)
+		{
+			// The viewport survives travel and may still be ignoring gameplay input from the main menu.
+			if (APlayerController* Player = GetWorld()->GetFirstPlayerController(); Player && Player->IsLocalController())
+			{
+				FInputModeGameOnly Input;
+				Input.SetConsumeCaptureMouseDown(false);
+				Player->SetInputMode(Input);
+				Player->bShowMouseCursor = false;
+				Player->FlushPressedKeys();
+			}
+		}
 		if (!bHasAuthoredGroups && bUseGreyboxFestivalGroups && GetArenaMap() == Super::GetArenaMap())
 		{
 			SpawnFestivalPlaceholders();
@@ -93,6 +107,7 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	Options += bPropChainReactions ? TEXT("") : TEXT("?SG15ClassicProps");
 	Options += bKingFrustration ? TEXT("") : TEXT("?SG15NoFrustration");
 	Options += bFestivalSabotage ? TEXT("") : TEXT("?SG17ClassicFestival");
+	Options += bPlayerExperience ? TEXT("?SG21B") : TEXT("");
 	return Options;
 }
 
@@ -118,6 +133,7 @@ float AScapegoatFullGame::GetFestivalTransitionRemaining() const
 void AScapegoatFullGame::BeginFestivalDay(int32 Day, double Elapsed)
 {
 	FestivalDay = Day;
+	DayStartedAt = Elapsed;
 	FestivalTransitionEndsAt = Elapsed + FMath::Max(0.f, FestivalTransitionDuration);
 	bFestivalTransitionPending = true;
 	NextFestivalActivationCheck = Elapsed;

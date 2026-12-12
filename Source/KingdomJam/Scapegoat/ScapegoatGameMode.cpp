@@ -14,6 +14,7 @@
 #include "KingdomJamCharacter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatFullGame.h"
 #include "ScapegoatGoatAnimation.h"
 #include "ScapegoatHUD.h"
 #include "ScapegoatKing.h"
@@ -64,13 +65,16 @@ void AScapegoatGameMode::StartPlay()
 		return;
 	}
 
-	bRequestedGoatPresentation = UGameplayStatics::HasOption(OptionsString, TEXT("SG21"));
+	const AScapegoatFullGame* Festival = Cast<AScapegoatFullGame>(this);
+	bRequestedGoatPresentation = UGameplayStatics::HasOption(OptionsString, TEXT("SG21"))
+		|| (Festival && Festival->UsesPlayerExperience());
 	if (bRequestedGoatPresentation)
 	{
 		if (Goat->EnableGoatPresentation())
 		{
 			// Use the most recently evaluated bone pose for the contact sweep.
 			AddTickPrerequisiteComponent(Goat->GetMesh());
+			UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT using skeletal goat presentation"));
 		}
 	}
 	const FTransform Spawn = GetGoatStart();
@@ -855,18 +859,33 @@ void AScapegoatGameMode::ShowFeedback(const FString& Message, const FLinearColor
 
 void AScapegoatGameMode::RestartRound()
 {
-	if (RoundState != EScapegoatRound::Restarting)
+	FString ArenaOptions = GetArenaOptions();
+	if (bRequestedGoatPresentation)
 	{
-		RoundState = EScapegoatRound::Restarting;
-		RoundAudio->StopRound();
-		LastBondTransferAt = -1.0;
-		FString ArenaOptions = GetArenaOptions();
-		if (bRequestedGoatPresentation)
-		{
-			ArenaOptions += TEXT("?SG21");
-		}
-		UGameplayStatics::OpenLevel(this, GetArenaMap(), true, ArenaOptions);
+		ArenaOptions += TEXT("?SG21");
 	}
+	TravelFromRound(GetArenaMap(), ArenaOptions);
+}
+
+void AScapegoatGameMode::LeaveForMainMenu()
+{
+	TravelFromRound(AScapegoatMenuMode::GetMenuMap(), TEXT("game=ScapegoatMenu"));
+}
+
+void AScapegoatGameMode::TravelFromRound(FName Map, const FString& Options)
+{
+	if (RoundState == EScapegoatRound::Restarting)
+	{
+		return;
+	}
+	RoundState = EScapegoatRound::Restarting;
+	RoundAudio->StopRound();
+	LastBondTransferAt = -1.0;
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		UGameplayStatics::SetGamePaused(this, false);
+	}
+	UGameplayStatics::OpenLevel(this, Map, true, Options);
 }
 
 FName AScapegoatGameMode::GetArenaMap() const
