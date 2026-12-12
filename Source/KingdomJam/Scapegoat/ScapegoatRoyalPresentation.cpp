@@ -112,7 +112,7 @@ void AScapegoatKing::PresentRoyalAction(EScapegoatKingAction Action, float Durat
 	}
 }
 
-bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity)
+bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource)
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
 	if (!HasRoyalPresentation() || !Visual.GetPhysicsAsset() || Visual.GetPhysicsAsset()->FindBodyIndex(RoyalPelvis) == INDEX_NONE
@@ -133,7 +133,11 @@ bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity)
 	Obstacles.AddObjectTypesToQuery(ECC_WorldDynamic);
 	Obstacles.AddObjectTypesToQuery(ECC_PhysicsBody);
 	Obstacles.AddObjectTypesToQuery(ECC_Pawn);
-	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatRoyalBodyClearance), false, this);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatRoyalBodyClearance), false, this);
+	if (ImpactSource && FVector::DotProduct(ImpactSource->GetActorLocation() - FromClearance, Planar) < 0.)
+	{
+		Query.AddIgnoredActor(ImpactSource);
+	}
 	// The robe, cape and splayed arms sweep wider than the standing capsule.
 	// Use the animated reaction in a narrow lane even when the normal launch fits.
 	if (GetWorld()->SweepTestByObjectType(FromClearance, FromClearance + Planar * .44,

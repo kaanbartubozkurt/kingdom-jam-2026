@@ -334,7 +334,8 @@ namespace
 		const FName HandName(TEXT("hand_r"));
 		const int32 Hand = Ref.FindBoneIndex(HandName);
 		const int32 Grip = Ref.FindBoneIndex(TEXT("spear_grip"));
-		if (Hand == INDEX_NONE || Grip == INDEX_NONE)
+		const int32 TipAxis = Ref.FindBoneIndex(TEXT("spear_tip_axis"));
+		if (Hand == INDEX_NONE || Grip == INDEX_NONE || TipAxis == INDEX_NONE)
 		{
 			UE_LOG(LogTemp, Error, TEXT("SG-23 missing guard hand or grip marker."));
 			return false;
@@ -347,10 +348,8 @@ namespace
 			Socket->SocketName = AScapegoatGuard::SpearSocket;
 			Mesh.AddSocket(Socket);
 		}
-		// In the authored A-pose the shaft crosses the palm diagonally. Its head
-		// points along the original spear mesh's +Z.
-		const FVector Shaft = FVector(-.76, 0, .65).GetSafeNormal();
-		const FTransform ShaftFrame(FRotationMatrix::MakeFromZY(Shaft, FVector::RightVector).Rotator(),
+		const FVector Shaft = (Global[TipAxis].GetLocation() - Global[Grip].GetLocation()).GetSafeNormal();
+		const FTransform ShaftFrame(FRotationMatrix::MakeFromZY(Shaft, FVector::ForwardVector).Rotator(),
 			Global[Grip].GetLocation());
 		const FTransform Relative = ShaftFrame.GetRelativeTransform(Global[Hand]);
 		Socket->BoneName = HandName;
@@ -410,6 +409,10 @@ int32 UScapegoatGuardAssetsCommandlet::Main(const FString& Params)
 	{
 		// Floor support uses the displayed guard pose during falls and get-ups.
 		LOD->bAllowCPUAccess = true;
+	}
+	if (FParse::Param(*Params, TEXT("GuardMeshOnly")))
+	{
+		return BuildGuardGrip(*Mesh) && SaveCharacterAsset(*Mesh) ? 0 : 1;
 	}
 	const bool bPresentation = BuildCharacterAnimation<UScapegoatGuardAnimation, EScapegoatGuardAction>(Mesh, GuardAnimationPath, TEXT("Guard"));
 	const bool bMesh = BuildGuardGrip(*Mesh) && BuildGuardPhysics(*Mesh) && SaveCharacterAsset(*Mesh);

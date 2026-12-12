@@ -156,7 +156,7 @@ bool AScapegoatGuard::IsPhysicallyDown() const
 	return IsGuardRagdoll() || GetWorld()->GetTimeSeconds() < PhysicsStandUntil;
 }
 
-bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity)
+bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource)
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
 	const UPhysicsAsset* Physics = Visual.GetPhysicsAsset();
@@ -172,7 +172,11 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity)
 	Obstacles.AddObjectTypesToQuery(ECC_WorldDynamic);
 	Obstacles.AddObjectTypesToQuery(ECC_PhysicsBody);
 	Obstacles.AddObjectTypesToQuery(ECC_Pawn);
-	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardBodyClearance), false, this);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardBodyClearance), false, this);
+	if (ImpactSource && FVector::DotProduct(ImpactSource->GetActorLocation() - From, Planar) < 0.)
+	{
+		Query.AddIgnoredActor(ImpactSource);
+	}
 	const FCollisionShape Clearance = FCollisionShape::MakeCapsule(55.f, 85.f);
 	if (GetWorld()->SweepTestByObjectType(From, From + Planar * .42, FQuat::Identity, Obstacles, Clearance, Query))
 	{

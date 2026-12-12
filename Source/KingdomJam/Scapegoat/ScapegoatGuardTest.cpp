@@ -83,9 +83,10 @@ namespace ScapegoatGuardFixtures
 
 		void Capture(const TCHAR* Filename) const
 		{
-			if (bCapture)
+			if (bCapture || bGripCapture)
 			{
-				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SG23A/Evidence"));
+				const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()
+					/ (bGripCapture ? TEXT("SG26A/EditorGrip") : TEXT("SG23A/Evidence")));
 				IFileManager::Get().MakeDirectory(*Dir, true);
 				FScreenshotRequest::RequestScreenshot(Dir / Filename, false, false);
 			}
@@ -106,6 +107,15 @@ namespace ScapegoatGuardFixtures
 			if (Camera.IsValid())
 			{
 				Camera->SetActorLocationAndRotation(Position + Offset, (-Offset).Rotation());
+			}
+		}
+
+		void CaptureGrip(const AScapegoatGuard& Guard, const TCHAR* Filename, const FVector& Offset) const
+		{
+			if (bGripCapture)
+			{
+				View(Guard.GetMesh()->GetSocketLocation(AScapegoatGuard::SpearSocket), Guard.GetActorQuat().RotateVector(Offset));
+				Capture(Filename);
 			}
 		}
 
@@ -134,17 +144,28 @@ namespace ScapegoatGuardFixtures
 			TArray<FMatrix44f> RefToLocal;
 			Visual.CacheRefToLocalMatrices(RefToLocal);
 			double PalmDistance = TNumericLimits<double>::Max();
+			const FVector FromWrist = Grip.GetLocation() - Visual.GetSocketLocation(TEXT("hand_r"));
+			const FVector AcrossGrip = FVector::VectorPlaneProject(FromWrist, PoleAxis).GetSafeNormal();
+			bool bGloveNear = false;
+			bool bGloveFar = false;
 			for (uint32 Index = 0; Index < LOD.GetNumVertices(); ++Index)
 			{
 				const FVector Local(Visual.GetSkinnedVertexPosition(&Visual, Index, LOD, Weights, RefToLocal));
 				const FVector FromSocket = Visual.GetComponentTransform().TransformPosition(Local) - Grip.GetLocation();
-				if (FMath::Abs(FVector::DotProduct(PoleAxis, FromSocket)) < 9.)
+				if (FMath::Abs(FVector::DotProduct(PoleAxis, FromSocket)) < 12.)
 				{
-					PalmDistance = FMath::Min(PalmDistance, FVector::CrossProduct(PoleAxis, FromSocket).Size());
+					const double Radius = FVector::CrossProduct(PoleAxis, FromSocket).Size();
+					PalmDistance = FMath::Min(PalmDistance, Radius);
+					if (Radius <= 10.)
+					{
+						const double Side = FVector::DotProduct(AcrossGrip, FromSocket);
+						bGloveNear |= Side < -2.;
+						bGloveFar |= Side > 2.;
+					}
 				}
 			}
-			Test.TestTrue(FString::Printf(TEXT("The shaft meets the posed glove (nearest vertex %.2f cm from the axis)"), PalmDistance),
-				PalmDistance < 7.5);
+			Test.TestTrue(FString::Printf(TEXT("The posed glove wraps both sides of the shaft (nearest vertex %.2f cm from the axis)"), PalmDistance),
+				PalmDistance < 8.5 && bGloveNear && bGloveFar);
 		}
 
 		void Hit(AScapegoatFullGame& Mode, AScapegoatGuard& Guard, AKingdomJamCharacter& Goat,
@@ -197,7 +218,7 @@ namespace ScapegoatGuardFixtures
 				{
 					break;
 				}
-				if (bCapture)
+				if (bCapture || bGripCapture)
 				{
 					Camera = World.SpawnActor<ACameraActor>();
 					Camera->GetCameraComponent()->SetFieldOfView(47.f);
@@ -222,11 +243,17 @@ namespace ScapegoatGuardFixtures
 				Advance(EStage::Idle, Now);
 				break;
 			case EStage::Idle:
+				if (bGripCapture && Age > .24 && !bSampled)
+				{
+					bSampled = true;
+					CaptureGrip(*Guard, TEXT("01-idle-front.png"), FVector(100, 8, 24));
+				}
 				if (Age > .35)
 				{
 					Test.TestTrue(TEXT("Stopped guard uses idle"), Anim->GroundGait < .1f);
 					CheckGrip(*Guard);
 					Capture(TEXT("01-idle.png"));
+					CaptureGrip(*Guard, TEXT("02-idle-side.png"), FVector(18, -106, 20));
 					Advance(EStage::Walk, Now);
 				}
 				break;
@@ -236,6 +263,11 @@ namespace ScapegoatGuardFixtures
 				const bool bRun = Stage == EStage::Run;
 				Move.Velocity = FVector(bRun ? -380 : -135, 0, 0);
 				View(Guard->GetActorLocation() + FVector(0, 0, 48), FVector(-235, -530, 54));
+				if (bGripCapture && Age > .31 && !bSampled)
+				{
+					bSampled = true;
+					CaptureGrip(*Guard, bRun ? TEXT("04-run-grip.png") : TEXT("03-walk-grip.png"), FVector(80, -77, 21));
+				}
 				if (Age > .38)
 				{
 					Test.AddInfo(FString::Printf(TEXT("SG-23 gait %.2f at %.0f cm/s"), Anim->GroundGait, Guard->GetVelocity().Size2D()));
@@ -469,6 +501,7 @@ namespace ScapegoatGuardFixtures
 					CheckGrip(*Guard);
 					Test.TestEqual(TEXT("Windup has not transferred damage"), Goat->GetScapegoatHealth(), Health);
 					Capture(TEXT("04-windup.png"));
+					CaptureGrip(*Guard, TEXT("05-windup-grip.png"), FVector(74, -86, 35));
 				}
 				if (Playing(EScapegoatGuardAction::Attack) && FiredAt < 0.)
 				{
@@ -482,6 +515,7 @@ namespace ScapegoatGuardFixtures
 				if (FiredAt >= 0. && Now - FiredAt > (bFeelCapture ? .12 : .045))
 				{
 					Capture(TEXT("05-attack.png"));
+					CaptureGrip(*Guard, TEXT("06-attack-grip.png"), FVector(74, -86, 35));
 					CaptureFeel(TEXT("04-damage-bond.png"));
 					Advance(EStage::Restart, Now);
 				}
@@ -509,6 +543,7 @@ namespace ScapegoatGuardFixtures
 		const double Deadline = FPlatformTime::Seconds() + 85.;
 		const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("SG23Capture"));
 		const bool bFeelCapture = FParse::Param(FCommandLine::Get(), TEXT("SG25Capture"));
+	const bool bGripCapture = FParse::Param(FCommandLine::Get(), TEXT("SG26Grip"));
 		TWeakObjectPtr<AScapegoatFullGame> PreviousRound;
 		TWeakObjectPtr<const UCapsuleComponent> PreviousSpear;
 		TWeakObjectPtr<ACameraActor> Camera;

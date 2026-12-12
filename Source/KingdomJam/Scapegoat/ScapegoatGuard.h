@@ -18,7 +18,7 @@ public:
 	void SetWindingUp(bool bWindingUp, float Duration);
 	void PresentAttack();
 	void PresentLightHit();
-	bool TryStartGuardRagdoll(const FVector& LaunchVelocity);
+	bool TryStartGuardRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource);
 	void BeginKnockdown(const FVector& LaunchVelocity, float Duration, bool bDropSpear);
 	bool IsGuardRagdoll() const { return SimEndsAt >= 0.0; }
 	bool IsPhysicallyDown() const;

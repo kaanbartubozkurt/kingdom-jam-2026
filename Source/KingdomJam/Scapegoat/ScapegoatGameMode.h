@@ -280,6 +280,7 @@ private:
 		FVector Previous[ProbeCount];
 		FVector Approach = FVector::ZeroVector;
 		FRotator Aim = FRotator::ZeroRotator;
+		TWeakObjectPtr<ACharacter> StruckCharacter;
 		double StartedAt = -1.0;
 		float PlannedTravel = 0.f;
 		bool bOrientToMovement = true;

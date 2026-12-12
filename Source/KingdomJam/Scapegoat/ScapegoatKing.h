@@ -38,7 +38,7 @@ public:
 	bool EnableRoyalPresentation();
 	bool HasRoyalPresentation() const;
 	void PresentRoyalAction(EScapegoatKingAction Action, float Duration = 0.f);
-	bool TryStartRoyalRagdoll(const FVector& LaunchVelocity);
+	bool TryStartRoyalRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource);
 	bool IsRoyalRagdoll() const { return RoyalSimEndsAt >= 0.0; }
 	FVector GetRoyalGroundBodyPoint(const FVector& Observer) const;
 	float GetStateTimeRemaining() const;

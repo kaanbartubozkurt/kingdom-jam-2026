@@ -13,7 +13,7 @@ The starting gameplay commit is `c6465a9` (SG-22A). DevB’s guard and spear che
 
 Both masters and both FBXs were inspected in `Desktop/SCAPEGOAT_CharacterSources/Guard`. The masters contain the four packed texture maps for each mesh. The FBXs point to external texture files. The guard master and FBX each contain 1,915 vertices and 3,838 triangles. The spear master and FBX each contain 346 vertices and 688 triangles. The derived guard material enables skeletal mesh usage and shares DevB’s original texture assets.
 
-`Generated/Guard_Rig.blend` contains the editable 21-bone armature, skin weights, and nine actions. The source boot-to-helmet height is 210 cm. In the greybox the mesh is 181 cm tall, with a 40 cm capsule radius and 91 cm half height. The spear keeps its authored 280 cm length. `SpearGrip` is a right-hand socket derived from the rig’s grip marker.
+`Generated/Guard_Rig.blend` contains the editable 23-bone armature, skin weights, and nine actions. SG-26A adds a right finger curl and a shaft direction marker. The source boot-to-helmet height is 210 cm. In the greybox the mesh is 181 cm tall, with a 40 cm capsule radius and 91 cm half height. The spear keeps its authored 280 cm length. The commandlet aligns the right-hand `SpearGrip` socket from the grip and shaft markers.
 
 ## Rebuild on Windows
 
@@ -31,3 +31,5 @@ $import = (Resolve-Path CharacterSource/Guard/import_guard.py).Path.Replace('\',
 ```
 
 The importer updates the derived Unreal mesh and sequences. The commandlet creates the locomotion blend space, `ABP_Guard`, and `PA_Guard` on first import. It refreshes the action mappings and hand socket on subsequent runs.
+
+For the SG-26A grip on a checkout with the existing animation graph and Physics Asset, add `-GuardMeshOnly` to the final command to update the mesh socket and retain the existing graph and Physics Asset.

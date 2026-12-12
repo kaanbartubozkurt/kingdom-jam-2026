@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "King"))
 from produce_king import aim_bone, angles, choose, curves, export_fbx, mix, offset, plant_foot, smooth
@@ -27,10 +27,15 @@ BODY = {
 ARM = ((.13, .093, 1.60), (.44, .095, 1.52), (.78, .075, 1.21),
        (1.078, .028, .972), (1.292, -.035, .723))
 LEG = ((.188, .047, .765), (.181, .022, .410), (.204, .035, .120), (.205, -.22, .051))
-GRIP = Vector((-1.193, -.092, .822))
-SHAFT = Vector((-.76, 0, .65)).normalized()
 RIGHT_WRIST = Vector((-ARM[3][0], *ARM[3][1:]))
 RIGHT_FINGERS = (Vector((-ARM[4][0], *ARM[4][1:])) - RIGHT_WRIST).normalized()
+# Glove axes are taken from the sculpt, with the shaft lying across the row of knuckles.
+PALM_BACK = Vector((-.76, 0, .65)).normalized()
+PALM_LENGTH = (RIGHT_FINGERS - PALM_BACK * RIGHT_FINGERS.dot(PALM_BACK)).normalized()
+SHAFT = PALM_BACK.cross(PALM_LENGTH)
+GRIP = RIGHT_WRIST + PALM_LENGTH * .214 - PALM_BACK * .121 + SHAFT * .020
+KNUCKLES = RIGHT_WRIST + PALM_LENGTH * .258 - PALM_BACK * .004
+CURL_DEGREES = 78.
 GAIT = {"Walk": (52, 140), "Run": (36, 355)}
 CLIPS = {"Idle": 120, "Walk": 52, "Run": 36, "Windup": 129, "Attack": 34,
          "LightHit": 29, "Knockdown": 47, "RecoveryBack": 44, "RecoveryFront": 44}
@@ -49,7 +54,9 @@ def create_rig(mesh):
             for name, start, end in zip(names, mirrored[:-1], mirrored[1:]):
                 rest[name] = parent, start, end
                 parent = name
+    rest["fingers_r"] = "hand_r", KNUCKLES, KNUCKLES + PALM_LENGTH * .105
     rest["spear_grip"] = "hand_r", GRIP, GRIP + SHAFT * .21
+    rest["spear_tip_axis"] = "spear_grip", GRIP + SHAFT * .21, GRIP + SHAFT * .29
     rig = bpy.data.objects.new("GuardRig", bpy.data.armatures.new("GuardSkeleton"))
     bpy.context.collection.objects.link(rig)
     choose(rig)
@@ -59,7 +66,7 @@ def create_rig(mesh):
         bone.head, bone.tail = Vector(start) * SCALE, Vector(end) * SCALE
         if parent:
             bone.parent = rig.data.edit_bones[parent]
-        bone.use_deform = name not in ("root", "spear_grip")
+        bone.use_deform = name not in ("root", "spear_grip", "spear_tip_axis")
     bpy.ops.object.mode_set(mode="OBJECT")
     rig.show_in_front = True
     rig.animation_data_create()
@@ -91,14 +98,46 @@ def weights_at(co):
     weights = mix(weights, {"neck": 1.}, smooth(1.60, 1.74, z) * (1 - smooth(.20, .29, width)))
     # Keep the entire visor, face and helmet rigid while the gorget follows the torso.
     helmet = max(smooth(1.72, 1.82, z), smooth(.085, .20, -y) * smooth(1.61, 1.72, z))
+    if side == "r" and "hand_r" in weights:
+        curl = smooth(.255, .350, (co - RIGHT_WRIST).dot(PALM_LENGTH))
+        weights["fingers_r"] = weights["hand_r"] * curl
+        weights["hand_r"] *= 1 - curl
     return mix(weights, {"head": 1.}, helmet * (1 - smooth(.231, .31, width)))
+
+
+def fit_closed_glove(co, weights):
+    hand = weights.get("hand_r", 0.) + weights.get("fingers_r", 0.)
+    if hand < .97 or (co - RIGHT_WRIST).dot(PALM_LENGTH) < .125:
+        return co
+    curl = weights.get("fingers_r", 0.) / hand
+    turn = Quaternion(SHAFT, math.radians(CURL_DEGREES)).to_matrix()
+    blend = Matrix.Identity(3) * (1 - curl) + turn * curl
+    closed = KNUCKLES + blend @ (co - KNUCKLES)
+    radial = closed - GRIP
+    radial -= SHAFT * SHAFT.dot(radial)
+    # Pad the shaft's 5.3-6.9 cm section for the chord between glove vertices.
+    radius = .081
+    if .0001 < radial.length < radius:
+        angle_dir = radial.normalized()
+        along = (co - RIGHT_WRIST).dot(PALM_LENGTH)
+        # Keep the inner finger faces ordered around the pole, including vertices near its centre.
+        if along > .235:
+            angle = -.72 + 3.48 * smooth(.176, .378, along)
+            ordered = PALM_BACK * math.cos(angle) + PALM_LENGTH * math.sin(angle)
+            angle_dir = ordered.lerp(angle_dir, smooth(.021, .082, radial.length)).normalized()
+        closed += angle_dir * radius - radial
+        return KNUCKLES + blend.inverted() @ (closed - KNUCKLES)
+    return co
 
 
 def skin(mesh, rig):
     groups = {bone.name: mesh.vertex_groups.new(name=bone.name) for bone in rig.data.bones if bone.use_deform}
     largest_error = 0.
     for vertex in mesh.data.vertices:
-        weights = sorted(weights_at(vertex.co / SCALE).items(), key=lambda entry: -entry[1])
+        co = vertex.co / SCALE
+        influences = weights_at(co)
+        vertex.co = fit_closed_glove(co, influences) * SCALE
+        weights = sorted(influences.items(), key=lambda entry: -entry[1])
         strongest = [(name, weight) for name, weight in weights[:4] if weight > .0005]
         total = sum(weight for _, weight in strongest)
         assert total > 0
@@ -222,6 +261,9 @@ def pose(rig, legs, name, t):
     angles(joints["forearm_l"], left_swing * .39 + 14 + fall * 20, 0, 7)
     bpy.context.view_layer.update()
     spear_arm(rig, hand * SCALE, spear_pitch)
+    fingers = joints["fingers_r"]
+    curl_axis = fingers.bone.matrix_local.to_3x3().inverted() @ SHAFT
+    fingers.rotation_quaternion = Quaternion(curl_axis, math.radians(CURL_DEGREES * (1 - fall)))
     # Blend off the grip pose as the guard falls. The empty arm opens out.
     for part, pitch, roll in (("upperarm_r", 34, -18), ("forearm_r", -56, -8), ("hand_r", 0, 0)):
         bone = joints[part]

@@ -1,7 +1,7 @@
 {
   "vertices": 1915,
   "triangles": 3838,
-  "bones": 21,
+  "bones": 23,
   "max_weight_error": 4.470348358154297e-08,
   "clips": {
     "Idle": {
@@ -14,7 +14,7 @@
     },
     "Run": {
       "seconds": 0.6,
-      "min_z_cm": -0.003
+      "min_z_cm": 0.002
     },
     "Windup": {
       "seconds": 2.15,

@@ -136,7 +136,7 @@ private:
 
 	void UpdateGuardFlights();
 	bool TryRelayGuardImpact(ACharacter& Source, const FVector& From, const FVector& To);
-	bool ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, const AActor* Source,
+	bool ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, float KnockdownSpeed, const AActor* Source,
 		bool bCanInterrupt, bool bCanRelay, bool& bInterrupted, bool bGlancing = false);
 	bool ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop);
 

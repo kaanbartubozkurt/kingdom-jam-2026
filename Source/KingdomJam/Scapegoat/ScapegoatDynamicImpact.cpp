@@ -47,8 +47,14 @@ bool AScapegoatCourtyard::ResolveFocusedCharacterHit(ACharacter& Target, const F
 {
 	const float Directness = FMath::GetMappedRangeValueClamped(FVector2f(0.74f, 1.f), FVector2f(0.32f, 1.f), Alignment);
 	const float Power = ClosingSpeed * Directness;
-	const bool bGlancing = Alignment < 0.93f;
-	return ResolveDynamicHit(Target, Direction, Power, Goat, !bGlancing || Power >= 350.f, true, bGuardInterrupted, bGlancing);
+	const bool bGlancing = Alignment < .86f;
+	// Closing speed already measures approach towards the actual target. The
+	// additional angle penalty still controls transferred force and shallow clips.
+	const float KnockdownSpeed = bGlancing ? Power : ClosingSpeed;
+	UE_LOG(LogKingdomJam, Verbose, TEXT("SG26 focused hit %s: closing=%.0f alignment=%.3f power=%.0f knockdown speed=%.0f"),
+		*Target.GetName(), ClosingSpeed, Alignment, Power, KnockdownSpeed);
+	return ResolveDynamicHit(Target, Direction, Power, KnockdownSpeed, Goat,
+		Alignment >= .93f || Power >= 350.f, true, bGuardInterrupted, bGlancing);
 }
 
 bool AScapegoatCourtyard::ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop)
@@ -59,7 +65,7 @@ bool AScapegoatCourtyard::ResolvePropCharacterHit(ACharacter& Target, const FVec
 	}
 	const float Relative = FMath::Max(0.f, ClosingSpeed - static_cast<float>(FVector::DotProduct(Target.GetVelocity(), Direction)));
 	bool bInterrupted = false;
-	ResolveDynamicHit(Target, Direction, Relative, Prop, Relative >= 390.f, false, bInterrupted);
+	ResolveDynamicHit(Target, Direction, Relative, Relative, Prop, Relative >= 390.f, false, bInterrupted);
 	if (bInterrupted)
 	{
 		RoundAudio->PlayInterruption(true);
@@ -69,7 +75,7 @@ bool AScapegoatCourtyard::ResolvePropCharacterHit(ACharacter& Target, const FVec
 	return true;
 }
 
-bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, const AActor* Source,
+bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, float KnockdownSpeed, const AActor* Source,
 	bool bCanInterrupt, bool bCanRelay, bool& bInterrupted, bool bGlancing)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -84,8 +90,9 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 	const bool bGuard = &Target == Guard.Get() || &Target == PatrolGuard.Get();
 	const bool bGuardRelay = Source == Guard.Get() || Source == PatrolGuard.Get();
 	const float TransferScale = bGuardRelay ? 0.64f : 1.f;
+	const bool bKnockdown = KnockdownSpeed >= KnockdownClosingSpeed;
 	bInterrupted = bGuard && bCanInterrupt && TryInterruptGuard(Target);
-	if (bGuard && (bInterrupted || Power >= KnockdownClosingSpeed))
+	if (bGuard && (bInterrupted || bKnockdown))
 	{
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::GuardSurprise, Target.GetActorLocation(), .48f);
 	}
@@ -94,7 +101,7 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::KingGrunt, Target.GetActorLocation(), .62f);
 	}
 	const float Strength = FMath::Clamp(Power / FullMomentumSpeed, 0.f, 1.f);
-	if (Power < KnockdownClosingSpeed)
+	if (!bKnockdown)
 	{
 		Movement->AddImpulse(Direction * FMath::Lerp(115.f, 380.f, Strength) * TransferScale, true);
 		PlayVisualImpact(Target, Direction, 0.48f + Strength * 0.40f);
@@ -162,13 +169,15 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 		}
 		if (Skeletal && bDropSpear && !bRelayLane)
 		{
-			bRagdoll = Skeletal->TryStartGuardRagdoll(Launch);
+			// A relay keeps its original capsule response when the second guard
+			// is still in contact with the first.
+			bRagdoll = Skeletal->TryStartGuardRagdoll(Launch, Source == Goat ? Source : nullptr);
 		}
 		// The fire warning checks the king's position at the burst. Keep the
 		// established launch distance so the same sprint can clear the hazard.
-		if (Royal && Source == Goat && !bGlancing && !IsFireWindingUp() && Power >= FullMomentumSpeed * .82f)
+		if (Royal && Source == Goat && !bGlancing && !IsFireWindingUp())
 		{
-			bRagdoll = Royal->TryStartRoyalRagdoll(Launch);
+			bRagdoll = Royal->TryStartRoyalRagdoll(Launch, Source);
 		}
 		if (!bRagdoll)
 		{
@@ -267,7 +276,8 @@ bool AScapegoatCourtyard::ResolveGuardRelay(ACharacter& Source, ACharacter& Rece
 	}
 	// The recipient gets one smaller shove and cannot become a relay source.
 	bool bInterrupted = false;
-	ResolveDynamicHit(Receiver, Direction, Closing * 0.72f, &Source, true, false, bInterrupted);
+	const float RelayPower = Closing * 0.72f;
+	ResolveDynamicHit(Receiver, Direction, RelayPower, RelayPower, &Source, true, false, bInterrupted);
 	PresentBurst(EScapegoatBurst::Heavy, Receiver.GetActorLocation() - Direction * 33., Direction);
 	Source.GetCharacterMovement()->Velocity *= FVector(0.64f, 0.64f, 1.f);
 	ShowFeedback(bInterrupted ? TEXT("GUARD COLLISION STOPPED THE STRIKE") : TEXT("GUARD COLLISION!"), DynamicRelayColor);

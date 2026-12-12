@@ -33,11 +33,11 @@ namespace
 	constexpr double LungeEnds = .125;
 	constexpr double StrikeEnds = .15;
 	constexpr double GuardEnds = .25;
+	constexpr double FollowThroughEnds = .54;
 	constexpr double ContactClearance = .35;
 
-	// Only the king needs this narrower contact. Keep his movement capsule and
-	// the common goat sweep as the broad phase and as the safe fallback.
-	struct FRoyalStrikeSurface
+	// Refine character contact against the displayed pose after the broad phase.
+	struct FCharacterStrikeSurface
 	{
 		void CachePose(USkeletalMeshComponent& Visual, const FVector& InForward)
 		{
@@ -113,6 +113,100 @@ namespace
 				Centre.X += Gap;
 			}
 			return false;
+		}
+
+		double LimitFollowThrough(USkeletalMeshComponent& Goat, double Step) const
+		{
+			const FSkeletalMeshRenderData* Data = Goat.GetSkeletalMeshRenderData();
+			const FSkinWeightVertexBuffer* Weights = Goat.GetSkinWeightBuffer(0);
+			if (Indices.IsEmpty() || !Data || Data->LODRenderData.IsEmpty() || !Weights)
+			{
+				return Step;
+			}
+			const FSkeletalMeshLODRenderData& LOD = Data->LODRenderData[0];
+			if (!LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData())
+			{
+				return Step;
+			}
+
+			// Bin the struck mesh's silhouette along the lunge. Use paired
+			// surfaces so limbs and clothing do not form a filled capsule.
+			const auto Column = [](const FVector& P)
+			{
+				return FIntPoint(FMath::FloorToInt(P.Y / 10.), FMath::FloorToInt(P.Z / 10.));
+			};
+			TMap<FIntPoint, TArray<int32, TInlineAllocator<16>>> Triangles;
+			for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+			{
+				FBox Box(ForceInit);
+				Box += Vertices[Indices[Index]];
+				Box += Vertices[Indices[Index + 1]];
+				Box += Vertices[Indices[Index + 2]];
+				const FIntPoint First = Column(Box.Min);
+				const FIntPoint Last = Column(Box.Max);
+				for (int32 Y = First.X; Y <= Last.X; ++Y)
+				{
+					for (int32 Z = First.Y; Z <= Last.Y; ++Z)
+					{
+						Triangles.FindOrAdd(FIntPoint(Y, Z)).Add(Index);
+					}
+				}
+			}
+
+			TArray<FMatrix44f> RefToLocal;
+			Goat.CacheRefToLocalMatrices(RefToLocal);
+			double Limit = Step;
+			for (uint32 Vertex = 0; Vertex < LOD.GetNumVertices(); ++Vertex)
+			{
+				const FVector Local(Goat.GetSkinnedVertexPosition(&Goat, Vertex, LOD, *Weights, RefToLocal));
+				const FVector Point = ToStrikeSpace(Goat.GetComponentTransform().TransformPosition(Local));
+				const TArray<int32, TInlineAllocator<16>>* Faces = Triangles.Find(Column(Point));
+				if (!Faces)
+				{
+					continue;
+				}
+				TArray<double, TInlineAllocator<12>> Crossings;
+				for (const int32 Face : *Faces)
+				{
+					const FVector& A = Vertices[Indices[Face]];
+					const FVector AB = Vertices[Indices[Face + 1]] - A;
+					const FVector AC = Vertices[Indices[Face + 2]] - A;
+					const double Area = AB.Y * AC.Z - AB.Z * AC.Y;
+					if (FMath::Abs(Area) < .001)
+					{
+						continue;
+					}
+					const FVector AP = Point - A;
+					const double U = (AP.Y * AC.Z - AP.Z * AC.Y) / Area;
+					const double V = (AB.Y * AP.Z - AB.Z * AP.Y) / Area;
+					if (U >= 0. && V >= 0. && U + V <= 1.)
+					{
+						Crossings.Add(A.X + AB.X * U + AC.X * V);
+					}
+				}
+				Crossings.Sort();
+				double Entry = -TNumericLimits<double>::Max();
+				double Previous = Entry;
+				bool bInside = false;
+				for (const double Crossing : Crossings)
+				{
+					if (Crossing - Previous < .08)
+					{
+						continue;
+					}
+					if (!bInside)
+					{
+						Entry = Crossing;
+					}
+					else if (Point.X < Crossing && Point.X - Entry < 18. && Entry <= Point.X + Step)
+					{
+						Limit = FMath::Min(Limit, Entry - Point.X - ContactClearance);
+					}
+					bInside = !bInside;
+					Previous = Crossing;
+				}
+			}
+			return Limit;
 		}
 
 		FVector ToStrikeSpace(const FVector& Point) const
@@ -242,19 +336,22 @@ void AScapegoatGameMode::UpdateGoatHeadbutt()
 	if (Age > GuardEnds || RoundState != EScapegoatRound::Playing)
 	{
 		Movement.bOrientRotationToMovement = GoatHeadbutt.bOrientToMovement;
-		GoatHeadbutt.StartedAt = -1.0;
-		return;
+		if (!GoatHeadbutt.StruckCharacter.IsValid() || Age > FollowThroughEnds || RoundState != EScapegoatRound::Playing)
+		{
+			GoatHeadbutt.StartedAt = -1.0;
+			return;
+		}
 	}
 	const FVector Forward = GoatHeadbutt.Aim.Vector();
 	const FVector From = Goat->GetActorLocation();
-	const USkeletalMeshComponent& Mesh = *Goat->GetMesh();
+	USkeletalMeshComponent& Mesh = *Goat->GetMesh();
 	const float Travel = !GoatHeadbutt.bCommitted && UsesSpatialDemonstrations() && Movement.IsMovingOnGround()
 		? FMath::Min(HeadbuttLungeDistance, 90.f) * FMath::SmoothStep(.027, LungeEnds, Age) : GoatHeadbutt.PlannedTravel;
 	const double Step = Travel - GoatHeadbutt.PlannedTravel;
 	FVector Positions[FGoatHeadbutt::ProbeCount];
 	static_assert(UE_ARRAY_COUNT(ContactProbes) == FGoatHeadbutt::ProbeCount);
 	FHitResult Nearest;
-	FRoyalStrikeSurface RoyalSurface;
+	FCharacterStrikeSurface RoyalSurface;
 	bool bSampledRoyalPose = false;
 	FVector ContactPlaneCentre = FVector::ZeroVector;
 	double Allowed = Step;
@@ -263,6 +360,10 @@ void AScapegoatGameMode::UpdateGoatHeadbutt()
 	{
 		const FContactProbe& Probe = ContactProbes[Index];
 		Positions[Index] = Mesh.GetSocketLocation(Probe.Bone);
+		if (Age > GuardEnds)
+		{
+			continue;
+		}
 		const FVector End = Positions[Index] + Forward * Step;
 		FHitResult Hit;
 		if (!TraceContact(*GetWorld(), *Goat, GoatHeadbutt.Previous[Index], End, Forward, Probe.Radius, Hit))
@@ -310,6 +411,39 @@ void AScapegoatGameMode::UpdateGoatHeadbutt()
 			ContactIndex = Index;
 		}
 	}
+	const ACharacter* ClearanceTarget = GoatHeadbutt.StruckCharacter.Get();
+	if (!GoatHeadbutt.bCommitted)
+	{
+		// Moving arms, armour and the king's robe can reach past the standing
+		// capsule before an individual horn probe sees them.
+		double Closest = FMath::Square(155.);
+		for (const ACharacter* Actor : { static_cast<const ACharacter*>(King.Get()), GetGuard(), GetSecondGuard() })
+		{
+			if (IsValid(Actor) && FVector::DotProduct(Actor->GetActorLocation() - From, Forward) > 0.)
+			{
+				const double Distance = FVector::DistSquared2D(From, Actor->GetActorLocation());
+				if (Distance < Closest)
+				{
+					ClearanceTarget = Actor;
+					Closest = Distance;
+				}
+			}
+		}
+	}
+	double MeshCorrection = 0.;
+	if (ClearanceTarget && FVector::DistSquared2D(From, ClearanceTarget->GetActorLocation()) < FMath::Square(165.))
+	{
+		FCharacterStrikeSurface Surface;
+		Surface.CachePose(*ClearanceTarget->GetMesh(), Forward);
+		const double MeshLimit = Surface.LimitFollowThrough(Mesh, Step);
+		if (MeshLimit < Allowed)
+		{
+			MeshCorrection = Allowed - MeshLimit;
+			Allowed = MeshLimit;
+			const double ForwardSpeed = FVector::DotProduct(Movement.Velocity, Forward);
+			Movement.Velocity -= Forward * FMath::Max(0., ForwardSpeed);
+		}
+	}
 	if (!FMath::IsNearlyZero(Allowed))
 	{
 		Movement.MoveUpdatedComponent(Forward * Allowed, Goat->GetActorQuat(), true);
@@ -341,7 +475,9 @@ void AScapegoatGameMode::UpdateGoatHeadbutt()
 		return;
 	}
 	const double Gap = FVector::DotProduct(GoatHeadbutt.Previous[ContactIndex] - ContactPlaneCentre, Normal);
-	if (Gap > 4.0)
+	const double PoseAllowance = Nearest.GetActor() == ClearanceTarget
+		? MeshCorrection * -FVector::DotProduct(Normal, Forward) : 0.;
+	if (Gap - PoseAllowance > 4.0)
 	{
 		return;
 	}
@@ -350,6 +486,7 @@ void AScapegoatGameMode::UpdateGoatHeadbutt()
 		*GetNameSafe(Nearest.GetActor()), *ContactProbes[ContactIndex].Bone.ToString(), Age * 1000, Gap);
 	if (IsStrikeTarget(Nearest))
 	{
+		GoatHeadbutt.StruckCharacter = Cast<ACharacter>(Nearest.GetActor());
 #if WITH_DEV_AUTOMATION_TESTS
 		const FContactProbe& Probe = ContactProbes[ContactIndex];
 		OnGoatContactSample.Broadcast(Nearest, Probe.Bone, GoatHeadbutt.Previous[ContactIndex], Probe.Radius, Age);
