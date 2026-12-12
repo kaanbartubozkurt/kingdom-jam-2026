@@ -34,6 +34,9 @@ public:
 	bool ApplyPhysicalImpact(const FVector& LaunchVelocity);
 	bool TryInterrupt(bool bHitGuard);
 	bool CancelWarning();
+	bool TryDelayApproach();
+	bool IsApproachDelayed() const;
+	bool IsDetouring() const { return State == EScapegoatKingState::Recover && !Detour.IsEmpty(); }
 	void SetScriptedRide(bool bRiding);
 	bool EnableRoyalPresentation();
 	bool HasRoyalPresentation() const;
@@ -97,6 +100,8 @@ private:
 	double StateEndsAt = 0.0;
 	double StaggerResistanceEndsAt = 0.0;
 	double NextProgressCheck = 0.0;
+	double ApproachDelayedUntil = 0.0;
+	double NextApproachDelayAt = 0.0;
 	float DistanceAtLastCheck = 0.f;
 	bool bAdvanceAfterRecovery = false;
 	bool bOnScriptedRide = false;

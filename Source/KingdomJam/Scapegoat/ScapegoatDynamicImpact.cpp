@@ -92,6 +92,13 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 	const float TransferScale = bGuardRelay ? 0.64f : 1.f;
 	const bool bKnockdown = KnockdownSpeed >= KnockdownClosingSpeed;
 	bInterrupted = bGuard && bCanInterrupt && TryInterruptGuard(Target);
+	const bool bRoyalSetback = bOrganicFestival && &Target == King.Get() && !DrivesKingForSequence()
+		&& bCanInterrupt && Power >= 270.f && King->TryDelayApproach();
+	if (bRoyalSetback)
+	{
+		UE_LOG(LogKingdomJam, Display, TEXT("SG28A king approach delayed by %s at %.2fs"),
+			Source == Goat ? TEXT("headbutt") : TEXT("prop"), GetElapsed());
+	}
 	if (bGuard && (bInterrupted || bKnockdown))
 	{
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::GuardSurprise, Target.GetActorLocation(), .48f);
@@ -109,7 +116,7 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 		{
 			Recovery.FindOrAdd(&Target).BracedUntil = Now + RecoveryGraceSeconds;
 		}
-		const TCHAR* HitMessage = bInterrupted ? TEXT("STRIKE INTERRUPTED")
+		const TCHAR* HitMessage = bInterrupted ? TEXT("STRIKE INTERRUPTED") : bRoyalSetback ? TEXT("KING SIDETRACKED")
 			: bGlancing ? TEXT("GLANCING BUMP") : Power < 270.f ? TEXT("LIGHT SHOVE") : TEXT("CLEAN SHOVE");
 		ShowFeedback(HitMessage, CleanImpact);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG20 shove: %s, closing power %.0f"), *Target.GetName(), Power);

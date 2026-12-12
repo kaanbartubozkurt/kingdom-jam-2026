@@ -61,7 +61,7 @@ void AScapegoatKing::StartDemonstrating(AScapegoatGameMode& GameMode)
 		GetCharacterMovement()->MaxWalkSpeed = 320.f;
 		ApproachTimeout = 8.f;
 	}
-	LastApproachTarget = Prototype->GetHazardLocation();
+	LastApproachTarget = Prototype->GetKingApproachGoal();
 	TInlineComponentArray<UStaticMeshComponent*> Shapes(this);
 	for (UStaticMeshComponent* Shape : Shapes)
 	{
@@ -92,8 +92,9 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 		return;
 	}
 
-	const FVector Hazard = Prototype->GetHazardLocation();
-	if (Prototype->UsesSpatialDemonstrations() && (State == EScapegoatKingState::Approach || !Detour.IsEmpty())
+	const FVector Hazard = Prototype->GetKingApproachGoal();
+	if (Prototype->UsesSpatialDemonstrations() && (State == EScapegoatKingState::Approach
+		|| (!Detour.IsEmpty() && (!Prototype->UsesOrganicFestival() || State == EScapegoatKingState::Recover)))
 		&& !LastApproachTarget.Equals(Hazard))
 	{
 		LastApproachTarget = Hazard;
@@ -106,6 +107,10 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 	{
 	case EScapegoatKingState::Approach:
 	{
+		if (IsApproachDelayed())
+		{
+			break;
+		}
 		if (!Prototype->CanApproachStation())
 		{
 			StateEndsAt = GetWorld()->GetTimeSeconds() + ApproachTimeout;
@@ -113,7 +118,7 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 			break;
 		}
 		const FVector ToHazard = Hazard - GetActorLocation();
-		const bool bAtStation = ToHazard.SizeSquared2D() <= FMath::Square(45.f);
+		const bool bAtStation = ToHazard.SizeSquared2D() <= FMath::Square(Prototype->GetKingApproachStopDistance());
 		if (GetCharacterMovement()->IsMovingOnGround() && (bAtStation || Prototype->CanWarnAwayFromStation()))
 		{
 			GetCharacterMovement()->StopMovementImmediately();
@@ -142,6 +147,20 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 			EnterState(EScapegoatKingState::Demonstrate, DemonstrationFollowThrough);
 			Prototype->FireHazard(*this);
 		}
+		else if (Prototype->ShouldApproachDuringWarning() && !IsApproachDelayed()
+			&& GetCharacterMovement()->IsMovingOnGround() && !Prototype->IsCharacterDown(*this))
+		{
+			const FVector TowardFire = Hazard - GetActorLocation();
+			if (TowardFire.SizeSquared2D() > FMath::Square(Prototype->GetKingApproachStopDistance()))
+			{
+				if (!Detour.IsEmpty() && FVector::DistSquared2D(Detour[0], GetActorLocation()) <= FMath::Square(18.f))
+				{
+					Detour.RemoveAt(0);
+				}
+				const FVector Heading = Detour.IsEmpty() ? TowardFire : Detour[0] - GetActorLocation();
+				AddMovementInput(Heading.GetSafeNormal2D(), .62f);
+			}
+		}
 		break;
 	case EScapegoatKingState::Demonstrate:
 		if (bStateElapsed)
@@ -158,8 +177,18 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 		}
 		break;
 	case EScapegoatKingState::Recover:
+		if (IsApproachDelayed())
+		{
+			break;
+		}
 		if (!Detour.IsEmpty())
 		{
+			if (Prototype->UsesOrganicFestival() && GetCharacterMovement()->IsMovingOnGround() && Prototype->CanWarnAwayFromStation())
+			{
+				GetCharacterMovement()->StopMovementImmediately();
+				EnterState(EScapegoatKingState::Telegraph, TelegraphDuration);
+				break;
+			}
 			if (FVector::DistSquared2D(Detour[0], GetActorLocation()) <= FMath::Square(18.f))
 			{
 				Detour.RemoveAt(0);
@@ -293,6 +322,33 @@ bool AScapegoatKing::CancelWarning()
 	return true;
 }
 
+bool AScapegoatKing::TryDelayApproach()
+{
+	const bool bMovingToEvent = State == EScapegoatKingState::Approach
+		|| (State == EScapegoatKingState::Recover && !Detour.IsEmpty());
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextApproachDelayAt || (!bMovingToEvent
+		&& !(State == EScapegoatKingState::Telegraph && Prototype->ShouldApproachDuringWarning())))
+	{
+		return false;
+	}
+
+	constexpr double Delay = 1.55;
+	ApproachDelayedUntil = Now + Delay;
+	NextApproachDelayAt = Now + 3.1;
+	NextProgressCheck = 0.0;
+	if (State == EScapegoatKingState::Approach)
+	{
+		StateEndsAt += Delay;
+	}
+	return true;
+}
+
+bool AScapegoatKing::IsApproachDelayed() const
+{
+	return GetWorld()->GetTimeSeconds() < ApproachDelayedUntil;
+}
+
 bool AScapegoatKing::IsStaggerResistant() const
 {
 	return GetWorld()->GetTimeSeconds() < StaggerResistanceEndsAt;
@@ -311,6 +367,10 @@ float AScapegoatKing::GetWarningFraction() const
 void AScapegoatKing::EnterState(EScapegoatKingState NewState, float Duration)
 {
 	State = NewState;
+	if (Prototype->UsesOrganicFestival() && (NewState == EScapegoatKingState::Demonstrate || NewState == EScapegoatKingState::Interrupted))
+	{
+		Detour.Reset();
+	}
 	if (NewState == EScapegoatKingState::Telegraph)
 	{
 		PresentRoyalAction(EScapegoatKingAction::Speech);
@@ -344,7 +404,7 @@ void AScapegoatKing::PlanDetour()
 	Detour.Reset();
 	NextProgressCheck = 0.0;
 	const FVector Here = GetActorLocation();
-	const FVector Hazard = Prototype->GetHazardLocation();
+	const FVector Hazard = Prototype->GetKingApproachGoal();
 	const FVector Pad(Hazard.X, Hazard.Y, Here.Z);
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatRecoveryPath), false, this);
 	const UCapsuleComponent* Capsule = GetCapsuleComponent();

@@ -52,6 +52,7 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
 	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
 	bFestivalSabotage = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG17ClassicFestival"));
+	bOrganicFestival = bFocusedHeadbutt && bFestivalSabotage && UGameplayStatics::HasOption(Options, TEXT("SG28Organic"));
 	if (bFestivalSabotage)
 	{
 		MaxMomentumKnockback = 1010.f;
@@ -135,6 +136,7 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	Options += bFestivalSabotage ? TEXT("") : TEXT("?SG17ClassicFestival");
 	Options += bFocusedHeadbutt ? TEXT("?SG21C") : bPlayerExperience ? TEXT("?SG21B") : TEXT("");
 	Options += bStory ? TEXT("?SG27Story?SG27SkipOpening") : TEXT("");
+	Options += bOrganicFestival ? TEXT("?SG28Organic") : TEXT("");
 	return Options;
 }
 
@@ -155,6 +157,15 @@ const TCHAR* AScapegoatFullGame::GetFestivalActLabel() const
 {
 	static const TCHAR* Acts[] = { TEXT(""), TEXT("ACT I"), TEXT("ACT II"), TEXT("ACT III"), TEXT("ACT IV"), TEXT("ACT V") };
 	return Acts[FMath::Clamp(FestivalDay, 0, 5)];
+}
+
+FVector AScapegoatFullGame::GetKingApproachGoal() const
+{
+	if (UsesOrganicFestival() && GetPhase() == ECourtyardPhase::Practice && !WasCeremonySpoiled() && !CeremonyStarts.IsEmpty())
+	{
+		return CeremonyStarts[0];
+	}
+	return Super::GetKingApproachGoal();
 }
 
 float AScapegoatFullGame::GetFestivalTransitionRemaining() const

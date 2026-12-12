@@ -33,6 +33,7 @@ public:
 
 	virtual bool DrivesKingForSequence() const override;
 	virtual const TCHAR* GetArenaPhaseName() const override;
+	virtual FVector GetKingApproachGoal() const override;
 	bool UsesPlayerExperience() const { return bPlayerExperience; }
 	double GetDayElapsed() const { return GetElapsed() - DayStartedAt; }
 
@@ -229,6 +230,7 @@ private:
 	TArray<TObjectPtr<AStaticMeshActor>> WaterBarrels;
 
 	TArray<FVector, TInlineAllocator<3>> CeremonyStarts;
+	TSet<TWeakObjectPtr<const AActor>> UsedWaterBarrels;
 	double FireDousedAt = -1.0;
 	bool bCeremonySpoiled = false;
 	bool bSpareWaterActive = false;

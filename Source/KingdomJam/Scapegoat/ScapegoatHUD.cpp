@@ -375,6 +375,7 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 {
 	using namespace ScapegoatPalette;
 	const double DayTime = Festival.GetDayElapsed();
+	const bool bOrganic = Festival.UsesOrganicFestival();
 	const TCHAR* Key = nullptr;
 	const TCHAR* Hint = nullptr;
 	switch (Festival.GetFestivalDay())
@@ -394,21 +395,23 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 		{
 			Key = TEXT("LEFT MOUSE");
 			Hint = Festival.WasCeremonySpoiled() ? TEXT("Sprint for a stronger headbutt.")
-				: TEXT("Sprint and headbutt to scatter the royal toast.");
+				: bOrganic ? TEXT("Scatter the toast with a prop or a headbutt.") : TEXT("Sprint and headbutt to scatter the royal toast.");
 		}
 		break;
 	case 2:
 		if (DayTime < 5.0)
 		{
 			Key = TEXT("LEFT MOUSE  /  Q");
-			Hint = TEXT("Headbutt or bleat to interrupt a guard.");
+			Hint = bOrganic ? TEXT("Interrupt the guard, or shove cover into the strike path.")
+				: TEXT("Headbutt or bleat to interrupt a guard.");
 		}
 		break;
 	case 3:
 		if (DayTime < 5.0 && !Festival.IsFireDoused())
 		{
 			Key = TEXT("LEFT MOUSE");
-			Hint = TEXT("Headbutt the blue water barrel into the brazier.");
+			Hint = bOrganic ? TEXT("Shove the king clear or send either barrel into the fire.")
+				: TEXT("Headbutt the blue water barrel into the brazier.");
 		}
 		break;
 	}
@@ -898,6 +901,8 @@ void AScapegoatHUD::DrawHUD()
 	if (bCandidate)
 	{
 		const bool bFire = Full->IsFireWindingUp();
+		const bool bOrganic = Full->UsesOrganicFestival();
+		const int32 Day = Full->GetFestivalDay();
 		if (bWarning)
 		{
 			int32 GuardCount = 0;
@@ -930,7 +935,8 @@ void AScapegoatHUD::DrawHUD()
 			GetTextSize(Warning, WarningWidth, WarningHeight, Font, WarningScale * S);
 			const float CardWidth = FMath::Max(350.f * S, WarningWidth + 32.f * S);
 			const float Left = CenterX - CardWidth * .5f;
-			const float CardHeight = (bCanInterruptNearby ? 52.f : 35.f) * S;
+			const bool bShowFireHelp = bOrganic && bFire && !bCanInterruptNearby;
+			const float CardHeight = (bCanInterruptNearby || bShowFireHelp ? 52.f : 35.f) * S;
 			DrawRect(FestivalDangerPanel, Left, Margin, CardWidth, CardHeight);
 			CenterText(Warning, CenterX, Margin + 6.f * S, Cream, WarningScale);
 			if (bCanInterruptNearby)
@@ -940,19 +946,42 @@ void AScapegoatHUD::DrawHUD()
 					? FString::Printf(TEXT("Headbutt   /   Bleat ready in %ds"), FMath::CeilToInt(BleatCooldown))
 					: TEXT("Headbutt   /   Q to bleat"), CenterX, Margin + 27.f * S, Cream, .95f);
 			}
+			else if (bShowFireHelp)
+			{
+				CenterText(TEXT("Shove the king clear   /   Quench the brazier"), CenterX, Margin + 27.f * S, Cream, .95f);
+			}
 			DrawRect(FestivalDanger, Left, Margin + CardHeight - 3.f * S, CardWidth * WarningFraction, 3.f * S);
+		}
+		else if (bOrganic && !bActTitle && !bShowingBond
+			&& (Phase == EScapegoatKingState::Approach || King->IsApproachDelayed() || King->IsDetouring()))
+		{
+			const TCHAR* Intent = Day == 1 ? (Full->WasCeremonySpoiled() ? TEXT("Toast scattered. Set up for the duel.") : TEXT("The king is heading for the toast."))
+				: Day == 2 ? TEXT("The guard is closing in on the king.")
+				: Day == 3 ? (Full->IsFireDoused() ? TEXT("Fire out. Set up for the next stunt.") : TEXT("The brazier is lit. Keep the king clear."))
+				: Full->IsFireDoused() ? TEXT("The guards are closing in.") : TEXT("Guards closing in. The brazier is lit.");
+			if (King->IsApproachDelayed())
+			{
+				Intent = TEXT("King sidetracked. Use the opening.");
+			}
+			float Width = 0.f, Height = 0.f;
+			GetTextSize(Intent, Width, Height, Font, 1.02f * S);
+			DrawRect(Panel, CenterX - Width * .5f - 12.f * S, Margin, Width + 24.f * S, 28.f * S);
+			CenterText(Intent, CenterX, Margin + 5.f * S, Gold, 1.02f);
 		}
 
 		if (bSabotage && !bShowingBond)
 		{
-			const int32 Day = Full->GetFestivalDay();
 			const bool bToast = Day == 1 && !Full->WasCeremonySpoiled();
-			const AActor* Objective = bToast ? Full->GetCeremonyTable()
-				: (Day == 3 || Day == 4) && !Full->IsFireDoused() ? Full->GetWaterBarrel() : nullptr;
-			if (IsValid(Objective) && Focus != Objective && FVector::DistSquared(Objective->GetActorLocation(),
-				Goat->GetActorLocation()) < FMath::Square(1050.f))
+			const bool bNeedWater = (Day == 3 || Day == 4) && !Full->IsFireDoused();
+			const AActor* Primary = bToast ? Full->GetCeremonyTable() : bNeedWater ? Full->GetWaterBarrel() : nullptr;
+			const AActor* Alternate = bOrganic && bNeedWater ? Full->GetReserveWaterBarrel() : nullptr;
+			for (const AActor* Objective : { Primary, Alternate })
 			{
-				DrawWorldLabel(*Objective, bToast ? 83.f : 57.f, bToast ? TEXT("ROYAL TOAST") : TEXT("WATER BARREL"), Gold);
+				if (IsValid(Objective) && Focus != Objective && FVector::DistSquared(Objective->GetActorLocation(),
+					Goat->GetActorLocation()) < FMath::Square(1050.f))
+				{
+					DrawWorldLabel(*Objective, bToast ? 83.f : 57.f, bToast ? TEXT("ROYAL TOAST") : TEXT("WATER BARREL"), Gold);
+				}
 			}
 		}
 		return;

@@ -68,7 +68,7 @@ void AScapegoatFullGame::SpawnSabotageProps()
 	const FVector Fire = FindAnchor(TEXT("FireStation"));
 	for (const FVector Offset : { FVector(-288.f, -270.f, 0.f), FVector(255.f, -260.f, 0.f) })
 	{
-		const bool bSpare = !WaterBarrels.IsEmpty();
+		const bool bSpare = !bOrganicFestival && !WaterBarrels.IsEmpty();
 		WaterBarrels.Add(Place(CylinderMesh, AtFloor(Fire + Offset, 43.f), FVector(0.66f, 0.66f, 0.80f),
 			bSpare ? ReserveBlue : WaterBlue, 18.f));
 	}
@@ -85,12 +85,35 @@ const AActor* AScapegoatFullGame::GetCeremonyTable() const
 
 const AActor* AScapegoatFullGame::GetWaterBarrel() const
 {
+	if (bOrganicFestival)
+	{
+		for (const AActor* Barrel : WaterBarrels)
+		{
+			if (IsValid(Barrel) && !UsedWaterBarrels.Contains(Barrel))
+			{
+				return Barrel;
+			}
+		}
+		return nullptr;
+	}
 	const int32 Index = bSpareWaterActive ? 1 : 0;
 	return WaterBarrels.IsValidIndex(Index) ? WaterBarrels[Index].Get() : nullptr;
 }
 
 const AActor* AScapegoatFullGame::GetReserveWaterBarrel() const
 {
+	if (bOrganicFestival)
+	{
+		const AActor* Primary = GetWaterBarrel();
+		for (const AActor* Barrel : WaterBarrels)
+		{
+			if (IsValid(Barrel) && Barrel != Primary && !UsedWaterBarrels.Contains(Barrel))
+			{
+				return Barrel;
+			}
+		}
+		return nullptr;
+	}
 	return !bSpareWaterActive && WaterBarrels.IsValidIndex(1) ? WaterBarrels[1].Get() : nullptr;
 }
 
@@ -117,23 +140,38 @@ void AScapegoatFullGame::UpdateSabotage()
 	{
 		bSpareWaterActive = true;
 		SetFireDoused(false);
-		if (WaterBarrels.IsValidIndex(1) && IsValid(WaterBarrels[1]))
+		if (!bOrganicFestival && WaterBarrels.IsValidIndex(1) && IsValid(WaterBarrels[1]))
 		{
 			WaterBarrels[1]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(SabotageTintParameter, FVector(WaterBlue));
 		}
 		ShowFeedback(TEXT("THE BRAZIER IS LIT FOR ROYAL CHAOS"), GobletGold);
 	}
 
-	const int32 Index = bSpareWaterActive ? 1 : 0;
-	AStaticMeshActor* Barrel = WaterBarrels.IsValidIndex(Index) ? WaterBarrels[Index].Get() : nullptr;
 	const AActor* Brazier = GetBrazier();
-	if (IsFireDoused() || !IsValid(Barrel) || !IsValid(Brazier) || !Barrel->GetStaticMeshComponent()->IsSimulatingPhysics())
+	if (IsFireDoused() || !IsValid(Brazier))
 	{
 		return;
 	}
-	const FVector Delta = Barrel->GetActorLocation() - Brazier->GetActorLocation();
-	if (Delta.SizeSquared2D() <= FMath::Square(DouseRadius) && FMath::Abs(Delta.Z) <= 95.f)
+	const int32 First = bOrganicFestival ? 0 : bSpareWaterActive ? 1 : 0;
+	const int32 End = bOrganicFestival ? WaterBarrels.Num() : FMath::Min(First + 1, WaterBarrels.Num());
+	for (int32 Index = First; Index < End; ++Index)
 	{
+		AStaticMeshActor* Barrel = WaterBarrels[Index];
+		if (!IsValid(Barrel) || !Barrel->GetStaticMeshComponent()->IsSimulatingPhysics()
+			|| (bOrganicFestival && UsedWaterBarrels.Contains(Barrel)))
+		{
+			continue;
+		}
+		const FVector Delta = Barrel->GetActorLocation() - Brazier->GetActorLocation();
+		if (Delta.SizeSquared2D() > FMath::Square(DouseRadius) || FMath::Abs(Delta.Z) > 95.f)
+		{
+			continue;
+		}
+		if (bOrganicFestival)
+		{
+			UsedWaterBarrels.Add(Barrel);
+			UE_LOG(LogKingdomJam, Display, TEXT("SG28A water barrel %d used in Act %d"), Index + 1, FestivalDay);
+		}
 		SetFireDoused(true);
 		FireDousedAt = GetWorld()->GetTimeSeconds();
 		PresentBurst(EScapegoatBurst::Quench, Brazier->GetActorLocation() + FVector(0, 0, 26), -Delta);
@@ -145,6 +183,7 @@ void AScapegoatFullGame::UpdateSabotage()
 		ShowFeedback(TEXT("BRAZIER OUT!"), WaterBlue);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG17 water barrel doused the brazier at %.2fs on Day %d; guards remain independent"),
 			GetElapsed(), FestivalDay);
+		return;
 	}
 }
 

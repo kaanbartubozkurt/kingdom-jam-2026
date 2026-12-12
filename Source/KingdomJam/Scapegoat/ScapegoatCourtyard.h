@@ -27,9 +27,12 @@ public:
 	virtual const ACharacter* GetSecondGuard() const override { return PatrolGuard; }
 	virtual const TCHAR* GetHazardName() const override;
 	virtual const TCHAR* GetArenaPhaseName() const override;
-	virtual bool CanApproachStation() const override { return Phase != ECourtyardPhase::Practice; }
+	virtual bool CanApproachStation() const override { return bOrganicFestival || Phase != ECourtyardPhase::Practice; }
 	virtual bool CanBeginWarning() const override;
 	virtual bool CanWarnAwayFromStation() const override;
+	virtual FVector GetKingApproachGoal() const override;
+	virtual float GetKingApproachStopDistance() const override;
+	virtual bool ShouldApproachDuringWarning() const override;
 	virtual bool IsCharacterDown(const ACharacter& Character) const override;
 	bool IsCharacterBraced(const ACharacter& Character) const;
 	bool UsesDynamicInteractions() const { return bFocusedHeadbutt; }
@@ -38,6 +41,7 @@ public:
 	double GetTacticalBleatCooldownRemaining() const;
 	bool IsKingFrustrated() const;
 	bool IsFestivalSabotageEnabled() const { return bFestivalSabotage; }
+	virtual bool UsesOrganicFestival() const override { return bOrganicFestival; }
 	bool IsFireDoused() const { return bFireDoused; }
 	bool IsFireWindingUp() const;
 	bool IsGuardStrikeBlocked(const ACharacter& Attacker) const;
@@ -152,6 +156,7 @@ protected:
 	bool bShowPropRelay = false;
 	bool bKingFrustration = false;
 	bool bFestivalSabotage = false;
+	bool bOrganicFestival = false;
 
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="1", Units="cm"))
 	float TacticalBleatRange = 575.f;
@@ -184,6 +189,8 @@ private:
 	void ReactToPropContact(FPropMotion& Motion, ACharacter& Target);
 	bool IsChaosDemonstration() const;
 	bool CanWarnForFire() const;
+	bool IsFireReadyToWarn() const;
+	bool IsClearingFire() const;
 	double GetPhaseEnd() const;
 	void RefreshSignals();
 	bool ShouldPursueKing() const;
@@ -219,9 +226,11 @@ private:
 	FVector PatrolTurn;
 	double NextWarningAt = 0.0;
 	double PursuitAvailableAt = 0.0;
+	TOptional<FVector> FireClearanceGoal;
 	bool bPatrolReturning = false;
 	bool bGuardWarningAtStation = false;
 	bool bFireWindingUp = false;
+	bool bWarningIncludedFire = false;
 	bool bFireDoused = false;
 	ECourtyardPhase Phase = ECourtyardPhase::Practice;
 	ECourtyardPhase WarningPhase = ECourtyardPhase::Practice;

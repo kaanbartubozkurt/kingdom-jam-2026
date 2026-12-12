@@ -132,8 +132,12 @@ public:
 	virtual bool CanApproachStation() const { return true; }
 	virtual bool CanBeginWarning() const { return true; }
 	virtual bool CanWarnAwayFromStation() const { return false; }
+	virtual FVector GetKingApproachGoal() const { return GetHazardLocation(); }
+	virtual float GetKingApproachStopDistance() const { return 45.f; }
+	virtual bool ShouldApproachDuringWarning() const { return false; }
 	virtual bool DrivesKingForSequence() const { return false; }
 	virtual bool UsesSpatialDemonstrations() const { return false; }
+	virtual bool UsesOrganicFestival() const { return false; }
 	virtual bool IsCharacterDown(const ACharacter& Character) const { return false; }
 	const AActor* GetHeadbuttFocus() const;
 	float GetImpactFlash() const;
