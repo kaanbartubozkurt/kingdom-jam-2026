@@ -17,6 +17,8 @@
 
 namespace
 {
+	const FName DevBCourtyardMap(TEXT("/Game/Scapegoat/Maps/L_Courtyard"));
+	constexpr TCHAR DevBCourtyardOption[] = TEXT("SG29A");
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
 	constexpr float ControlTravel = 19.f;
@@ -49,17 +51,19 @@ AScapegoatFullGame::AScapegoatFullGame()
 void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
-	const bool bGreybox = GetArenaMap() == Super::GetArenaMap();
-	bFocusedHeadbutt = bGreybox && UGameplayStatics::HasOption(Options, TEXT("SG21C"));
+	const FName ArenaMap = GetArenaMap();
+	const bool bProductionCourtyard = ArenaMap == Super::GetArenaMap()
+		|| (ArenaMap == DevBCourtyardMap && UGameplayStatics::HasOption(Options, DevBCourtyardOption));
+	bFocusedHeadbutt = bProductionCourtyard && UGameplayStatics::HasOption(Options, TEXT("SG21C"));
 	bUseSkeletalGuards = bFocusedHeadbutt && UGameplayStatics::HasOption(Options, TEXT("SG22"));
 	bPlayerExperience = bFocusedHeadbutt || UGameplayStatics::HasOption(Options, TEXT("SG21B"));
 	bStory = bPlayerExperience && UGameplayStatics::HasOption(Options, TEXT("SG22"))
 		&& UGameplayStatics::HasOption(Options, TEXT("SG27Story"));
 	bSkipOpening = UGameplayStatics::HasOption(Options, TEXT("SG27SkipOpening"));
-	bBleatDistraction = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
-	bPropChainReactions = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
-	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
-	bFestivalSabotage = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG17ClassicFestival"));
+	bBleatDistraction = bProductionCourtyard && !UGameplayStatics::HasOption(Options, TEXT("SG15NoBleat"));
+	bPropChainReactions = bProductionCourtyard && !UGameplayStatics::HasOption(Options, TEXT("SG15ClassicProps"));
+	bKingFrustration = bProductionCourtyard && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
+	bFestivalSabotage = bProductionCourtyard && !UGameplayStatics::HasOption(Options, TEXT("SG17ClassicFestival"));
 	bOrganicFestival = bFocusedHeadbutt && bFestivalSabotage && UGameplayStatics::HasOption(Options, TEXT("SG28Organic"));
 	bComedyPhysics = bUseSkeletalGuards && UGameplayStatics::HasOption(Options, TEXT("SG28Comedy"));
 	if (bComedyPhysics)
@@ -148,6 +152,11 @@ FName AScapegoatFullGame::GetArenaMap() const
 FString AScapegoatFullGame::GetArenaOptions() const
 {
 	FString Options = FString::Printf(TEXT("game=%s"), *GetClass()->GetPathName());
+	if (GetArenaMap() == DevBCourtyardMap && UGameplayStatics::HasOption(OptionsString, DevBCourtyardOption))
+	{
+		Options.AppendChar(TEXT('?'));
+		Options.Append(DevBCourtyardOption);
+	}
 	Options += bBleatDistraction ? TEXT("") : TEXT("?SG15NoBleat");
 	Options += bPropChainReactions ? TEXT("") : TEXT("?SG15ClassicProps");
 	Options += bKingFrustration ? TEXT("") : TEXT("?SG15NoFrustration");
