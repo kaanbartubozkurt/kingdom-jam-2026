@@ -12,6 +12,7 @@
 #include "KingdomJam.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ScapegoatPropArt.h"
 
 namespace
 {
@@ -447,6 +448,7 @@ void AScapegoatFullGame::SpawnFestivalPlaceholders()
 				Mesh->SetMassOverrideInKg(NAME_None, 14.f, true);
 				Mesh->SetNotifyRigidBodyCollision(true);
 				Mesh->SetUseCCD(true);
+				ScapegoatPropArt::Attach(*Piece, EScapegoatPropArt::Crate);
 			}
 			else
 			{

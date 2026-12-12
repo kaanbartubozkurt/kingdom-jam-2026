@@ -1,4 +1,5 @@
 #include "ScapegoatPlayground.h"
+#include "ScapegoatPropArt.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -148,7 +149,8 @@ void AScapegoatPlayground::SpawnArena()
 		}
 	}
 
-	const auto Place = [&](UStaticMesh* Mesh, const FVector& Point, const FVector& Scale, const FLinearColor& Color, float Mass, FName Tag)
+	const auto Place = [&](UStaticMesh* Mesh, const FVector& Point, const FVector& Scale,
+		const FLinearColor& Color, float Mass, FName Tag, EScapegoatPropArt Art)
 	{
 		const float HalfHeight = Mesh->GetBounds().BoxExtent.Z * Scale.Z;
 		AStaticMeshActor* Prop = SpawnShape(Mesh, AtFloor(Origin + Point, HalfHeight + 2.f), Scale, Color, true);
@@ -160,18 +162,24 @@ void AScapegoatPlayground::SpawnArena()
 			Body->SetLinearDamping(0.17f);
 			Body->SetAngularDamping(0.46f);
 			RegisterImpactProp(*Prop);
+			ScapegoatPropArt::Attach(*Prop, Art);
 		}
 		return Prop;
 	};
-	CrateLead = Place(CubeMesh, CrateMark, FVector(0.66f), FLinearColor(0.14f, 0.88f, 0.48f), 14.f, TEXT("PlaygroundLead"));
-	Place(CubeMesh, CrateMark + FVector(0.f, 103.f, 0.f), FVector(0.64f), FLinearColor(0.06f, 0.68f, 0.75f), 12.f, TEXT("PlaygroundRelay"));
-	Place(CubeMesh, CrateMark + FVector(5.f, 203.f, 0.f), FVector(0.62f), FLinearColor(0.06f, 0.68f, 0.75f), 12.f, TEXT("PlaygroundEnd"));
-	Place(CylinderMesh, FVector(500.f, -265.f, 0.f), FVector(0.66f, 0.66f, 0.79f), FLinearColor(0.94f, 0.48f, 0.12f), 16.f, TEXT("PlaygroundBarrel"));
-	Place(CubeMesh, FVector(321.f, 93.f, 0.f), FVector(1.46f, 0.74f, 0.67f), FLinearColor(0.63f, 0.32f, 0.13f), 29.f, TEXT("ScapegoatTable"));
+	CrateLead = Place(CubeMesh, CrateMark, FVector(0.66f), FLinearColor(0.14f, 0.88f, 0.48f), 14.f,
+		TEXT("PlaygroundLead"), EScapegoatPropArt::Crate);
+	Place(CubeMesh, CrateMark + FVector(0.f, 103.f, 0.f), FVector(0.64f), FLinearColor(0.06f, 0.68f, 0.75f), 12.f,
+		TEXT("PlaygroundRelay"), EScapegoatPropArt::Crate);
+	Place(CubeMesh, CrateMark + FVector(5.f, 203.f, 0.f), FVector(0.62f), FLinearColor(0.06f, 0.68f, 0.75f), 12.f,
+		TEXT("PlaygroundEnd"), EScapegoatPropArt::Crate);
+	Place(CylinderMesh, FVector(500.f, -265.f, 0.f), FVector(0.66f, 0.66f, 0.79f), FLinearColor(0.94f, 0.48f, 0.12f), 16.f,
+		TEXT("PlaygroundBarrel"), EScapegoatPropArt::Barrel);
+	Place(CubeMesh, FVector(321.f, 93.f, 0.f), FVector(1.46f, 0.74f, 0.67f), FLinearColor(0.63f, 0.32f, 0.13f), 29.f,
+		TEXT("ScapegoatTable"), EScapegoatPropArt::Table);
 	if (bFocusedHeadbutt)
 	{
 		PursuitCover = Place(CubeMesh, FVector(-160.f, -420.f, 0.f), FVector(0.73f, 1.36f, 0.73f),
-			FLinearColor(0.14f, 0.63f, 0.37f), 24.f, TEXT("PlaygroundCover"));
+			FLinearColor(0.14f, 0.63f, 0.37f), 24.f, TEXT("PlaygroundCover"), EScapegoatPropArt::Table);
 		if (PursuitCover)
 		{
 			PursuitCover->Tags.Add(TEXT("ScapegoatTable"));

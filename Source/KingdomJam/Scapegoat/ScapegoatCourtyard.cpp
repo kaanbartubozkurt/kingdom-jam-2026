@@ -14,6 +14,7 @@
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatKing.h"
+#include "ScapegoatPropArt.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -120,6 +121,7 @@ void AScapegoatCourtyard::SpawnArena()
 			Body->SetLinearDamping(bTable ? 0.28f : 0.1f);
 			Body->SetAngularDamping(0.45f);
 			RegisterImpactProp(*Prop);
+			ScapegoatPropArt::Attach(*Prop, bTable ? EScapegoatPropArt::Table : EScapegoatPropArt::Crate);
 		}
 	};
 	TArray<AActor*> CrateAnchors;
