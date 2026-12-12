@@ -26,6 +26,14 @@ namespace
 	const FLinearColor FinaleMint(0.22f, 0.92f, 0.52f);
 	const FLinearColor Red(1.f, 0.14f, 0.06f);
 	const TCHAR* AimNames[] = { TEXT("LEFT"), TEXT("CENTER"), TEXT("RIGHT") };
+
+	float ReadBoundedTuning(const FString& Options, const TCHAR* Key, float Default, float Minimum, float Maximum)
+	{
+		float Value = Default;
+		const FString Text = UGameplayStatics::ParseOption(Options, Key);
+		return Text.IsNumeric() && LexTryParseString(Value, *Text) && FMath::IsFinite(Value)
+			? FMath::Clamp(Value, Minimum, Maximum) : Default;
+	}
 }
 
 AScapegoatFullGame::AScapegoatFullGame()
@@ -53,6 +61,16 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	bKingFrustration = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG15NoFrustration"));
 	bFestivalSabotage = bGreybox && !UGameplayStatics::HasOption(Options, TEXT("SG17ClassicFestival"));
 	bOrganicFestival = bFocusedHeadbutt && bFestivalSabotage && UGameplayStatics::HasOption(Options, TEXT("SG28Organic"));
+	bComedyPhysics = bUseSkeletalGuards && UGameplayStatics::HasOption(Options, TEXT("SG28Comedy"));
+	if (bComedyPhysics)
+	{
+		ComedyStrength = ReadBoundedTuning(Options, TEXT("SG28Heavy"), ComedyStrength, 1.4f, 1.7f);
+		ComedyDownSeconds = ReadBoundedTuning(Options, TEXT("SG28Down"), ComedyDownSeconds, 1.5f, 2.2f);
+		ComedyLift = ReadBoundedTuning(Options, TEXT("SG28Lift"), ComedyLift, 1.f, 1.5f);
+		ComedySpin = ReadBoundedTuning(Options, TEXT("SG28Spin"), ComedySpin, 1.f, 1.5f);
+		UE_LOG(LogKingdomJam, Display, TEXT("SG28B comedy physics: heavy %.2f, down %.2fs, lift %.2f, spin %.2f"),
+			ComedyStrength, ComedyDownSeconds, ComedyLift, ComedySpin);
+	}
 	if (bFestivalSabotage)
 	{
 		MaxMomentumKnockback = 1010.f;
@@ -137,6 +155,11 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	Options += bFocusedHeadbutt ? TEXT("?SG21C") : bPlayerExperience ? TEXT("?SG21B") : TEXT("");
 	Options += bStory ? TEXT("?SG27Story?SG27SkipOpening") : TEXT("");
 	Options += bOrganicFestival ? TEXT("?SG28Organic") : TEXT("");
+	if (bComedyPhysics)
+	{
+		Options += FString::Printf(TEXT("?SG28Comedy?SG28Heavy=%g?SG28Down=%g?SG28Lift=%g?SG28Spin=%g"),
+			ComedyStrength, ComedyDownSeconds, ComedyLift, ComedySpin);
+	}
 	return Options;
 }
 

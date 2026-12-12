@@ -79,13 +79,13 @@ bool AScapegoatFullGame::StageStoryScene()
 	Goat->SetActorEnableCollision(false);
 	King->SetScriptedRide(true);
 	const float Yaw = StoryStage.Rotator().Yaw;
-	const FVector GoatMark = StoryStage.TransformPositionNoScale(FVector(-8.f, -80.f, 0.f));
-	const FVector KingMark = StoryStage.TransformPositionNoScale(FVector(20.f, 68.f, 0.f));
+	const FVector StagedGoat = StoryStage.TransformPositionNoScale(FVector(-8.f, -80.f, 0.f));
+	const FVector StagedKing = StoryStage.TransformPositionNoScale(FVector(20.f, 68.f, 0.f));
 	const float GoatHeight = Goat->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const float RoyalHeight = King->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	Goat->SetActorLocationAndRotation(AtFloor(GoatMark, GoatHeight), FRotator(0.f, Yaw + 156.f, 0.f),
+	Goat->SetActorLocationAndRotation(AtFloor(StagedGoat, GoatHeight), FRotator(0.f, Yaw + 156.f, 0.f),
 		false, nullptr, ETeleportType::TeleportPhysics);
-	King->SetActorLocationAndRotation(AtFloor(KingMark, RoyalHeight), FRotator(0.f, Yaw + 191.f, 0.f),
+	King->SetActorLocationAndRotation(AtFloor(StagedKing, RoyalHeight), FRotator(0.f, Yaw + 191.f, 0.f),
 		false, nullptr, ETeleportType::TeleportPhysics);
 	UCameraComponent& Camera = *StoryCamera->GetCameraComponent();
 	Camera.bConstrainAspectRatio = false;

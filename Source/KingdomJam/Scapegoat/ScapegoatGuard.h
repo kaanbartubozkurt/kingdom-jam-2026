@@ -5,6 +5,7 @@
 
 class UStaticMeshComponent;
 class UScapegoatGuardAnimation;
+namespace ScapegoatRagdoll { struct FKnockdownTuning; }
 
 UCLASS()
 class AScapegoatGuard : public ACharacter
@@ -18,8 +19,9 @@ public:
 	void SetWindingUp(bool bWindingUp, float Duration);
 	void PresentAttack();
 	void PresentLightHit();
-	bool TryStartGuardRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource);
-	void BeginKnockdown(const FVector& LaunchVelocity, float Duration, bool bDropSpear);
+	bool TryStartGuardRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource,
+		const ScapegoatRagdoll::FKnockdownTuning* Tuning = nullptr);
+	void BeginKnockdown(const FVector& LaunchVelocity, float Duration, bool bDropSpear, bool bComedy = false);
 	bool IsGuardRagdoll() const { return SimEndsAt >= 0.0; }
 	bool IsPhysicallyDown() const;
 	bool IsSpearLoose() const;
@@ -56,6 +58,8 @@ private:
 	FVector StandingAnchor = FVector::ZeroVector;
 	FVector RagdollOrigin = FVector::ZeroVector;
 	FVector RagdollDirection = FVector::ForwardVector;
+	float RagdollSpeedScale = 1.f;
+	float RagdollLiftScale = 1.f;
 	FVector ChestFront = FVector::RightVector;
 	double SimEndsAt = -1.0;
 	double FallbackAt = -1.0;
@@ -66,6 +70,7 @@ private:
 	double FallCueAt = -1.0;
 	double SpearReturnStartedAt = -1.0;
 	bool bRaisedRecoveryMesh = false;
+	bool bComedyKnockdown = false;
 	bool bWaitingForClearance = false;
 	bool bWinding = false;
 	bool bSpearLandCuePlayed = false;

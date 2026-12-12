@@ -622,7 +622,7 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 		{
 			bReportedFocusedCharacter = true;
 			bKingHit = Character == King.Get();
-			bFullImpact = ResolveFocusedCharacterHit(*Character, Direction, ClosingSpeed, Alignment, bGuardInterrupted);
+			bFullImpact = ResolveFocusedCharacterHit(*Character, Direction, ClosingSpeed, Alignment, bFastApproach, bGuardInterrupted);
 			bKingLaunched = bKingHit && bFullImpact;
 		}
 		else if (Character)

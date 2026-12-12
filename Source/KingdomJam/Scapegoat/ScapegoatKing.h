@@ -6,6 +6,7 @@
 
 class AScapegoatGameMode;
 enum class EScapegoatKingAction : uint8;
+namespace ScapegoatRagdoll { struct FKnockdownTuning; }
 
 UENUM(BlueprintType)
 enum class EScapegoatKingState : uint8
@@ -41,7 +42,10 @@ public:
 	bool EnableRoyalPresentation();
 	bool HasRoyalPresentation() const;
 	void PresentRoyalAction(EScapegoatKingAction Action, float Duration = 0.f);
-	bool TryStartRoyalRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource);
+	bool TryStartRoyalRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource,
+		const ScapegoatRagdoll::FKnockdownTuning* Tuning = nullptr);
+	void BeginComedyKnockdown(float DownSeconds);
+	bool IsImpactRecoveryLocked() const;
 	bool IsRoyalRagdoll() const { return RoyalSimEndsAt >= 0.0; }
 	FVector GetRoyalGroundBodyPoint(const FVector& Observer) const;
 	float GetStateTimeRemaining() const;
@@ -111,11 +115,16 @@ private:
 	FTransform RoyalMeshRest = FTransform::Identity;
 	FTransform RoyalRecoveryStart = FTransform::Identity;
 	FVector RoyalStandingAnchor = FVector::ZeroVector;
+	FVector RoyalRagdollOrigin = FVector::ZeroVector;
+	FVector RoyalRagdollDirection = FVector::ForwardVector;
 	FVector RoyalChestFront = FVector::ForwardVector;
 	double RoyalSimEndsAt = -1.0;
 	double RoyalSimTimeout = 0.0;
 	double RoyalBlendStartedAt = -1.0;
 	double RoyalWalkLockedUntil = 0.0;
+	float RoyalRagdollSpeedScale = 1.f;
+	float RoyalRagdollLiftScale = 1.f;
+	bool bRoyalComedyRagdoll = false;
 	bool bRoyalRecoveryWaiting = false;
 	bool bRoyalFallCuePending = false;
 };

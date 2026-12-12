@@ -315,6 +315,10 @@ void AScapegoatCourtyard::HandlePropHit(UPrimitiveComponent* HitComponent, AActo
 		{
 			NextRelayFeedbackAt = Now + 0.42;
 			ShowFeedback(TEXT("PROP CHAIN!"), Cleared);
+			if (bComedyPhysics)
+			{
+				PresentBurst(EScapegoatBurst::Chain, Hit.ImpactPoint, Direction);
+			}
 			if (RoundAudio->IsFestivalAudioEnabled()
 				&& (IsWoodenAudioProp(*HitComponent->GetOwner()) || IsWoodenAudioProp(*OtherActor)))
 			{
@@ -359,7 +363,9 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	// One reaction per body and recipient until the body settles, plus a short shared receiver cooldown.
 	Motion.StruckActors.Add(TargetKey);
 	NextPropReactionAt.FindOrAdd(TargetKey) = Now + 0.48;
-	PresentBurst(ApproachSpeed >= 575.f ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
+	const bool bComedyChain = bComedyPhysics && &Target != Goat && (bChain || Motion.StruckActors.Num() > 1)
+		&& !IsCharacterBraced(Target) && Target.GetCharacterMovement()->IsMovingOnGround();
+	PresentBurst(bComedyChain ? EScapegoatBurst::Chain : ApproachSpeed >= 575.f ? EScapegoatBurst::Heavy : EScapegoatBurst::Light,
 		Body->GetComponentLocation() + Toward * 22., Toward);
 	const auto PlayPropContact = [&]()
 	{
@@ -374,6 +380,10 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	};
 	if (&Target != Goat && ResolvePropCharacterHit(Target, Toward, ApproachSpeed, Body->GetOwner()))
 	{
+		if (bComedyChain)
+		{
+			ShowFeedback(TEXT("PROP CHAIN!"), Cleared);
+		}
 		PlayPropContact();
 		return;
 	}

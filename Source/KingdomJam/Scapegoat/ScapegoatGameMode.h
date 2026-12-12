@@ -25,7 +25,7 @@ enum class EScapegoatRound : uint8
 	Restarting
 };
 
-enum class EScapegoatBurst : uint8 { Light, Heavy, Fall, Fire, Quench };
+enum class EScapegoatBurst : uint8 { Light, Heavy, Fall, Fire, Quench, Chain };
 
 struct FScapegoatFeedbackBurst
 {
@@ -251,7 +251,7 @@ protected:
 	virtual bool TryInterruptGuard(ACharacter& Attacker);
 	virtual bool TryLaunchGuard(ACharacter& GuardTarget, const FVector& LaunchVelocity) { return false; }
 	virtual bool ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, float Alignment,
-		bool& bGuardInterrupted) { return false; }
+		bool bFastApproach, bool& bGuardInterrupted) { return false; }
 	virtual bool OnManualBleat() { return false; }
 	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
 	virtual void OnKingHeadbutted(bool bLaunched) {}

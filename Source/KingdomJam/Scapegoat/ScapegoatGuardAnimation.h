@@ -19,7 +19,7 @@ class UScapegoatGuardAnimation : public UAnimInstance
 public:
 	void Present(EScapegoatGuardAction Action, float Duration = 0.f);
 	void EndWindup();
-	void BeginRecovery(bool bFaceDown, bool bSnapshot);
+	void BeginRecovery(bool bFaceDown, bool bSnapshot, bool bComedy = false);
 	virtual void NativeInitializeAnimation() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
@@ -39,6 +39,7 @@ public:
 	static const FName RecoveryPoseName;
 	static constexpr float RecoveryBlendSeconds = .23f;
 	static constexpr float RecoverySeconds = .65f;
+	static constexpr float ComedyRecoverySeconds = .91f;
 
 	EScapegoatGuardAction GetActiveAction() const { return ActiveAction; }
 	bool IsActionPlaying() const;

@@ -42,6 +42,7 @@ public:
 	bool IsKingFrustrated() const;
 	bool IsFestivalSabotageEnabled() const { return bFestivalSabotage; }
 	virtual bool UsesOrganicFestival() const override { return bOrganicFestival; }
+	bool UsesComedyPhysics() const { return bComedyPhysics; }
 	bool IsFireDoused() const { return bFireDoused; }
 	bool IsFireWindingUp() const;
 	bool IsGuardStrikeBlocked(const ACharacter& Attacker) const;
@@ -110,7 +111,7 @@ protected:
 	void TrackGuardFlight(ACharacter& GuardTarget);
 	virtual bool ResolveGuardRelay(ACharacter& Source, ACharacter& Receiver, const FVector& Direction);
 	virtual bool ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, float Alignment,
-		bool& bGuardInterrupted) override;
+		bool bFastApproach, bool& bGuardInterrupted) override;
 
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Dynamic", meta=(ClampMin="1", Units="cm/s"))
 	float KnockdownClosingSpeed = 575.f;
@@ -141,7 +142,7 @@ private:
 	void UpdateGuardFlights();
 	bool TryRelayGuardImpact(ACharacter& Source, const FVector& From, const FVector& To);
 	bool ResolveDynamicHit(ACharacter& Target, const FVector& Direction, float Power, float KnockdownSpeed, const AActor* Source,
-		bool bCanInterrupt, bool bCanRelay, bool& bInterrupted, bool bGlancing = false);
+		bool bCanInterrupt, bool bCanRelay, bool& bInterrupted, bool bGlancing = false, bool bFastApproach = false);
 	bool ResolvePropCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, const AActor* Prop);
 
 	TMap<TWeakObjectPtr<const ACharacter>, FRecovery> Recovery;
@@ -157,6 +158,11 @@ protected:
 	bool bKingFrustration = false;
 	bool bFestivalSabotage = false;
 	bool bOrganicFestival = false;
+	bool bComedyPhysics = false;
+	float ComedyStrength = 1.55f;
+	float ComedyDownSeconds = 1.80f;
+	float ComedyLift = 1.4f;
+	float ComedySpin = 1.35f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Courtyard|Experiment", meta=(ClampMin="1", Units="cm"))
 	float TacticalBleatRange = 575.f;

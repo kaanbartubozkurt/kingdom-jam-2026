@@ -61,7 +61,7 @@ void UScapegoatGuardAnimation::EndWindup()
 	}
 }
 
-void UScapegoatGuardAnimation::BeginRecovery(bool bFaceDown, bool bSnapshot)
+void UScapegoatGuardAnimation::BeginRecovery(bool bFaceDown, bool bSnapshot, bool bComedy)
 {
 	if (bSnapshot)
 	{
@@ -69,5 +69,6 @@ void UScapegoatGuardAnimation::BeginRecovery(bool bFaceDown, bool bSnapshot)
 		RecoveryRemaining = RecoveryBlendSeconds;
 		RecoveryPoseWeight = 1.f;
 	}
-	Present(bFaceDown ? EScapegoatGuardAction::RecoveryFront : EScapegoatGuardAction::RecoveryBack, RecoverySeconds);
+	Present(bFaceDown ? EScapegoatGuardAction::RecoveryFront : EScapegoatGuardAction::RecoveryBack,
+		bComedy ? ComedyRecoverySeconds : RecoverySeconds);
 }

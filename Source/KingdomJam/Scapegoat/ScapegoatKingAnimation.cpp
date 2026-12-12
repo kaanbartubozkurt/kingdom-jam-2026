@@ -1,6 +1,10 @@
 #include "ScapegoatKingAnimation.h"
 
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 
 const FName UScapegoatKingAnimation::ActionSlot(TEXT("KingAction"));
@@ -29,6 +33,24 @@ void UScapegoatKingAnimation::NativeUpdateAnimation(float DeltaSeconds)
 		RecoveryRemaining = FMath::Max(0.f, RecoveryRemaining - DeltaSeconds);
 		RecoveryPoseWeight = FMath::SmoothStep(0.f, 1.f, RecoveryRemaining / RecoveryBlendSeconds);
 	}
+	if (ComedyGetUpAt >= 0. && ActiveAction == EScapegoatKingAction::HeavyHit && ActiveMontage && Montage_IsActive(ActiveMontage))
+	{
+		const ACharacter* Character = Cast<ACharacter>(Pawn);
+		if (GetWorld()->GetTimeSeconds() >= ComedyGetUpAt && Character && Character->GetCharacterMovement()->IsMovingOnGround())
+		{
+			ComedyGetUpAt = -1.;
+			BeginRecovery(EScapegoatKingAction::GetUpBack, true);
+		}
+		else
+		{
+			const float DownPose = ActiveMontage->GetPlayLength() * .49f;
+			if (Montage_IsPlaying(ActiveMontage) && Montage_GetPosition(ActiveMontage) >= DownPose)
+			{
+				Montage_SetPosition(ActiveMontage, DownPose);
+				Montage_Pause(ActiveMontage);
+			}
+		}
+	}
 }
 
 void UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duration)
@@ -48,16 +70,27 @@ void UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duratio
 	}
 }
 
-void UScapegoatKingAnimation::BeginRecovery(EScapegoatKingAction Action)
+void UScapegoatKingAnimation::BeginRecovery(EScapegoatKingAction Action, bool bComedy)
 {
 	SavePoseSnapshot(RecoveryPoseName);
 	RecoveryRemaining = RecoveryBlendSeconds;
 	RecoveryPoseWeight = 1.f;
-	Present(Action);
+	Present(Action, bComedy ? ComedyRecoverySeconds : 0.f);
+}
+
+void UScapegoatKingAnimation::HoldComedyKnockdown(float DownSeconds)
+{
+	Present(EScapegoatKingAction::HeavyHit, .96f);
+	ComedyGetUpAt = GetWorld()->GetTimeSeconds() + DownSeconds;
 }
 
 void UScapegoatKingAnimation::CancelRecovery()
 {
+	if (ComedyGetUpAt >= 0. && ActiveAction == EScapegoatKingAction::HeavyHit && ActiveMontage)
+	{
+		Montage_Stop(.10f, ActiveMontage);
+	}
+	ComedyGetUpAt = -1.;
 	RecoveryRemaining = 0.f;
 	RecoveryPoseWeight = 0.f;
 }
