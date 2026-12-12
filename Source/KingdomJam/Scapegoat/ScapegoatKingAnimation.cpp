@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
+#include "ScapegoatRagdoll.h"
 
 const FName UScapegoatKingAnimation::ActionSlot(TEXT("KingAction"));
 const FName UScapegoatKingAnimation::RecoveryPoseName(TEXT("RoyalRagdollRecovery"));
@@ -70,9 +71,22 @@ void UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duratio
 	}
 }
 
-void UScapegoatKingAnimation::BeginRecovery(EScapegoatKingAction Action, bool bComedy)
+float UScapegoatKingAnimation::GetGroundingWeight() const
 {
-	SavePoseSnapshot(RecoveryPoseName);
+	return ActiveAction == EScapegoatKingAction::GetUpFront || ActiveAction == EScapegoatKingAction::GetUpBack
+		? ScapegoatRagdoll::GetGroundingWeight(*this, ActiveMontage, RecoveryPoseWeight) : 0.f;
+}
+
+void UScapegoatKingAnimation::BeginRecovery(EScapegoatKingAction Action, bool bComedy, const FTransform* MeshWorld)
+{
+	if (MeshWorld)
+	{
+		ScapegoatRagdoll::CaptureGetUpPose(*this, RecoveryPoseName, *MeshWorld);
+	}
+	else
+	{
+		SavePoseSnapshot(RecoveryPoseName);
+	}
 	RecoveryRemaining = RecoveryBlendSeconds;
 	RecoveryPoseWeight = 1.f;
 	Present(Action, bComedy ? ComedyRecoverySeconds : 0.f);

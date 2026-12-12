@@ -18,7 +18,8 @@ class UScapegoatKingAnimation : public UAnimInstance
 
 public:
 	void Present(EScapegoatKingAction Action, float Duration = 0.f);
-	void BeginRecovery(EScapegoatKingAction Action, bool bComedy = false);
+	void BeginRecovery(EScapegoatKingAction Action, bool bComedy = false, const FTransform* MeshWorld = nullptr);
+	float GetGroundingWeight() const;
 	void HoldComedyKnockdown(float DownSeconds);
 	void CancelRecovery();
 	virtual void NativeInitializeAnimation() override;
@@ -38,7 +39,7 @@ public:
 
 	static const FName ActionSlot;
 	static const FName RecoveryPoseName;
-	static constexpr float RecoveryBlendSeconds = .23f;
+	static constexpr float RecoveryBlendSeconds = .31f;
 	static constexpr float ComedyRecoverySeconds = 1.05f;
 
 private:

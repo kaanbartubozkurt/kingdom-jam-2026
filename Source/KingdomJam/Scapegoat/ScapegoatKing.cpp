@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "KingdomJam.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ScapegoatGameMode.h"
@@ -79,7 +80,14 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateRoyalPhysics();
-	if (!Prototype || Prototype->GetRoundState() != EScapegoatRound::Playing || Prototype->DrivesKingForSequence())
+	if (!Prototype || Prototype->GetRoundState() != EScapegoatRound::Playing)
+	{
+		return;
+	}
+	UCharacterMovementComponent& Movement = *GetCharacterMovement();
+	const bool bSequence = Prototype->DrivesKingForSequence();
+	Movement.bOrientRotationToMovement = bSequence;
+	if (bSequence)
 	{
 		return;
 	}
@@ -87,7 +95,15 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	if ((State == EScapegoatKingState::Approach || State == EScapegoatKingState::Recover) && Prototype->IsCharacterDown(*this))
+	const bool bTravelState = State == EScapegoatKingState::Approach || State == EScapegoatKingState::Recover;
+	const bool bGrounded = Movement.IsMovingOnGround();
+	if (bTravelState && (!bGrounded || Prototype->IsCharacterDown(*this)))
+	{
+		NextProgressCheck = 0.0;
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bTravelState && Now < ResumeAfterImpactAt)
 	{
 		return;
 	}
@@ -97,8 +113,8 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 		|| (!Detour.IsEmpty() && (!Prototype->UsesOrganicFestival() || State == EScapegoatKingState::Recover)))
 		&& !LastApproachTarget.Equals(Hazard))
 	{
-		LastApproachTarget = Hazard;
 		Detour.Reset();
+		BlockedAttempts = 0;
 		EnterState(EScapegoatKingState::Approach, ApproachTimeout);
 	}
 
@@ -107,37 +123,51 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 	{
 	case EScapegoatKingState::Approach:
 	{
-		if (IsApproachDelayed())
+		if (IsApproachDelayed() || Now < ApproachReadyAt)
 		{
+			Face(Hazard - GetActorLocation(), DeltaSeconds);
 			break;
 		}
 		if (!Prototype->CanApproachStation())
 		{
-			StateEndsAt = GetWorld()->GetTimeSeconds() + ApproachTimeout;
+			StateEndsAt = Now + ApproachTimeout;
 			NextProgressCheck = 0.0;
+			WatchStation(Hazard, DeltaSeconds);
 			break;
 		}
 		const FVector ToHazard = Hazard - GetActorLocation();
 		const bool bAtStation = ToHazard.SizeSquared2D() <= FMath::Square(Prototype->GetKingApproachStopDistance());
-		if (GetCharacterMovement()->IsMovingOnGround() && (bAtStation || Prototype->CanWarnAwayFromStation()))
+		if (bAtStation || Prototype->CanWarnAwayFromStation())
 		{
-			GetCharacterMovement()->StopMovementImmediately();
+			BlockedAttempts = 0;
+			Movement.StopMovementImmediately();
 			if (Prototype->CanBeginWarning())
 			{
 				EnterState(EScapegoatKingState::Telegraph, TelegraphDuration);
 			}
+			else
+			{
+				WatchStation(Hazard, DeltaSeconds);
+			}
 		}
-		else if (bStateElapsed || (GetCharacterMovement()->IsMovingOnGround() && IsMovementBlocked(Hazard)))
+		else if (bStateElapsed || IsMovementBlocked(Hazard))
 		{
+			Movement.StopMovementImmediately();
 			bAdvanceAfterRecovery = false;
-			EnterState(EScapegoatKingState::Recover, RecoveryDuration);
 			PlanDetour();
+			BlockedAttempts = FMath::Min(BlockedAttempts + 1, 3);
+			const float Wait = Detour.IsEmpty() ? RecoveryDuration + .5f * BlockedAttempts : ApproachTimeout;
+			EnterState(EScapegoatKingState::Recover, Wait);
+			if (BlockedAttempts == 1)
+			{
+				PresentRoyalAction(EScapegoatKingAction::Angry);
+			}
 			UE_LOG(LogKingdomJam, Display, TEXT("SCAPEGOAT approach blocked at %s; %d recovery waypoints toward %s"),
 				*GetActorLocation().ToCompactString(), Detour.Num(), Prototype->GetHazardName());
 		}
 		else
 		{
-			AddMovementInput(ToHazard.GetSafeNormal2D());
+			WalkToward(Hazard, Prototype->GetKingApproachStopDistance(), DeltaSeconds);
 		}
 		break;
 	}
@@ -157,9 +187,13 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 				{
 					Detour.RemoveAt(0);
 				}
-				const FVector Heading = Detour.IsEmpty() ? TowardFire : Detour[0] - GetActorLocation();
-				AddMovementInput(Heading.GetSafeNormal2D(), .62f);
+				const FVector Goal = Detour.IsEmpty() ? Hazard : Detour[0];
+				WalkToward(Goal, Detour.IsEmpty() ? Prototype->GetKingApproachStopDistance() : 18.f, DeltaSeconds, .62f);
 			}
+		}
+		else if (bGrounded)
+		{
+			Face(Hazard - GetActorLocation(), DeltaSeconds);
 		}
 		break;
 	case EScapegoatKingState::Demonstrate:
@@ -170,7 +204,7 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 		}
 		break;
 	case EScapegoatKingState::Interrupted:
-		if (bStateElapsed)
+		if (bStateElapsed && bGrounded && !Prototype->IsCharacterDown(*this) && Now >= ResumeAfterImpactAt)
 		{
 			bAdvanceAfterRecovery = true;
 			EnterState(EScapegoatKingState::Recover, RecoveryDuration);
@@ -193,16 +227,23 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 			{
 				Detour.RemoveAt(0);
 				NextProgressCheck = 0.0;
+				if (Detour.IsEmpty())
+				{
+					EnterState(EScapegoatKingState::Approach, ApproachTimeout);
+					break;
+				}
 			}
 			if (!Detour.IsEmpty())
 			{
-				if (GetCharacterMovement()->IsMovingOnGround() && IsMovementBlocked(Detour[0]))
+				if (bStateElapsed || IsMovementBlocked(Detour[0]))
 				{
-					PlanDetour();
+					Movement.StopMovementImmediately();
+					Detour.Reset();
+					StateEndsAt = Now + RecoveryDuration;
 				}
-				if (!Detour.IsEmpty())
+				else
 				{
-					AddMovementInput((Detour[0] - GetActorLocation()).GetSafeNormal2D());
+					WalkToward(Detour[0], 18.f, DeltaSeconds, .82f);
 				}
 				break;
 			}
@@ -215,8 +256,55 @@ void AScapegoatKing::Tick(float DeltaSeconds)
 			}
 			EnterState(EScapegoatKingState::Approach, ApproachTimeout);
 		}
+		else
+		{
+			WatchStation(Hazard, DeltaSeconds);
+		}
 		break;
 	}
+}
+
+void AScapegoatKing::Face(const FVector& Direction, float DeltaSeconds)
+{
+	if (Direction.SizeSquared2D() < FMath::Square(20.f))
+	{
+		return;
+	}
+	const double Yaw = Direction.Rotation().Yaw;
+	if (FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, Yaw)) > 4.)
+	{
+		SetActorRotation(FMath::RInterpConstantTo(GetActorRotation(), FRotator(0., Yaw, 0.), DeltaSeconds, 275.f));
+	}
+}
+
+void AScapegoatKing::WalkToward(const FVector& Goal, float StopDistance, float DeltaSeconds, float Pace)
+{
+	const FVector Direction = Goal - GetActorLocation();
+	Face(Direction, DeltaSeconds);
+	const FVector Heading = Direction.GetSafeNormal2D();
+	const float Alignment = FMath::Max(.28, FVector::DotProduct(GetActorForwardVector(), Heading));
+	const float Arrival = FMath::GetMappedRangeValueClamped(FVector2f(0.f, 115.f), FVector2f(.36f, 1.f),
+		static_cast<float>(Direction.Size2D()) - StopDistance);
+	AddMovementInput(Heading, Alignment * FMath::Min(Arrival, Pace));
+}
+
+void AScapegoatKing::WatchStation(const FVector& Station, float DeltaSeconds)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now >= NextIdleGlanceAt)
+	{
+		const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+		const APawn* Goat = Player ? Player->GetPawn() : nullptr;
+		const FVector TowardGoat = Goat ? Goat->GetActorLocation() - GetActorLocation() : FVector::ZeroVector;
+		if (TowardGoat.SizeSquared2D() > FMath::Square(80.) && TowardGoat.SizeSquared2D() < FMath::Square(310.)
+			&& FMath::Abs(TowardGoat.Z) < 70.)
+		{
+			IdleGlanceDirection = TowardGoat;
+			IdleGlanceEndsAt = Now + .9;
+			NextIdleGlanceAt = Now + 3.2;
+		}
+	}
+	Face(Now < IdleGlanceEndsAt ? IdleGlanceDirection : Station - GetActorLocation(), DeltaSeconds);
 }
 
 float AScapegoatKing::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
@@ -250,16 +338,13 @@ bool AScapegoatKing::ReceiveHeadbutt(const FVector& LaunchVelocity)
 
 bool AScapegoatKing::ApplyPhysicalImpact(const FVector& LaunchVelocity)
 {
-	if (bOnScriptedRide)
+	if (bOnScriptedRide || IsRoyalRagdoll() || IsImpactRecoveryLocked())
 	{
 		return false;
 	}
 	if (IsStaggerResistant())
 	{
-		if (!IsRoyalRagdoll())
-		{
-			PresentRoyalAction(EScapegoatKingAction::LightHit);
-		}
+		PresentRoyalAction(EScapegoatKingAction::LightHit);
 		GetCharacterMovement()->AddImpulse(LaunchVelocity.GetSafeNormal2D() * (GlancingKnockback * 0.4f), true);
 		return false;
 	}
@@ -302,7 +387,7 @@ void AScapegoatKing::SetScriptedRide(bool bRiding)
 
 bool AScapegoatKing::TryInterrupt(bool bHitGuard)
 {
-	if (State != EScapegoatKingState::Telegraph || IsStaggerResistant() || Prototype->UsesSpatialDemonstrations()
+	if (!Prototype || State != EScapegoatKingState::Telegraph || IsStaggerResistant() || Prototype->UsesSpatialDemonstrations()
 		|| Prototype->IsGuardDemonstration() != bHitGuard)
 	{
 		return false;
@@ -367,11 +452,22 @@ float AScapegoatKing::GetWarningFraction() const
 void AScapegoatKing::EnterState(EScapegoatKingState NewState, float Duration)
 {
 	State = NewState;
-	if (Prototype->UsesOrganicFestival() && (NewState == EScapegoatKingState::Demonstrate || NewState == EScapegoatKingState::Interrupted))
+	if (NewState == EScapegoatKingState::Interrupted
+		|| (Prototype->UsesOrganicFestival() && NewState == EScapegoatKingState::Demonstrate))
 	{
 		Detour.Reset();
 	}
-	if (NewState == EScapegoatKingState::Telegraph)
+	if (NewState == EScapegoatKingState::Approach)
+	{
+		LastApproachTarget = Prototype->GetKingApproachGoal();
+		ApproachReadyAt = GetWorld()->GetTimeSeconds() + .22;
+	}
+	else if (NewState == EScapegoatKingState::Interrupted)
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+		ConsumeMovementInputVector();
+	}
+	else if (NewState == EScapegoatKingState::Telegraph)
 	{
 		PresentRoyalAction(EScapegoatKingAction::Speech);
 	}
@@ -393,7 +489,7 @@ bool AScapegoatKing::IsMovementBlocked(const FVector& Destination)
 	}
 
 	const float Distance = FVector::Dist2D(GetActorLocation(), Destination);
-	const bool bBlocked = NextProgressCheck > 0.0 && DistanceAtLastCheck - Distance < 25.f;
+	const bool bBlocked = NextProgressCheck > 0.0 && DistanceAtLastCheck - Distance < 13.f;
 	DistanceAtLastCheck = Distance;
 	NextProgressCheck = Now + 0.5;
 	return bBlocked;
@@ -405,11 +501,12 @@ void AScapegoatKing::PlanDetour()
 	NextProgressCheck = 0.0;
 	const FVector Here = GetActorLocation();
 	const FVector Hazard = Prototype->GetKingApproachGoal();
-	const FVector Pad(Hazard.X, Hazard.Y, Here.Z);
+	const FVector TowardStation = (Hazard - Here).GetSafeNormal2D();
+	const FVector Pad = FVector(Hazard.X, Hazard.Y, Here.Z) - TowardStation * Prototype->GetKingApproachStopDistance() * .75;
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatRecoveryPath), false, this);
 	const UCapsuleComponent* Capsule = GetCapsuleComponent();
 	const FCollisionShape Clearance = FCollisionShape::MakeCapsule(
-		Capsule->GetScaledCapsuleRadius() - 4.f, Capsule->GetScaledCapsuleHalfHeight() - 14.f);
+		Capsule->GetScaledCapsuleRadius() + 2.f, Capsule->GetScaledCapsuleHalfHeight() - 12.f);
 	const FCollisionResponseParams PawnResponses(Capsule->GetCollisionResponseToChannels());
 	const auto IsClear = [&](const FVector& From, const FVector& To)
 	{
@@ -462,9 +559,9 @@ void AScapegoatKing::PlanDetour()
 		}
 	}
 
-	if (Detour.IsEmpty())
+	if (Detour.IsEmpty() && !Prototype->UsesSpatialDemonstrations() && BlockedAttempts == 0)
 	{
-		// A corner can rule out both straight axes. Try a short diagonal exit and re-evaluate from there.
+		// The legacy lane can require backing out before it exposes a complete route.
 		const FVector Away = (Here - Pad).GetSafeNormal2D();
 		for (const float Angle : { 0.f, 45.f, -45.f, 90.f, -90.f })
 		{

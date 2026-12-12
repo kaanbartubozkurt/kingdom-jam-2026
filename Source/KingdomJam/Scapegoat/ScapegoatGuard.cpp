@@ -10,8 +10,6 @@
 #include "KingdomJam.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
-#include "Rendering/SkeletalMeshLODRenderData.h"
-#include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatGuardAnimation.h"
 #include "ScapegoatGameMode.h"
 #include "ScapegoatRagdoll.h"
@@ -85,6 +83,8 @@ bool AScapegoatGuard::EnableGuardPresentation()
 	AddActorWorldOffset(FVector(0, 0, 91.f - HalfHeight), true);
 	MeshRest = FTransform(FRotator(0, -90, 0), FVector(0, 0, -91));
 	Visual.SetRelativeTransform(MeshRest);
+	Visual.RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(
+		this, &AScapegoatGuard::GroundRecoveryPose));
 	const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
 	FTransform ChestBind = FTransform::Identity;
 	for (int32 Index = Ref.FindBoneIndex(Chest); Index != INDEX_NONE; Index = Ref.GetParentIndex(Index))
@@ -115,6 +115,12 @@ void AScapegoatGuard::SetWindingUp(bool bWindingUp, float Duration)
 		return;
 	}
 	bWinding = bWindingUp;
+	if (bWinding)
+	{
+		ConsumeMovementInputVector();
+		GlanceEndsAt = 0.;
+		PatrolWalkEndsAt = 0.;
+	}
 	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
 	{
 		if (bWinding)
@@ -136,6 +142,7 @@ void AScapegoatGuard::SetWindingUp(bool bWindingUp, float Duration)
 
 void AScapegoatGuard::PresentAttack()
 {
+	AttackSettlesAt = GetWorld()->GetTimeSeconds() + .30;
 	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
 	{
 		Animation->Present(EScapegoatGuardAction::Attack);
@@ -151,6 +158,128 @@ void AScapegoatGuard::PresentLightHit()
 	}
 }
 
+bool AScapegoatGuard::CanPursueKing(const FVector& Post, const FVector& KingLocation, bool bPursuitRequested)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bPursuitRequested || FVector::DistSquared2D(Post, KingLocation) > FMath::Square(1650.))
+	{
+		PursuitEndsAt = 0.;
+		return false;
+	}
+	if (Now < PursuitResumesAt || Now < AttackSettlesAt)
+	{
+		return false;
+	}
+	if (PursuitEndsAt <= 0.)
+	{
+		PursuitEndsAt = Now + 4.;
+	}
+	if (Now >= PursuitEndsAt)
+	{
+		PursuitEndsAt = 0.;
+		PursuitResumesAt = Now + 1.15;
+		return false;
+	}
+	PatrolWalkEndsAt = 0.;
+	GlanceEndsAt = 0.;
+	return true;
+}
+
+void AScapegoatGuard::Patrol(const FVector& Post, const FVector& Axis, const ACharacter* Goat, const FVector& KingLocation)
+{
+	UCharacterMovementComponent& Movement = *GetCharacterMovement();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!Movement.IsMovingOnGround() || Now < AttackSettlesAt)
+	{
+		return;
+	}
+	const FVector Here = GetActorLocation();
+	const FVector ToPost = Post - Here;
+	const bool bNearPost = ToPost.SizeSquared2D() <= FMath::Square(175.);
+	const FVector TowardGoat = Goat ? Goat->GetActorLocation() - Here : FVector::ZeroVector;
+	if (bNearPost && Goat && Now >= NextGlanceAt && TowardGoat.SizeSquared2D() <= FMath::Square(345.)
+		&& TowardGoat.SizeSquared2D() >= FMath::Square(75.) && FMath::Abs(TowardGoat.Z) <= 95.
+		&& Goat->GetVelocity().SizeSquared2D() >= FMath::Square(95.))
+	{
+		const FCollisionQueryParams Sight(SCENE_QUERY_STAT(ScapegoatGuardAttention), false, this);
+		if (!GetWorld()->LineTraceTestByObjectType(Here, Goat->GetActorLocation(),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Sight))
+		{
+			GlanceDirection = TowardGoat;
+			GlanceEndsAt = Now + .62;
+			NextGlanceAt = Now + 2.8;
+		}
+	}
+	if (Now < GlanceEndsAt)
+	{
+		FaceBetweenAttacks(GlanceDirection);
+		return;
+	}
+
+	if (PatrolAt < 0.)
+	{
+		PatrolAt = Now + .8;
+	}
+	if (PatrolWalkEndsAt > Now && FVector::DistSquared2D(PatrolGoal, Here) > FMath::Square(25.))
+	{
+		const FVector Heading = (PatrolGoal - Here).GetSafeNormal2D();
+		FaceBetweenAttacks(Heading * 100.);
+		if (FVector::DotProduct(Heading, GetActorForwardVector()) >= .55)
+		{
+			AddMovementInput(Heading, .38f);
+		}
+		return;
+	}
+	PatrolWalkEndsAt = 0.;
+
+	if (Now >= PatrolAt)
+	{
+		const bool bAtPost = ToPost.SizeSquared2D() <= FMath::Square(34.);
+		const FVector Destination = bAtPost ? Post + Axis * (105. * PatrolSide) : Post;
+		const UCapsuleComponent& Capsule = *GetCapsuleComponent();
+		const FVector Start = Here + FVector(0, 0, 5);
+		const FVector End(Destination.X, Destination.Y, Start.Z);
+		const FCollisionShape Shape = FCollisionShape::MakeCapsule(Capsule.GetScaledCapsuleRadius(),
+			Capsule.GetScaledCapsuleHalfHeight() - 6.f);
+		const FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardPatrol), false, this);
+		const FCollisionResponseParams Responses(Capsule.GetCollisionResponseToChannels());
+		FHitResult Floor;
+		if (!GetWorld()->SweepTestByChannel(Start, End, FQuat::Identity, Capsule.GetCollisionObjectType(), Shape, Query, Responses)
+			&& GetWorld()->LineTraceSingleByObjectType(Floor, End, End - FVector(0, 0, 140),
+				FCollisionObjectQueryParams(ECC_WorldStatic), Query)
+			&& Movement.IsWalkable(Floor))
+		{
+			PatrolGoal = Destination;
+			PatrolWalkEndsAt = Now + FMath::Clamp(FVector::Dist2D(Here, Destination) / 85., 1.5, 6.);
+			PatrolAt = PatrolWalkEndsAt + .65;
+		}
+		else
+		{
+			PatrolAt = Now + 1.2;
+		}
+		if (bAtPost)
+		{
+			PatrolSide *= -1.f;
+		}
+	}
+	FaceBetweenAttacks(KingLocation - Here);
+}
+
+void AScapegoatGuard::FaceBetweenAttacks(const FVector& Direction)
+{
+	if (bWinding || !GetCharacterMovement()->IsMovingOnGround() || Direction.SizeSquared2D() < FMath::Square(24.))
+	{
+		return;
+	}
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	const double Yaw = Direction.Rotation().Yaw;
+	if (FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, Yaw)) > 5.)
+	{
+		SetActorRotation(FMath::RInterpConstantTo(GetActorRotation(), FRotator(0., Yaw, 0.),
+			GetWorld()->GetDeltaSeconds(), 300.f));
+	}
+}
+
 bool AScapegoatGuard::IsPhysicallyDown() const
 {
 	return IsGuardRagdoll() || GetWorld()->GetTimeSeconds() < PhysicsStandUntil;
@@ -162,7 +291,7 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity, const 
 	USkeletalMeshComponent& Visual = *GetMesh();
 	const UPhysicsAsset* Physics = Visual.GetPhysicsAsset();
 	if (!HasGuardPresentation() || !Physics || Physics->FindBodyIndex(Pelvis) == INDEX_NONE
-		|| IsPhysicallyDown() || RecoveryStartedAt >= 0.0
+		|| IsPhysicallyDown()
 		|| !ScapegoatRagdoll::FindStandingSpot(*this, GetActorLocation(), StandingAnchor))
 	{
 		return false;
@@ -188,7 +317,7 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity, const 
 		return false;
 	}
 	DropSpear(LaunchVelocity / SpeedScale);
-	bRaisedRecoveryMesh = false;
+	RecoveryFloorOffset = 0.;
 	RagdollOrigin = Visual.GetSocketLocation(Pelvis);
 	RagdollDirection = Direction;
 	TArray<FTransform, TInlineAllocator<4>> Poses;
@@ -263,41 +392,43 @@ bool AScapegoatGuard::TryRecoverFromPhysics(double Now)
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
 	const FVector BodyPoint = Visual.GetSocketLocation(Pelvis);
-	FVector Spot;
-	if (!ScapegoatRagdoll::FindStandingSpot(*this, BodyPoint, Spot))
-	{
-		if (Now < FallbackAt || !ScapegoatRagdoll::FindStandingSpot(*this, StandingAnchor, Spot))
-		{
-			if (Now >= FallbackAt && !bWaitingForClearance)
-			{
-				bWaitingForClearance = true;
-				UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s waiting for standing clearance"), *GetName());
-			}
-			return false;
-		}
-	}
 	const bool bFaceDown = Visual.GetSocketQuaternion(Chest).RotateVector(ChestFront).Z < 0.f;
-	const FVector LieAxis = (Visual.GetSocketLocation(Head) - BodyPoint).GetSafeNormal2D();
-	const FVector Facing = bFaceDown ? LieAxis : -LieAxis;
-	const FRotator Yaw = Facing.IsNearlyZero() ? GetActorRotation() : Facing.Rotation();
-	const FTransform Visible = Visual.GetComponentTransform();
-	if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
+	UScapegoatGuardAnimation* Animation = GetGuardAnimation();
+	const EScapegoatGuardAction Action = bFaceDown ? EScapegoatGuardAction::RecoveryFront : EScapegoatGuardAction::RecoveryBack;
+	FVector Spot;
+	FRotator Yaw;
+	if (!ScapegoatRagdoll::FindGetUpSpot(*this, Animation ? Animation->Actions.FindRef(Action) : nullptr,
+		MeshRest, Pelvis, Head, bFaceDown, Now >= FallbackAt ? &StandingAnchor : nullptr, Spot, Yaw))
 	{
-		Animation->BeginRecovery(bFaceDown, true, bComedyKnockdown);
+		if (Now >= FallbackAt && !bWaitingForClearance)
+		{
+			bWaitingForClearance = true;
+			UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s waiting for standing clearance"), *GetName());
+		}
+		return false;
+	}
+	if (Animation)
+	{
+		const FTransform MeshWorld = MeshRest * FTransform(Yaw, Spot);
+		Animation->BeginRecovery(bFaceDown, bComedyKnockdown, &MeshWorld);
 	}
 	Visual.SetSimulatePhysics(false);
 	Visual.SetAllBodiesPhysicsBlendWeight(0.f);
 	Visual.SetCollisionProfileName(NoCollision);
-	Visual.SetWorldTransform(Visible, false, nullptr, ETeleportType::TeleportPhysics);
 	SetActorLocationAndRotation(Spot, Yaw, false, nullptr, ETeleportType::TeleportPhysics);
-	Visual.AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepWorldTransform);
-	RecoveryStart = Visual.GetRelativeTransform();
-	RecoveryStartedAt = Now;
+	Visual.AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+	Visual.SetRelativeTransform(MeshRest);
+	RecoveryFloorOffset = 0.;
 	SimEndsAt = -1.0;
 	PhysicsStandUntil = Now + (bComedyKnockdown ? UScapegoatGuardAnimation::ComedyRecoverySeconds : UScapegoatGuardAnimation::RecoverySeconds);
 	RegripAt = Now + .27;
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	if (Animation)
+	{
+		Visual.TickAnimation(0.f, false);
+		Visual.RefreshBoneTransforms();
+	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s physical recovery, clearance offset %.0f cm"),
 		*GetName(), FVector::Dist2D(BodyPoint, Spot));
 	return true;
@@ -310,28 +441,17 @@ bool AScapegoatGuard::IsSpearLoose() const
 
 double AScapegoatGuard::GetPresentedFloorZ() const
 {
-	USkeletalMeshComponent& Visual = *GetMesh();
-	const FSkeletalMeshRenderData* RenderData = Visual.GetSkeletalMeshRenderData();
-	const FSkinWeightVertexBuffer* Weights = Visual.GetSkinWeightBuffer(0);
-	if (!Weights || !RenderData || RenderData->LODRenderData.IsEmpty())
+	return ScapegoatRagdoll::GetLowestMeshPoint(*GetMesh());
+}
+
+void AScapegoatGuard::GroundRecoveryPose()
+{
+	if (!IsGuardRagdoll())
 	{
-		return Visual.GetComponentLocation().Z;
+		const UScapegoatGuardAnimation* Animation = GetGuardAnimation();
+		ScapegoatRagdoll::GroundGetUpPose(*this, MeshRest, Animation ? Animation->GetGroundingWeight() : 0.f,
+			RecoveryFloorOffset);
 	}
-	const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
-	if (!LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData() || LOD.GetNumVertices() == 0)
-	{
-		return Visual.GetComponentLocation().Z;
-	}
-	TArray<FMatrix44f> RefToLocal;
-	Visual.CacheRefToLocalMatrices(RefToLocal);
-	const FTransform World = Visual.GetComponentTransform();
-	double Lowest = TNumericLimits<double>::Max();
-	for (uint32 Index = 0; Index < LOD.GetNumVertices(); ++Index)
-	{
-		const FVector Point(Visual.GetSkinnedVertexPosition(&Visual, Index, LOD, *Weights, RefToLocal));
-		Lowest = FMath::Min(Lowest, World.TransformPosition(Point).Z);
-	}
-	return Lowest;
 }
 
 void AScapegoatGuard::DropSpear(const FVector& LaunchVelocity)
@@ -432,7 +552,7 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (IsGuardRagdoll())
 	{
-		// Limit energy added by armour contacts and joint projection while down.
+		// Let the simulated torso settle on its collision shapes. Floor projection for the animated limbs is visual only.
 		USkeletalMeshComponent& Visual = *GetMesh();
 		const FVector Displacement = Visual.GetBodyInstance(Pelvis)->GetUnrealWorldTransform().GetLocation() - RagdollOrigin;
 		const FVector SideAxis = FVector::CrossProduct(FVector::UpVector, RagdollDirection);
@@ -454,7 +574,7 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		// the knockdown envelope and absorb the velocity into the boundary.
 		const FVector Correct = RagdollDirection * (FMath::Clamp(Ahead, -24., 140. * RagdollSpeedScale) - Ahead)
 			+ SideAxis * (FMath::Clamp(Across, -40., 40.) - Across)
-			+ FVector(0, 0, Lift > 0. ? Lift : FMath::Clamp(Displacement.Z, -61., 43. * RagdollLiftScale) - Displacement.Z);
+			+ FVector(0, 0, FMath::Min(Displacement.Z, 43. * RagdollLiftScale) - Displacement.Z);
 		ScapegoatRagdoll::ConstrainBodies(Visual, Pelvis, Correct, 385.f * RagdollSpeedScale, 115. * RagdollLiftScale);
 		if (Lift > 0.)
 		{
@@ -480,7 +600,7 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 	{
 		if (UScapegoatGuardAnimation* Animation = GetGuardAnimation())
 		{
-			Animation->BeginRecovery(false, false, bComedyKnockdown);
+			Animation->BeginRecovery(false, bComedyKnockdown);
 		}
 		if (bComedyKnockdown)
 		{
@@ -488,36 +608,6 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		}
 		AnimatedGetUpAt = -1.0;
 		RegripAt = Now + .27;
-	}
-	const UScapegoatGuardAnimation* Anim = GetGuardAnimation();
-	const bool bGettingUp = Anim && Anim->IsActionPlaying()
-		&& (Anim->GetActiveAction() == EScapegoatGuardAction::RecoveryFront
-			|| Anim->GetActiveAction() == EScapegoatGuardAction::RecoveryBack);
-	if (RecoveryStartedAt >= 0.0)
-	{
-		const float Age = (Now - RecoveryStartedAt) / UScapegoatGuardAnimation::RecoveryBlendSeconds;
-		FTransform Frame;
-		Frame.Blend(RecoveryStart, MeshRest, FMath::SmoothStep(0.f, 1.f, Age));
-		GetMesh()->SetRelativeTransform(Frame);
-		if (Age >= 1.f)
-		{
-			RecoveryStartedAt = -1.0;
-		}
-	}
-	else if (bRaisedRecoveryMesh)
-	{
-		GetMesh()->SetRelativeTransform(MeshRest);
-	}
-	bRaisedRecoveryMesh = false;
-	if (bGettingUp && GetCharacterMovement()->CurrentFloor.IsWalkableFloor())
-	{
-		const double Floor = GetCharacterMovement()->CurrentFloor.HitResult.ImpactPoint.Z;
-		const double Lift = FMath::Clamp(Floor + .5 - GetPresentedFloorZ(), 0., 75.);
-		if (Lift > 0.)
-		{
-			GetMesh()->AddWorldOffset(FVector(0, 0, Lift));
-			bRaisedRecoveryMesh = true;
-		}
 	}
 	UpdateSpearReturn(Now);
 }

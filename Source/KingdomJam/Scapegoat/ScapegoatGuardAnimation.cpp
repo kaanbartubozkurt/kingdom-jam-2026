@@ -4,6 +4,7 @@
 #include "Animation/AnimSequence.h"
 #include "GameFramework/Pawn.h"
 #include "ScapegoatGuard.h"
+#include "ScapegoatRagdoll.h"
 
 const FName UScapegoatGuardAnimation::ActionSlot(TEXT("GuardAction"));
 const FName UScapegoatGuardAnimation::RecoveryPoseName(TEXT("GuardRagdollRecovery"));
@@ -61,11 +62,17 @@ void UScapegoatGuardAnimation::EndWindup()
 	}
 }
 
-void UScapegoatGuardAnimation::BeginRecovery(bool bFaceDown, bool bSnapshot, bool bComedy)
+float UScapegoatGuardAnimation::GetGroundingWeight() const
 {
-	if (bSnapshot)
+	return ActiveAction == EScapegoatGuardAction::RecoveryFront || ActiveAction == EScapegoatGuardAction::RecoveryBack
+		? ScapegoatRagdoll::GetGroundingWeight(*this, ActiveMontage, RecoveryPoseWeight) : 0.f;
+}
+
+void UScapegoatGuardAnimation::BeginRecovery(bool bFaceDown, bool bComedy, const FTransform* MeshWorld)
+{
+	if (MeshWorld)
 	{
-		SavePoseSnapshot(RecoveryPoseName);
+		ScapegoatRagdoll::CaptureGetUpPose(*this, RecoveryPoseName, *MeshWorld);
 		RecoveryRemaining = RecoveryBlendSeconds;
 		RecoveryPoseWeight = 1.f;
 	}
