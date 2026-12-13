@@ -56,6 +56,18 @@ AScapegoatFullGame::AScapegoatFullGame()
 	DemonstrationRest = 3.2f;
 }
 
+void AScapegoatFullGame::OpenReleaseCourtyard(const UObject* WorldContext, bool bEnableGoatcatcher)
+{
+	FString Options = FString::Printf(TEXT("game=ScapegoatFull?%s?SG21C?SG22?SG27Story?%s?SG28Comedy?%s?%s?%s"),
+		DevBCourtyardOption, IntentionalPropLayoutOption, FestivalDepthOption, AirSlamOption, RoyalFartOption);
+	if (bEnableGoatcatcher)
+	{
+		Options.AppendChar(TEXT('?'));
+		Options.Append(GoatcatcherOption);
+	}
+	UGameplayStatics::OpenLevel(WorldContext, DevBCourtyardMap, true, Options);
+}
+
 void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);

@@ -581,9 +581,11 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		const FVector SideAxis = FVector::CrossProduct(FVector::UpVector, RagdollDirection);
 		const double Ahead = FVector::DotProduct(Displacement, RagdollDirection);
 		const double Across = FVector::DotProduct(Displacement, SideAxis);
-		const double Floor = StandingAnchor.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.;
+		const double HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const double Floor = StandingAnchor.Z - HalfHeight - 2.;
 		const double PresentedFloor = GetPresentedFloorZ();
-		const double Lift = FMath::Clamp(Floor + .5 - PresentedFloor, 0., 75.);
+		// In a prone pose the animated limbs can extend well below the simulated torso.
+		const double Lift = FMath::Clamp(Floor + .5 - PresentedFloor, 0., 2. * HalfHeight);
 		if (FallCueAt >= 0. && Now >= FallCueAt && (Lift > 0. || Now >= SimEndsAt
 			|| (bComedyKnockdown && PresentedFloor <= Floor + 4.)))
 		{

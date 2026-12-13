@@ -159,7 +159,7 @@ namespace
 	}
 
 	bool BuildCharacterPhysics(USkeletalMesh& Mesh, const TCHAR* Folder, const TCHAR* Name,
-		TConstArrayView<FCharacterBody> Bodies, float GeometryScale = 1.f)
+		TConstArrayView<FCharacterBody> Bodies, float GeometryScale = 1.f, bool bCapsulesInComponentSpace = false)
 	{
 		if (UPhysicsAsset* Existing = FindCharacterAsset<UPhysicsAsset>(Folder, Name))
 		{
@@ -192,8 +192,10 @@ namespace
 			FKSphylElem& Shape = Setup->AggGeom.SphylElems.AddDefaulted_GetRef();
 			Shape.Center = Frame.InverseTransformPosition(Centre);
 			Shape.Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Frame.InverseTransformVectorNoScale(Axis)).Rotator();
-			Shape.Radius = Body.Radius * GeometryScale;
-			Shape.Length = Body.Length * GeometryScale;
+			// Chaos applies the bind bone's scale when it creates the capsule.
+			const double CapsuleScale = bCapsulesInComponentSpace ? Frame.GetScale3D().GetAbsMax() : 1.;
+			Shape.Radius = Body.Radius * GeometryScale / CapsuleScale;
+			Shape.Length = Body.Length * GeometryScale / CapsuleScale;
 			Setup->CreatePhysicsMeshes();
 			Physics->SkeletalBodySetups.Add(Setup);
 			if (Parent != INDEX_NONE)
@@ -366,7 +368,7 @@ namespace
 			{ TEXT("chest"), TEXT("pelvis"), nullptr, {0, -7, 136}, {0, 0, 1}, 37, 21, 33, 34, 24 },
 			{ TEXT("head"), TEXT("chest"), nullptr, {0, -3, 191}, {0, 0, 1}, 16, 11, 12, 39, 29 }
 		};
-		return BuildCharacterPhysics(Mesh, GuardRigPath, TEXT("PA_Guard"), Bodies, AScapegoatGuard::SourceScale);
+		return BuildCharacterPhysics(Mesh, GuardRigPath, TEXT("PA_Guard"), Bodies, AScapegoatGuard::SourceScale, true);
 	}
 }
 #endif

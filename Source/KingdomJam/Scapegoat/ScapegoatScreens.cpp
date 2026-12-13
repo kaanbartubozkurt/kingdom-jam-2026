@@ -28,7 +28,7 @@
 
 namespace
 {
-	constexpr TCHAR Courtyard[] = TEXT("/Game/Scapegoat/Lvl_ScapegoatCourtyard");
+	constexpr TCHAR MenuBackdropMap[] = TEXT("/Game/Scapegoat/Lvl_ScapegoatCourtyard");
 	const FLinearColor Ink(0.021f, 0.016f, 0.027f);
 	const FLinearColor Card(0.048f, 0.032f, 0.045f);
 	const FLinearColor Parchment(0.95f, 0.87f, 0.73f);
@@ -210,7 +210,12 @@ void AScapegoatMenuMode::StartPlay()
 
 FName AScapegoatMenuMode::GetMenuMap()
 {
-	return FName(Courtyard);
+	return FName(MenuBackdropMap);
+}
+
+void AScapegoatMenuMode::PlayCourtyard() const
+{
+	AScapegoatFullGame::OpenReleaseCourtyard(this, bEnableGoatcatcherForPlay);
 }
 
 void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)
@@ -312,17 +317,9 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 			FirstButton = Button;
 		}
 	};
-	const auto PlayFestival = [this](const TCHAR* Options)
-	{
-		return FSimpleDelegate::CreateWeakLambda(this, [this, Options]
-		{
-			UGameplayStatics::OpenLevel(this, AScapegoatMenuMode::GetMenuMap(), true, Options);
-		});
-	};
-
 	if (bMain)
 	{
-		AddButton(TEXT("Play"), PlayFestival(TEXT("game=ScapegoatFull?SG21C?SG22?SG27Story")), true);
+		AddButton(TEXT("Play"), FSimpleDelegate::CreateUObject(FrontEnd, &AScapegoatMenuMode::PlayCourtyard), true);
 		AddButton(TEXT("Controls"), FSimpleDelegate::CreateWeakLambda(this, [this] { ShowScreen(EScapegoatScreen::Controls); }), false);
 		AddButton(TEXT("Quit"), FSimpleDelegate::CreateWeakLambda(this, [this]
 		{
@@ -332,9 +329,9 @@ TSharedRef<SWidget> AScapegoatHUD::BuildMenuScreen(EScapegoatScreen Screen, TSha
 	else
 	{
 		const TCHAR* Keys[] = { TEXT("W  A  S  D"), TEXT("Mouse"), TEXT("Left Shift"), TEXT("Space"),
-			TEXT("Left Mouse"), TEXT("Q"), TEXT("Esc"), TEXT("R") };
+			TEXT("Left Mouse"), TEXT("Left Mouse"), TEXT("F"), TEXT("Q"), TEXT("Esc"), TEXT("R") };
 		const TCHAR* Actions[] = { TEXT("Move"), TEXT("Look"), TEXT("Sprint"), TEXT("Jump"),
-			TEXT("Headbutt"), TEXT("Bleat"), TEXT("Pause"), TEXT("Restart") };
+			TEXT("Headbutt"), TEXT("Air Slam (while falling)"), TEXT("Royal Fart"), TEXT("Bleat"), TEXT("Pause"), TEXT("Restart") };
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Keys); ++Index)
 		{
 			Content->AddSlot().AutoHeight()
@@ -446,6 +443,7 @@ TSharedRef<SWidget> AScapegoatHUD::BuildRoundScreen(EScapegoatScreen Screen, TSh
 				return FReply::Handled();
 			})
 			[Lettering(Label, 17, TEXT("Bold"), Parchment)];
+		Button->SetTag(FName(Label));
 		Content->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4)
 		[
 			SNew(SBox).WidthOverride(348.f).HeightOverride(44.f)[Button]

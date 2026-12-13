@@ -22,6 +22,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatAudio.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "ScapegoatFullGame.h"
 #include "ScapegoatGuard.h"
 #include "ScapegoatGuardAnimation.h"
@@ -362,6 +363,13 @@ namespace ScapegoatGuardFixtures
 						const UCapsuleComponent& Spear = *Guard->GetSpearBody();
 						Test.TestTrue(TEXT("An open heavy hit simulates both guard and loose spear"),
 							Guard->IsGuardRagdoll() && Guard->IsSpearLoose() && !Spear.GetAttachParent());
+						for (const FName Bone : { FName(TEXT("pelvis")), FName(TEXT("chest")), FName(TEXT("head")) })
+						{
+							const FBodyInstance* Body = Guard->GetMesh()->GetBodyInstance(Bone);
+							const FBox Bounds = Body ? Body->GetBodyBounds() : FBox(ForceInit);
+							Test.TestTrue(FString::Printf(TEXT("The simulated %s capsule has character-sized bounds"), *Bone.ToString()),
+								Bounds.IsValid && Bounds.GetExtent().GetMax() < 100.);
+						}
 						const FVector Body = Guard->GetMesh()->GetSocketLocation(TEXT("pelvis"));
 						const double JointGap = FVector::Dist(Body, Guard->GetMesh()->GetSocketLocation(TEXT("chest")));
 						Test.AddInfo(FString::Printf(TEXT("SG-23 simulated pelvis %s, pelvis-to-chest %.1f cm"),

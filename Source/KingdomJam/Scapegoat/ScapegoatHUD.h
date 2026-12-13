@@ -14,7 +14,7 @@ class UScapegoatAudio;
 class UTexture2D;
 class UFontFace;
 
-UCLASS()
+UCLASS(Config=Game)
 class AScapegoatMenuMode : public AGameModeBase
 {
 	GENERATED_BODY()
@@ -22,6 +22,7 @@ class AScapegoatMenuMode : public AGameModeBase
 public:
 	AScapegoatMenuMode();
 	static FName GetMenuMap();
+	void PlayCourtyard() const;
 	const UTexture2D* GetMenuBackdrop() const { return MenuBackdrop; }
 	const UTexture2D* GetMenuCharacters() const { return MenuCharacters; }
 	const UFontFace* GetMenuDisplayFace() const { return MenuDisplayFace; }
@@ -30,6 +31,9 @@ protected:
 	virtual void StartPlay() override;
 
 private:
+	UPROPERTY(Config)
+	bool bEnableGoatcatcherForPlay = false;
+
 	UPROPERTY()
 	TObjectPtr<UScapegoatAudio> MenuAudio;
 

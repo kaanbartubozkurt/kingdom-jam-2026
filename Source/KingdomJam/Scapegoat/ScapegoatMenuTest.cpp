@@ -7,6 +7,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "HAL/FileManager.h"
 #include "Input/Events.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,6 +20,7 @@
 #include "ScapegoatFullGame.h"
 #include "ScapegoatGuard.h"
 #include "ScapegoatHUD.h"
+#include "ScapegoatKing.h"
 #include "UnrealClient.h"
 #include "Widgets/SWindow.h"
 
@@ -62,6 +65,12 @@ namespace ScapegoatMenuFixture
 		return true;
 	}
 
+	void PressInGame(APlayerController& Controller, const FKey& Key)
+	{
+		Controller.InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, IE_Pressed, 1.f, false, FPlatformTime::Cycles64()));
+		Controller.InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, IE_Released, 0.f, false, FPlatformTime::Cycles64()));
+	}
+
 	void Hover(const TSharedRef<SWidget>& Widget)
 	{
 		// The offscreen viewport has no native cursor. Send the standard
@@ -81,7 +90,7 @@ namespace ScapegoatMenuFixture
 		{
 			if (FPlatformTime::Seconds() > Deadline)
 			{
-				Test.AddError(FString::Printf(TEXT("Menu fixture timed out at page %d route %d"), Page, Route));
+				Test.AddError(FString::Printf(TEXT("Menu fixture timed out at page %d route %d release step %d"), Page, Route, static_cast<int32>(ReleaseStep)));
 				return true;
 			}
 			for (const FWorldContext& Context : GEngine->GetWorldContexts())
@@ -105,23 +114,138 @@ namespace ScapegoatMenuFixture
 			}
 		}
 
+		enum class EReleaseStep
+		{
+			CauseDefeat,
+			LeaveResult,
+			PauseToResume,
+			ResumeFromPause,
+			PauseToRestart,
+			RestartFromPause,
+			RestartFromKey,
+			PauseToLeave,
+			LeavePause,
+			Finish
+		};
+
+		bool ExerciseRelease(UWorld& World, AScapegoatFullGame& Festival)
+		{
+			APlayerController* Controller = World.GetFirstPlayerController();
+			if (!Controller || !Controller->GetPawn() || !Festival.GetKing() || AwaitingTravelFrom.Get() == &World)
+			{
+				return false;
+			}
+			if (LastCheckedWorld.Get() != &World)
+			{
+				LastCheckedWorld = &World;
+				bTravelling = false;
+				Test.TestEqual(TEXT("Play and the restart routes use the authored courtyard"),
+					World.GetOutermost()->GetName(), FString(TEXT("/Game/Scapegoat/Maps/L_Courtyard")));
+				Test.TestTrue(TEXT("Intentional props, Comedy, and SG33 are active"),
+					Festival.UsesComedyPhysics() && Festival.UsesFestivalDepth() && Festival.GetWaterBarrel());
+				Test.TestTrue(TEXT("Air Slam and Royal Fart are active"), Festival.UsesAirSlam() && Festival.UsesRoyalFart());
+				Test.TestFalse(TEXT("Organic stays disabled"), Festival.UsesOrganicFestival());
+				Test.TestEqual(TEXT("Goatcatcher follows its independent Play setting"), Festival.UsesGoatcatcher(),
+					FParse::Param(FCommandLine::Get(), TEXT("SG44AExpectGoatcatcher")));
+				Test.TestTrue(TEXT("Release Play uses the production guard"), Festival.GetGuard()->IsA<AScapegoatGuard>());
+				Test.TestEqual(TEXT("Play shows the story opening and restart skips it"),
+					Festival.GetRoundState() == EScapegoatRound::Opening, bExpectOpening);
+			}
+			UGameViewportClient* Viewport = World.GetGameViewport();
+			const TSharedPtr<SWindow> Window = Viewport ? Viewport->GetWindow() : nullptr;
+			switch (ReleaseStep)
+			{
+			case EReleaseStep::CauseDefeat:
+				if (Festival.GetRoundState() == EScapegoatRound::Opening)
+				{
+					PressInGame(*Controller, EKeys::Escape);
+				}
+				else if (Festival.GetRoundState() == EScapegoatRound::Playing)
+				{
+					UGameplayStatics::ApplyDamage(const_cast<AScapegoatKing*>(Festival.GetKing()), 1000.f, nullptr, nullptr, nullptr);
+					Test.TestEqual(TEXT("Lethal bond damage produces the result screen"), Festival.GetRoundState(), EScapegoatRound::Defeat);
+					ReleaseStep = EReleaseStep::LeaveResult;
+				}
+				break;
+			case EReleaseStep::PauseToResume:
+			case EReleaseStep::PauseToRestart:
+			case EReleaseStep::PauseToLeave:
+				if (UGameplayStatics::IsGamePaused(&World))
+				{
+					if (ReleaseStep == EReleaseStep::PauseToResume)
+					{
+						ReleaseStep = EReleaseStep::ResumeFromPause;
+					}
+					else
+					{
+						ReleaseStep = ReleaseStep == EReleaseStep::PauseToRestart
+							? EReleaseStep::RestartFromPause : EReleaseStep::LeavePause;
+					}
+				}
+				else
+				{
+					PressInGame(*Controller, EKeys::Escape);
+				}
+				break;
+			case EReleaseStep::ResumeFromPause:
+				if (Window && Activate(Window.ToSharedRef(), TEXT("Resume")))
+				{
+					Test.TestFalse(TEXT("Resume clears pause"), UGameplayStatics::IsGamePaused(&World));
+					ReleaseStep = EReleaseStep::PauseToRestart;
+				}
+				break;
+			case EReleaseStep::RestartFromPause:
+				if (Window && Activate(Window.ToSharedRef(), TEXT("Restart")))
+				{
+					AwaitingTravelFrom = &World;
+					ReleaseStep = EReleaseStep::RestartFromKey;
+					bExpectOpening = false;
+				}
+				break;
+			case EReleaseStep::RestartFromKey:
+				Test.TestTrue(TEXT("Pause restart unpauses with full health"),
+					!UGameplayStatics::IsGamePaused(&World) && FMath::IsNearlyEqual(Festival.GetHealthFraction(), 1.f));
+				PressInGame(*Controller, EKeys::R);
+				AwaitingTravelFrom = &World;
+				ReleaseStep = EReleaseStep::PauseToLeave;
+				break;
+			case EReleaseStep::LeaveResult:
+			case EReleaseStep::LeavePause:
+				if (Window && Activate(Window.ToSharedRef(), TEXT("Main Menu")))
+				{
+					AwaitingTravelFrom = &World;
+					ReleaseStep = ReleaseStep == EReleaseStep::LeaveResult ? EReleaseStep::PauseToResume : EReleaseStep::Finish;
+					bExpectOpening = true;
+				}
+				break;
+			case EReleaseStep::Finish:
+				return true;
+			}
+			return false;
+		}
+
 		bool Exercise(UWorld& World)
 		{
 			if (AScapegoatFullGame* Festival = World.GetAuthGameMode<AScapegoatFullGame>())
 			{
-				if (!bTravelling || !Festival->GetGuard())
+				if (!Festival->GetGuard())
 				{
 					return false;
 				}
-				Test.TestEqual(TEXT("The chosen route preserves its dynamic interaction option"),
-					Festival->UsesDynamicInteractions(), Route != 1);
-				Test.TestEqual(TEXT("Only Play loads the production guard"), Festival->GetGuard()->IsA<AScapegoatGuard>(), Route == 2);
-				Test.TestEqual(TEXT("Only Play opens the story introduction"),
-					Festival->GetRoundState() == EScapegoatRound::Opening, Route == 2);
-				if (++Route == 3)
+				if (Route >= 2)
 				{
-					return true;
+					return ExerciseRelease(World, *Festival);
 				}
+				if (!bTravelling)
+				{
+					return false;
+				}
+				Test.TestEqual(TEXT("The developer comparison preserves its dynamic interaction option"),
+					Festival->UsesDynamicInteractions(), Route == 0);
+				Test.TestFalse(TEXT("Developer comparison keeps the comparison guard"), Festival->GetGuard()->IsA<AScapegoatGuard>());
+				Test.TestEqual(TEXT("Developer comparison remains on the greybox"),
+					FName(*World.GetOutermost()->GetName()), AScapegoatMenuMode::GetMenuMap());
+				++Route;
 				bTravelling = false;
 				Festival->LeaveForMainMenu();
 				return false;
@@ -189,7 +313,11 @@ namespace ScapegoatMenuFixture
 		}
 
 		FAutomationTestBase& Test;
-		const double Deadline = FPlatformTime::Seconds() + 40.;
+		const double Deadline = FPlatformTime::Seconds() + 90.;
+		TWeakObjectPtr<UWorld> LastCheckedWorld;
+		TWeakObjectPtr<UWorld> AwaitingTravelFrom;
+		EReleaseStep ReleaseStep = EReleaseStep::CauseDefeat;
+		bool bExpectOpening = true;
 		TWeakObjectPtr<const UAudioComponent> Music;
 		int32 Page = 0;
 		int32 Route = 0;
