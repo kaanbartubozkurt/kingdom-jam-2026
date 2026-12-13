@@ -155,6 +155,26 @@ bool UScapegoatAudio::PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Locat
 	return true;
 }
 
+void UScapegoatAudio::PlayAirSlamImpact(const FVector& Location)
+{
+	if (bStopped || UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
+	const float Gain = EffectsVolume * (ActiveVoice == EScapegoatCue::None ? 1.f : .68f);
+	const auto Layer = [&](EScapegoatCue Cue, float Volume, float Pitch)
+	{
+		USoundBase* Wave = Cues.FindRef(Cue);
+		return Wave && PlaySound(*Wave, Gain * Volume, Pitch, &Location);
+	};
+	const bool bThump = Layer(EScapegoatCue::KingImpact, .66f, .82f);
+	const bool bGrit = Layer(EScapegoatCue::HayLanding, .26f, 1.14f);
+#if WITH_DEV_AUTOMATION_TESTS
+	++EffectCounts.FindOrAdd(EScapegoatCue::AirSlamImpact);
+#endif
+	UE_LOG(LogKingdomJam, Verbose, TEXT("Air Slam spatial impact thump=%d grit=%d"), bThump, bGrit);
+}
+
 void UScapegoatAudio::PlayRoyalPuff(const FVector& Location)
 {
 	if (bStopped || UGameplayStatics::IsGamePaused(this))

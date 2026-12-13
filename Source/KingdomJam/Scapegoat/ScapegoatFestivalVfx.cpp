@@ -22,6 +22,10 @@ UScapegoatFestivalVfx::UScapegoatFestivalVfx()
 	Add(EScapegoatVfx::WaterSplash, TEXT("NS_WaterSplash"));
 	Add(EScapegoatVfx::ExtinguishSteam, TEXT("NS_ExtinguishSteam"));
 	Add(EScapegoatVfx::RoyalConfetti, TEXT("NS_RoyalConfetti"));
+	Add(EScapegoatVfx::RoyalGas, TEXT("NS_RoyalFart"));
+	Add(EScapegoatVfx::SlamDescent, TEXT("NS_BondTransfer"));
+	Add(EScapegoatVfx::SlamDust, TEXT("NS_GroundDust"));
+	Add(EScapegoatVfx::ChainImpact, TEXT("NS_HeavyImpact"));
 }
 
 void UScapegoatFestivalVfx::BeginPlay()
@@ -40,12 +44,7 @@ void UScapegoatFestivalVfx::BeginPlay()
 	}
 }
 
-bool UScapegoatFestivalVfx::HasEffect(EScapegoatVfx Effect) const
-{
-	return LoadedEffects.Contains(Effect);
-}
-
-UNiagaraComponent* UScapegoatFestivalVfx::Spawn(EScapegoatVfx Effect, const FVector& Origin)
+UNiagaraComponent* UScapegoatFestivalVfx::Spawn(EScapegoatVfx Effect, const FVector& Origin, const FRotator& Rotation)
 {
 	UNiagaraSystem* System = LoadedEffects.FindRef(Effect);
 	if (!IsValid(System))
@@ -58,7 +57,7 @@ UNiagaraComponent* UScapegoatFestivalVfx::Spawn(EScapegoatVfx Effect, const FVec
 	}, EAllowShrinking::No);
 
 	UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System, Origin,
-		FRotator::ZeroRotator, FVector::OneVector, true, false, ENCPoolMethod::None, false);
+		Rotation, FVector::OneVector, true, false, ENCPoolMethod::None, false);
 	if (IsValid(Component))
 	{
 		ActiveEffects.Add(Component);
@@ -66,28 +65,84 @@ UNiagaraComponent* UScapegoatFestivalVfx::Spawn(EScapegoatVfx Effect, const FVec
 	return Component;
 }
 
-bool UScapegoatFestivalVfx::Play(EScapegoatVfx Effect, const FVector& Origin, float SizeMultiplier)
+bool UScapegoatFestivalVfx::Play(EScapegoatVfx Effect, const FVector& Origin, float SizeMultiplier,
+	const FRotator& Rotation)
 {
 	if (Effect == EScapegoatVfx::ExtinguishSteam)
 	{
 		StopFire();
 	}
-	UNiagaraComponent* Component = Spawn(Effect, Origin);
+	UNiagaraComponent* Component = Spawn(Effect, Origin, Rotation);
 	if (!IsValid(Component))
 	{
 		return false;
 	}
-	if (!FMath::IsNearlyEqual(SizeMultiplier, 1.f))
+	const FNiagaraParameterStore& Parameters = Component->GetAsset()->GetExposedParameters();
+	const auto TuneLayer = [&](const TCHAR* Prefix, FVector2D Scale, float Opacity, float Duration, float Count)
 	{
-		const FNiagaraParameterStore& Parameters = Component->GetAsset()->GetExposedParameters();
-		for (const FName Name : {FName(TEXT("User.Scale")), FName(TEXT("User.AccentScale")), FName(TEXT("User.DetailScale"))})
+		const FString User = FString(TEXT("User.")) + Prefix;
+		const FName SizeName(User + TEXT("Scale"));
+		if (const auto Size = Parameters.GetParameterOptionalValue<FVector2f>({FNiagaraTypeDefinition::GetVec2Def(), SizeName}))
 		{
-			const auto Size = Parameters.GetParameterOptionalValue<FVector2f>({FNiagaraTypeDefinition::GetVec2Def(), Name});
-			if (Size.IsSet())
+			Component->SetVariableVec2(SizeName, FVector2D(Size.GetValue()) * Scale * SizeMultiplier);
+		}
+		const FName TintName(User + TEXT("Color"));
+		if (const auto Tint = Parameters.GetParameterOptionalValue<FLinearColor>({FNiagaraTypeDefinition::GetColorDef(), TintName}))
+		{
+			Component->SetVariableLinearColor(TintName, Tint.GetValue().CopyWithNewOpacity(Tint.GetValue().A * Opacity));
+		}
+		const FName DurationName(User + TEXT("Duration"));
+		if (const auto Life = Parameters.GetParameterOptionalValue<float>({FNiagaraTypeDefinition::GetFloatDef(), DurationName}))
+		{
+			Component->SetVariableFloat(DurationName, Life.GetValue() * Duration);
+		}
+		const FName IntensityName(User + TEXT("Intensity"));
+		if (const auto Intensity = Parameters.GetParameterOptionalValue<int32>({FNiagaraTypeDefinition::GetIntDef(), IntensityName}))
+		{
+			Component->SetVariableInt(IntensityName, FMath::Max(1, FMath::RoundToInt(Intensity.GetValue() * Count)));
+		}
+	};
+	switch (Effect)
+	{
+	case EScapegoatVfx::LightImpact:
+		TuneLayer(TEXT(""), FVector2D(.62), .61f, .78f, .78f);
+		TuneLayer(TEXT("Accent"), FVector2D(.68), .62f, .80f, .72f);
+		break;
+	case EScapegoatVfx::HeavyImpact:
+	case EScapegoatVfx::ChainImpact:
+		TuneLayer(TEXT(""), FVector2D(.50), .47f, .66f, 1.f);
+		TuneLayer(TEXT("Accent"), FVector2D(.72), .68f, .82f, Effect == EScapegoatVfx::ChainImpact ? 1.f : .70f);
+		TuneLayer(TEXT("Detail"), FVector2D(.69, .50), .35f, .78f, .58f);
+		break;
+	case EScapegoatVfx::ArmorSparks:
+		TuneLayer(TEXT(""), FVector2D(.72), .74f, .84f, .84f);
+		TuneLayer(TEXT("Accent"), FVector2D(.70), .70f, .83f, .74f);
+		break;
+	case EScapegoatVfx::SlamDust:
+		TuneLayer(TEXT(""), FVector2D(1.02, .44), .63f, .72f, .85f);
+		TuneLayer(TEXT("Accent"), FVector2D(.80, .56), .76f, .82f, 1.f);
+		break;
+	case EScapegoatVfx::SlamDescent:
+		for (const TCHAR* Layer : {TEXT(""), TEXT("Accent"), TEXT("Detail")})
+		{
+			TuneLayer(Layer, FVector2D(.24, 1.0), .76f, .39f, .46f);
+		}
+		Component->SetVariableVec3(TEXT("User.TravelVelocity"), FVector(0, 0, 195));
+		Component->SetVariableVec3(TEXT("User.AccentVelocity"), FVector(36, 16, 215));
+		Component->SetVariableVec3(TEXT("User.DetailVelocity"), FVector(-32, -20, 190));
+		Component->SetVariableLinearColor(TEXT("User.Color"), FLinearColor(1.f, .88f, .67f, .75f));
+		Component->SetVariableLinearColor(TEXT("User.AccentColor"), FLinearColor(1.f, .75f, .45f, .62f));
+		Component->SetVariableLinearColor(TEXT("User.DetailColor"), FLinearColor(1.f, .95f, .79f, .73f));
+		break;
+	default:
+		if (!FMath::IsNearlyEqual(SizeMultiplier, 1.f))
+		{
+			for (const TCHAR* Layer : {TEXT(""), TEXT("Accent"), TEXT("Detail")})
 			{
-				Component->SetVariableVec2(Name, FVector2D(Size.GetValue()) * SizeMultiplier);
+				TuneLayer(Layer, FVector2D(1), 1.f, 1.f, 1.f);
 			}
 		}
+		break;
 	}
 	Component->Activate();
 	if (Effect == EScapegoatVfx::FireSmoke)

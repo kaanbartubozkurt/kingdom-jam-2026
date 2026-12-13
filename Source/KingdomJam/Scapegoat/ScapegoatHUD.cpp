@@ -245,11 +245,13 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 		}
 		const bool bFire = Burst.Kind == EScapegoatBurst::Fire;
 		const bool bQuench = Burst.Kind == EScapegoatBurst::Quench;
-		const bool bFall = Burst.Kind == EScapegoatBurst::Fall;
+		const bool bSlam = Burst.Kind == EScapegoatBurst::Slam;
+		const bool bGas = Burst.Kind == EScapegoatBurst::RoyalGas;
+		const bool bFall = Burst.Kind == EScapegoatBurst::Fall || bSlam;
 		const bool bHeavy = Burst.Kind == EScapegoatBurst::Heavy;
 		const bool bChain = Burst.Kind == EScapegoatBurst::Chain;
 		const bool bComedyAccent = Courtyard && Courtyard->UsesComedyPhysics() && (bHeavy || bChain || bFall);
-		const float Duration = bComedyAccent ? (bFall ? .72f : .50f)
+		const float Duration = bGas ? .46f : bSlam ? .42f : bComedyAccent ? (bFall ? .72f : .50f)
 			: bQuench ? 1.15f : bFire ? .65f : bFall ? .55f : bHeavy ? .38f : .22f;
 		const float T = (Now - Burst.StartedAt) / Duration;
 		const FVector Center = Project(Burst.Origin, false);
@@ -260,11 +262,24 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 		{
 			continue;
 		}
-		if (bComedyAccent && !bFall && T < .29f)
+		if (bGas)
+		{
+			const float Fade = 1.f - FMath::SmoothStep(.15f, 1.f, T);
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Burst.Direction);
+			for (int32 Index = 0; Index < 5; ++Index)
+			{
+				const float Offset = Index - 2.f;
+				const FVector Drift = Burst.Direction * (32.f + Index * 9.f) + Side * Offset * 15.f + FVector(0, 0, 16.f);
+				DrawSoftParticle(Burst.Origin + Drift * T, 9.f + 19.f * T,
+					FLinearColor(.29f, .72f, .11f, Fade * .46f));
+			}
+			continue;
+		}
+		if (bComedyAccent && !bFall && T < .23f)
 		{
 			const FVector Edge = Project(Burst.Origin + FVector(0, 0, 36.f), false);
-			const float Radius = FMath::Clamp(FVector::Dist2D(Center, Edge), 10. * Scale, 30. * Scale);
-			const float Flash = 1.f - T / .29f;
+			const float Radius = FMath::Clamp(FVector::Dist2D(Center, Edge), 8. * Scale, 19. * Scale);
+			const float Flash = .68f * (1.f - T / .23f);
 			const FLinearColor Gold = ScapegoatPalette::Gold.CopyWithNewOpacity(Flash);
 			const FLinearColor Ivory = ScapegoatPalette::Ivory.CopyWithNewOpacity(Flash);
 			const int32 Rays = bChain ? 9 : 6;
@@ -275,7 +290,7 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 				const float Point = Radius * (Index % 2 == 0 ? 1.32f : 1.f) * (.8f + T);
 				const FVector2D Start = FVector2D(Center) + Axis * (.34f * Point);
 				const FVector2D End = FVector2D(Center) + Axis * Point;
-				DrawLine(Start.X, Start.Y, End.X, End.Y, Index % 2 == 0 ? Gold : Ivory, (bChain ? 3.f : 2.f) * Scale);
+				DrawLine(Start.X, Start.Y, End.X, End.Y, Index % 2 == 0 ? Gold : Ivory, (bChain ? 2.f : 1.5f) * Scale);
 			}
 		}
 		const int32 Count = bComedyAccent ? (bFall ? 13 : 10) : Burst.Kind == EScapegoatBurst::Light ? 4 : 7;
@@ -295,7 +310,7 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 			const float Radius = bComedyAccent ? (bFall ? 21.f + 37.f * T : 12.f + 23.f * T)
 				: bQuench ? 28.f + 34.f * T : bFire ? 24.f + 16.f * T
 				: bFall ? 14.f + 19.f * T : 8.f + (bHeavy ? 14.f : 6.f) * T;
-			DrawSoftParticle(Position, Radius, Tint.CopyWithNewOpacity(Fade * (bComedyAccent || bFire || bQuench ? .87f : .58f)));
+			DrawSoftParticle(Position, Radius, Tint.CopyWithNewOpacity(Fade * (bFire || bQuench ? .87f : bSlam ? .46f : .40f)));
 
 			// A few short bright strokes separate the initial collision/splash from the soft tail.
 			if (!bFall && T < .62f)

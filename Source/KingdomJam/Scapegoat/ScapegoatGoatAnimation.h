@@ -11,6 +11,8 @@ enum class EScapegoatGoatAction : uint8
 	Land,
 	Jump,
 	Headbutt,
+	SlamDive,
+	SlamImpact,
 	Damage
 };
 
@@ -21,6 +23,7 @@ class UScapegoatGoatAnimation : public UAnimInstance
 
 public:
 	void PlayAction(EScapegoatGoatAction Action);
+	UScapegoatGoatAnimation();
 	virtual void NativeInitializeAnimation() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
@@ -49,6 +52,12 @@ public:
 	static void PlayFor(ACharacter& Character, EScapegoatGoatAction Action);
 
 private:
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> SlamDive;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> SlamImpact;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveMontage;
 

@@ -9,6 +9,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatFestivalVfx.h"
 #include "ScapegoatGoatAnimation.h"
 #include "ScapegoatKing.h"
 
@@ -288,7 +289,11 @@ bool AScapegoatGameMode::TryHandleAirSlamInput()
 		Movement.Velocity.X *= .62;
 		Movement.Velocity.Y *= .62;
 		Movement.Velocity.Z = FMath::Clamp(Movement.Velocity.Z, -1220.0, -980.0);
-		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Headbutt);
+		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::SlamDive);
+		const FVector AboveBack = Goat->GetActorLocation() - Goat->GetActorForwardVector() * 14. + FVector(0, 0, 26.);
+		const FVector Flank = Goat->GetActorRightVector() * 38.;
+		PlayFestivalVfx(EScapegoatVfx::SlamDescent, AboveBack - Flank, .84f);
+		PlayFestivalVfx(EScapegoatVfx::SlamDescent, AboveBack + Flank, 1.f);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG35 air slam start at %.2fs: velocity %s"),
 			RoundDuration - GetTimeRemaining(), *Movement.Velocity.ToCompactString());
 	}
@@ -313,6 +318,7 @@ void AScapegoatGameMode::NotifyGoatSlamContact(const AKingdomJamCharacter& Chara
 		&& Hit.IsValidBlockingHit() && Hit.ImpactNormal.Z >= .45)
 	{
 		AirSlamEndsAt = -1.0;
+		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::SlamImpact);
 		OnAirSlamImpact(Hit);
 	}
 	else if (bLanded)

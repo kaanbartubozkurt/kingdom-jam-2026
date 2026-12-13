@@ -967,11 +967,6 @@ bool AScapegoatGameMode::PlayFestivalVfx(EScapegoatVfx Effect, const FVector& Or
 	return FestivalVfx->Play(Effect, Origin, SizeMultiplier);
 }
 
-bool AScapegoatGameMode::HasFestivalVfx(EScapegoatVfx Effect) const
-{
-	return FestivalVfx->HasEffect(Effect);
-}
-
 void AScapegoatGameMode::StopFestivalVfx()
 {
 	FestivalVfx->Stop();
@@ -993,8 +988,16 @@ void AScapegoatGameMode::PresentBurst(EScapegoatBurst Kind, const FVector& Origi
 	switch (Kind)
 	{
 	case EScapegoatBurst::Heavy:
-	case EScapegoatBurst::Chain:
 		Effect = EScapegoatVfx::HeavyImpact;
+		break;
+	case EScapegoatBurst::Chain:
+		Effect = EScapegoatVfx::ChainImpact;
+		break;
+	case EScapegoatBurst::Slam:
+		Effect = EScapegoatVfx::SlamDust;
+		break;
+	case EScapegoatBurst::RoyalGas:
+		Effect = EScapegoatVfx::RoyalGas;
 		break;
 	case EScapegoatBurst::Fall:
 		Effect = EScapegoatVfx::GroundDust;
@@ -1012,7 +1015,9 @@ void AScapegoatGameMode::PresentBurst(EScapegoatBurst Kind, const FVector& Origi
 	const AScapegoatCourtyard* Courtyard = Cast<AScapegoatCourtyard>(this);
 	const bool bComedyAccent = Courtyard && Courtyard->UsesComedyPhysics()
 		&& (Kind == EScapegoatBurst::Heavy || Kind == EScapegoatBurst::Chain || Kind == EScapegoatBurst::Fall);
-	const bool bWorldEffect = PlayFestivalVfx(Effect, Origin, bComedyAccent ? 1.28f : 1.f);
+	const float Scale = bComedyAccent ? (Kind == EScapegoatBurst::Fall ? 1.28f : 1.08f) : 1.f;
+	const bool bWorldEffect = FestivalVfx->Play(Effect, Origin, Scale,
+		Kind == EScapegoatBurst::RoyalGas ? Direction.Rotation() : FRotator::ZeroRotator);
 	if (bArmor)
 	{
 		PlayFestivalVfx(EScapegoatVfx::ArmorSparks, Origin);
