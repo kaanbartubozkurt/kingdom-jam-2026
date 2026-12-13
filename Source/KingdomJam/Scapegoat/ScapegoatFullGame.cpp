@@ -342,6 +342,25 @@ void AScapegoatFullGame::SpawnArena()
 			}
 		}
 	}
+	bLongCatapult = GetArenaMap() == DevBCourtyardMap
+		&& FVector::DistSquared2D(BaseAnchor, LandingAnchors[1]) >= FMath::Square(3000.);
+	if (bLongCatapult)
+	{
+		FlightDuration = 3.65f;
+		FlightArcHeight = 970.f;
+		FlightTumbleDegrees = 720.f;
+		FlightTrailDuration = 0.46f;
+		LandingBurstDuration = 0.96f;
+		const FLinearColor Slate(0.13f, 0.14f, 0.18f);
+		for (const int32 Index : { 0, 2 })
+		{
+			for (const float Side : { -1.f, 1.f })
+			{
+				Piece(CubeMesh, LandingAnchors[Index] + FVector(Side * 112.f, 5.f, 26.f),
+					FVector(0.63f, 1.53f, 0.52f), Slate);
+			}
+		}
+	}
 	RefreshAim();
 }
 
@@ -405,10 +424,25 @@ void AScapegoatFullGame::UpdateGuards()
 	{
 	case EScapegoatFinaleStage::Approach:
 	{
-		const FVector Forward = (LandingAnchors[1] - BaseAnchor).GetSafeNormal2D();
+		const FVector Forward = CatapultForward();
 		const FVector Access = BaseAnchor - Forward * 108.f;
-		const FVector ToAccess = Access - King->GetActorLocation();
-		const bool bReached = ToAccess.SizeSquared2D() <= FMath::Square(52.f);
+		const FVector Position = King->GetActorLocation();
+		FVector Destination = Access;
+		if (bLongCatapult && !bReachedBoardingFlank)
+		{
+			// Route past the chassis before turning onto the boarding side.
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+			const FVector Flank = BaseAnchor - Right * 221.f - Forward * 150.f;
+			bReachedBoardingFlank = FVector::DotProduct(Position - BaseAnchor, Forward) <= -100.f
+				|| FVector::DistSquared2D(Position, Flank) <= FMath::Square(60.);
+			if (!bReachedBoardingFlank)
+			{
+				Destination = Flank;
+			}
+		}
+		const FVector ToAccess = Destination - Position;
+		const bool bReached = (!bLongCatapult || bReachedBoardingFlank)
+			&& ToAccess.SizeSquared2D() <= FMath::Square(52.f);
 		if (bReached || Now >= BoardingDeadline)
 		{
 			BeginBoarding(Now, !bReached);
@@ -450,7 +484,9 @@ void AScapegoatFullGame::UpdateGuards()
 		const float Alpha = GetFlightProgress();
 		King->SetActorLocation(GetFlightPosition(Alpha), false, nullptr, ETeleportType::TeleportPhysics);
 		const float Tumble = FlightTumbleDegrees * FMath::SmoothStep(0.f, 1.f, Alpha);
-		const FQuat Pose = FRotator(Tumble, 0.f, FMath::Sin(Alpha * PI) * 13.f).Quaternion();
+		const float Wobble = bLongCatapult ? FMath::Sin(Alpha * 4.f * PI) * FMath::Sin(Alpha * PI) * 25.f
+			: FMath::Sin(Alpha * PI) * 13.f;
+		const FQuat Pose = FRotator(Tumble, 0.f, Wobble).Quaternion();
 		King->GetPresentationRoot()->SetRelativeRotation(Pose * FlightVisualRest);
 		if (Now >= StageEndsAt)
 		{
@@ -497,8 +533,11 @@ void AScapegoatFullGame::UpdateFinaleGuards()
 			continue;
 		}
 		// Use the outer approaches. Keep the centre route and the lever itself clear.
-		const FVector Goal = Lever->GetActorLocation() + (Index != 0 ? FVector(-125, -375, 0)
-			: bCanPressure ? FVector(95, -115, 0) : FVector(150, -440, 0));
+		const FVector Offset = Index != 0 ? FVector(-125, -375, 0)
+			: bCanPressure ? FVector(95, -115, 0) : FVector(150, -440, 0);
+		const FVector Forward = CatapultForward();
+		const FVector Goal = Lever->GetActorLocation() + (bLongCatapult
+			? FVector::CrossProduct(FVector::UpVector, Forward) * Offset.X + Forward * Offset.Y : Offset);
 		const FVector Position = Skeletal->GetActorLocation();
 		const FVector Delta = Goal - Position;
 		const bool bPressure = Index == 0 && bCanPressure;
@@ -616,6 +655,11 @@ void AScapegoatFullGame::RefreshAim()
 	}
 }
 
+FVector AScapegoatFullGame::CatapultForward() const
+{
+	return (LandingAnchors[1] - BaseAnchor).GetSafeNormal2D();
+}
+
 FVector AScapegoatFullGame::LandingPosition() const
 {
 	return LandingAnchors[Aim] + FVector(0.f, 0.f, KingHalfHeight + 2.f);
@@ -673,6 +717,7 @@ void AScapegoatFullGame::BeginFlight(double Now)
 		}
 	}
 	RefreshAim();
+	StartFinaleView();
 	RoundAudio->RequestVoice(EScapegoatCue::Launch);
 	RoundAudio->PlayFestivalEffect(EScapegoatCue::CatapultLaunch);
 	if (ImpactShake)
@@ -710,6 +755,10 @@ void AScapegoatFullGame::ResolveLanding()
 	}
 	else
 	{
+		if (bLongCatapult)
+		{
+			PlayFestivalVfx(EScapegoatVfx::HeavyImpact, LandingAnchors[Aim] + FVector(0, 0, 14), 1.3f);
+		}
 		RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall);
 		UGameplayStatics::ApplyDamage(King, UnsafeLandingDamage, nullptr, LandingMarkers[Aim], nullptr);
 	}
@@ -763,6 +812,11 @@ FString AScapegoatFullGame::GetFinaleStatus() const
 			IsSafeLanding() ? TEXT("SAFE HAY") : TEXT("UNSAFE"), FMath::Max(0.0, StageEndsAt - GetElapsed()));
 	case EScapegoatFinaleStage::Flight: return FString::Printf(TEXT("KING IN FLIGHT / %s"), AimNames[Aim]);
 	case EScapegoatFinaleStage::Landed:
+		if (bLongCatapult)
+		{
+			return IsSafeLanding() ? TEXT("HAY LANDING  /  0 HP")
+				: FString::Printf(TEXT("STONE LANDING  /  -%.0f HP"), UnsafeLandingDamage);
+		}
 		if (bFestivalSabotage)
 		{
 			return IsSafeLanding() ? TEXT("THE KING HAS LANDED IN LUXURY") : TEXT("THE KING IS FINE. THE GOAT IS NOT.");

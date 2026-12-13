@@ -5,6 +5,8 @@
 
 class USoundBase;
 class ACameraActor;
+class ASceneCapture2D;
+class UTextureRenderTarget2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FScapegoatDayStarted, int32, Day, const FText&, EventTitle);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FScapegoatDaySettled, int32, Day);
@@ -80,6 +82,8 @@ public:
 	bool IsFinaleGuardPressuring() const;
 	const AActor* GetAimControl(int32 Index) const;
 	const AActor* GetLandingMarker(int32 Index) const;
+	bool UsesLongCatapult() const { return bLongCatapult; }
+	UTextureRenderTarget2D* GetFinaleView() const;
 	float GetFlightProgress() const;
 	float GetFlightTrailFraction() const;
 	FVector GetFlightPosition(float Progress) const;
@@ -238,6 +242,9 @@ private:
 	void BeginBoarding(double Now, bool bAssisted);
 	void BeginAim(double Now);
 	void UpdateFinaleGuards();
+	FVector CatapultForward() const;
+	void StartFinaleView();
+	void UpdateFinaleView();
 	void BeginFlight(double Now);
 	void ResolveLanding();
 	void BeginEnding();
@@ -267,6 +274,12 @@ private:
 	bool bCeremonySpoiled = false;
 	bool bSpareWaterActive = false;
 
+	UPROPERTY(Transient)
+	TObjectPtr<ASceneCapture2D> FinaleCamera;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> FinaleRenderTarget;
+
 	TArray<FVector, TInlineAllocator<2>> ControlRest;
 	TArray<FVector, TInlineAllocator<3>> LandingAnchors;
 	double ControlReturnAt[2] = {};
@@ -283,6 +296,8 @@ private:
 	double StageStartedAt = 0.0;
 	double StageEndsAt = 0.0;
 	int32 Aim = 0;
+	bool bLongCatapult = false;
+	bool bReachedBoardingFlank = false;
 	bool bFinalHeadbutt = false;
 	bool bFinaleGuardDrivenOff = false;
 	EScapegoatFinaleStage Stage = EScapegoatFinaleStage::Dormant;

@@ -4,6 +4,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -315,6 +316,24 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 
 void AScapegoatHUD::DrawCatapultEffects(const AScapegoatFullGame& Full, float Scale)
 {
+	if (UTextureRenderTarget2D* View = Full.GetFinaleView())
+	{
+		using namespace ScapegoatPalette;
+		constexpr float ViewWidth = 416.f;
+		constexpr float ViewHeight = 234.f;
+		constexpr float HeaderHeight = 28.f;
+		const float X = Canvas->ClipX - (ViewWidth + 26.f) * Scale;
+		const float Y = Canvas->ClipY - (ViewHeight + HeaderHeight + 26.f) * Scale;
+		const bool bLanded = Full.GetFinaleStage() == EScapegoatFinaleStage::Landed;
+		DrawRect(Ink, X - 2.f * Scale, Y - 2.f * Scale, (ViewWidth + 4.f) * Scale,
+			(ViewHeight + HeaderHeight + 4.f) * Scale);
+		DrawRect(bLanded && !Full.IsSafeLanding() ? FestivalDanger : Gold,
+			X, Y, ViewWidth * Scale, 2.f * Scale);
+		DrawText(bLanded ? Full.GetFinaleStatus() : TEXT("ROYAL FLIGHT"), Ivory,
+			X + 11.f * Scale, Y + 6.f * Scale, GEngine->GetMediumFont(), 1.05f * Scale);
+		DrawTexture(View, X, Y + HeaderHeight * Scale, ViewWidth * Scale, ViewHeight * Scale,
+			0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Opaque);
+	}
 	const float At = Full.GetFlightProgress();
 	const float TrailLength = Full.GetFlightTrailFraction();
 	if (At > 0.f && TrailLength > 0.f)
@@ -885,8 +904,9 @@ void AScapegoatHUD::DrawHUD()
 		const float HalfWidth = Width * .5f + 9.f * S;
 		const float Left = Screen.X - HalfWidth;
 		const float Top = Screen.Y - 21.f * S;
+		const float TopClearance = Full && Full->UsesLongCatapult() && Finale == EScapegoatFinaleStage::Aiming ? 140.f : 108.f;
 		const FBox2D Bounds(FVector2D(Left, Top), FVector2D(Screen.X + HalfWidth, Screen.Y));
-		if (Left < Margin || Bounds.Max.X > W - Margin || Top < 108.f * S || Screen.Y > H - 96.f * S
+		if (Left < Margin || Bounds.Max.X > W - Margin || Top < TopClearance * S || Screen.Y > H - 96.f * S
 			|| LabelSlots.ContainsByPredicate([&](const FBox2D& Slot) { return Slot.ExpandBy(5.f * S).Intersect(Bounds); }))
 		{
 			return;
@@ -927,7 +947,8 @@ void AScapegoatHUD::DrawHUD()
 			CenterText(bAim ? AimHelp : TEXT("Give the king one last headbutt"), CenterX, Margin + 29.f * S, Cream, .9f);
 			if (bAim && Full->IsFinaleGuardPressuring())
 			{
-				CenterText(TEXT("Guard closing in  /  Q to distract"), CenterX, Margin + 61.f * S, Cream, .82f);
+				const float WarningY = Full->UsesLongCatapult() ? 94.f : 61.f;
+				CenterText(TEXT("Guard closing in  /  Q to distract"), CenterX, Margin + WarningY * S, Cream, .94f);
 			}
 		}
 		else if (!bCandidate)
@@ -937,6 +958,22 @@ void AScapegoatHUD::DrawHUD()
 		if (bAim)
 		{
 			DrawRect(AimColor, CenterX - 228.f * S, Margin + 53.f * S, 456.f * S * Full->GetAimFraction(), 3.f * S);
+			if (Full->UsesLongCatapult())
+			{
+				const TCHAR* Targets[] = { TEXT("LEFT  Stone"), TEXT("CENTER  Hay"), TEXT("RIGHT  Stone") };
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					const float Left = CenterX + (Index * 153.f - 228.f) * S;
+					const float Top = Margin + 59.f * S;
+					const bool bSelected = Index == Full->GetSelectedLanding();
+					DrawRect(Panel, Left, Top, 150.f * S, 28.f * S);
+					if (bSelected)
+					{
+						DrawRect(AimColor, Left, Top, 150.f * S, 2.f * S);
+					}
+					CenterText(Targets[Index], Left + 75.f * S, Top + 6.f * S, bSelected ? AimColor : Cream, 1.04f);
+				}
+			}
 		}
 
 		const auto Tag = [&](const AActor& Anchor, float WorldHeight, const TCHAR* Label, const FLinearColor& Color, float HalfWidth)
@@ -988,7 +1025,7 @@ void AScapegoatHUD::DrawHUD()
 			}
 		}
 		const FVector Marker = King->GetActorLocation() + FVector(0.f, 0.f, 122.f);
-		if (Finale == EScapegoatFinaleStage::Flight)
+		if (Finale == EScapegoatFinaleStage::Flight && !Full->GetFinaleView())
 		{
 			const FVector Screen = Project(Marker, false);
 			const float Edge = 82.f * S;
