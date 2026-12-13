@@ -14,6 +14,7 @@
 #include "Misc/App.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatKing.h"
+#include "ScapegoatKingAnimation.h"
 #include "ScapegoatPropArt.h"
 #include "UObject/ConstructorHelpers.h"
 

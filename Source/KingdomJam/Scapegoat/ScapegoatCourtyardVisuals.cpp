@@ -179,7 +179,7 @@ void ScapegoatCourtyardVisuals::BalanceLighting(UWorld& World)
 	}
 	for (TActorIterator<ADirectionalLight> Light(&World); Light; ++Light)
 	{
-		UDirectionalLightComponent* Sun = Light->GetComponent();
+		ULightComponent* Sun = Light->GetLightComponent();
 		Sun->SetIntensity(Sun->Intensity * .82f);
 		Sun->SetLightColor(FLinearColor(1.f, .97f, .91f));
 	}
