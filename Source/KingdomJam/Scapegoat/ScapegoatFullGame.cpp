@@ -27,6 +27,8 @@ namespace
 	constexpr TCHAR RoyalFartOption[] = TEXT("SG35Fart");
 	constexpr TCHAR GoatcatcherOption[] = TEXT("SG38");
 	constexpr TCHAR ChaosCatcherOption[] = TEXT("SG44B");
+	constexpr TCHAR LegacyFinaleTimerOption[] = TEXT("SG43LegacyTimer");
+	constexpr double FinaleCelebrationSeconds = 2.5;
 	constexpr double FinalePressureSeconds = 4.0;
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
@@ -71,6 +73,7 @@ void AScapegoatFullGame::OpenReleaseCourtyard(const UObject* WorldContext, bool 
 void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
+	bLegacyFinaleTimer = UGameplayStatics::HasOption(Options, LegacyFinaleTimerOption);
 	const FName ArenaMap = GetArenaMap();
 	const bool bRealCourtyard = ArenaMap == DevBCourtyardMap && UGameplayStatics::HasOption(Options, DevBCourtyardOption);
 	bGoatcatcherEnabled = (ArenaMap == DevBCourtyardMap || ArenaMap == Super::GetArenaMap())
@@ -190,6 +193,11 @@ FString AScapegoatFullGame::GetArenaOptions() const
 	{
 		Options.AppendChar(TEXT('?'));
 		Options.Append(DevBCourtyardOption);
+	}
+	if (bLegacyFinaleTimer)
+	{
+		Options.AppendChar(TEXT('?'));
+		Options.Append(LegacyFinaleTimerOption);
 	}
 	if (bIntentionalPropLayout)
 	{
@@ -427,6 +435,19 @@ void AScapegoatFullGame::UpdateGuards()
 		UpdateFinaleGuards();
 	}
 
+	if (CelebrationEndsAt >= 0.0)
+	{
+		if (Stage == EScapegoatFinaleStage::Landed && Now >= CelebrationEndsAt - FinaleCelebrationSeconds + LandingViewHoldSeconds)
+		{
+			BeginEnding();
+		}
+		if (Now >= CelebrationEndsAt)
+		{
+			FinishRound(EScapegoatRound::Victory);
+		}
+		return;
+	}
+
 	// Absolute phase boundaries remain authoritative when an encounter was missed or delayed.
 	if (Now >= EndingStartsAt && Stage != EScapegoatFinaleStage::Ending)
 	{
@@ -438,7 +459,7 @@ void AScapegoatFullGame::UpdateGuards()
 			}
 			ResolveLanding();
 		}
-		if (GetRoundState() == EScapegoatRound::Playing)
+		if (GetRoundState() == EScapegoatRound::Playing && CelebrationEndsAt < 0.0)
 		{
 			BeginEnding();
 		}
@@ -830,6 +851,10 @@ void AScapegoatFullGame::ResolveLanding()
 		RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall);
 		UGameplayStatics::ApplyDamage(King, UnsafeLandingDamage, nullptr, LandingMarkers[Aim], nullptr);
 	}
+	if (bLongCatapult && !bLegacyFinaleTimer && GetRoundState() == EScapegoatRound::Playing)
+	{
+		CelebrationEndsAt = GetElapsed() + FinaleCelebrationSeconds;
+	}
 }
 
 void AScapegoatFullGame::BeginEnding()
@@ -894,6 +919,12 @@ FString AScapegoatFullGame::GetFinaleStatus() const
 	case EScapegoatFinaleStage::Ending: return bFinalHeadbutt ? TEXT("SCAPEGOAT / ONE LAST HEADBUTT") : TEXT("SCAPEGOAT / STILL IMMORTAL!");
 	default: return FString();
 	}
+}
+
+float AScapegoatFullGame::GetCelebrationRemaining() const
+{
+	return CelebrationEndsAt >= 0.0 && GetRoundState() == EScapegoatRound::Playing
+		? FMath::Max(0.f, static_cast<float>(CelebrationEndsAt - GetElapsed())) : 0.f;
 }
 
 float AScapegoatFullGame::GetAimFraction() const

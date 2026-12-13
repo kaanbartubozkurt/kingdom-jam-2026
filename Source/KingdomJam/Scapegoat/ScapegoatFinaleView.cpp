@@ -9,11 +9,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
-namespace
-{
-	constexpr double LandingHoldSeconds = 1.35;
-}
-
 UTextureRenderTarget2D* AScapegoatFullGame::GetFinaleView() const
 {
 	return IsValid(FinaleCamera) ? FinaleRenderTarget.Get() : nullptr;
@@ -56,7 +51,7 @@ void AScapegoatFullGame::UpdateFinaleView()
 	}
 	const bool bFlight = Stage == EScapegoatFinaleStage::Flight;
 	const bool bLanding = Stage == EScapegoatFinaleStage::Landed
-		&& GetWorld()->GetTimeSeconds() - CatapultBurstAt < LandingHoldSeconds;
+		&& GetWorld()->GetTimeSeconds() - CatapultBurstAt < LandingViewHoldSeconds;
 	if (GetRoundState() == EScapegoatRound::Restarting || (!bFlight && !bLanding))
 	{
 		FinaleCamera->Destroy();

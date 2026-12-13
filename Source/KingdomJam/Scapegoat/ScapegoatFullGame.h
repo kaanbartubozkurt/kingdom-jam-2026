@@ -80,6 +80,7 @@ public:
 	bool IsSafeLanding() const { return Aim == 1; }
 	bool HasFinalHeadbutt() const { return bFinalHeadbutt; }
 	float GetAimFraction() const;
+	float GetCelebrationRemaining() const;
 	FString GetFinaleStatus() const;
 	bool IsFinaleGuardPressuring() const;
 	const AActor* GetAimControl(int32 Index) const;
@@ -259,6 +260,7 @@ private:
 	void BeginFlight(double Now);
 	void ResolveLanding();
 	void BeginEnding();
+	static constexpr double LandingViewHoldSeconds = 1.35;
 	FVector LandingPosition() const;
 
 	UPROPERTY(Transient)
@@ -318,8 +320,10 @@ private:
 	double BoardingDeadline = 0.0;
 	double StageStartedAt = 0.0;
 	double StageEndsAt = 0.0;
+	double CelebrationEndsAt = -1.0;
 	int32 Aim = 0;
 	bool bLongCatapult = false;
+	bool bLegacyFinaleTimer = false;
 	bool bReachedBoardingFlank = false;
 	bool bFinalHeadbutt = false;
 	bool bFinaleGuardDrivenOff = false;
