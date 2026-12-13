@@ -257,6 +257,23 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 	if (GetRoundState() == EScapegoatRound::Playing)
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
+		if (bSabotageGesturePending)
+		{
+			if (Now >= SabotageReactionUntil || DrivesKingForSequence())
+			{
+				bSabotageGesturePending = false;
+			}
+			else if (IsValid(King) && King->HasRoyalPresentation() && !IsCharacterBraced(*King)
+				&& King->GetCharacterMovement()->IsMovingOnGround() && King->GetVelocity().SizeSquared2D() <= FMath::Square(90.f)
+				&& King->GetDemonstrationState() != EScapegoatKingState::Telegraph
+				&& King->GetDemonstrationState() != EScapegoatKingState::Demonstrate
+				&& King->PresentRoyalAction(EScapegoatKingAction::Angry))
+			{
+				bSabotageGesturePending = false;
+				UE_LOG(LogKingdomJam, Display, TEXT("SG49B King angry gesture played in act %d at %.2fs"),
+					LastAcknowledgedSabotageAct, GetElapsed());
+			}
+		}
 		if (bFrustrationVoicePending && (Now >= FrustrationEndsAt
 			|| (Now >= FrustrationEndsAt - 1.62 && RoundAudio->TryPlayKingFrustration())))
 		{
@@ -589,6 +606,56 @@ void AScapegoatCourtyard::NoteKingSetback(const TCHAR* Context)
 	}
 }
 
+void AScapegoatCourtyard::PresentKingVoice(EScapegoatCue Cue)
+{
+	// An insult still uses the normal audio queue, but a sabotage gesture has its own recovery gate.
+	if (Cue != EScapegoatCue::Insult || GetWorld()->GetTimeSeconds() >= SabotageReactionUntil)
+	{
+		Super::PresentKingVoice(Cue);
+	}
+}
+
+bool AScapegoatCourtyard::AcknowledgeFestivalSabotage(const TCHAR* Context)
+{
+	const int32 Act = IsChaosDemonstration() ? 4 : static_cast<int32>(Phase) + 1;
+	if (!bFestivalDepth || !bKingFrustration || DrivesKingForSequence() || Act == LastAcknowledgedSabotageAct)
+	{
+		return false;
+	}
+	LastAcknowledgedSabotageAct = Act;
+	const double Now = GetWorld()->GetTimeSeconds();
+	// Let the King finish travelling or recovering before playing the visual reaction.
+	SabotageReactionUntil = Now + 6.0;
+	bSabotageGesturePending = true;
+	FrustrationEndsAt = Now + 3.0;
+	NextFrustrationAt = FMath::Max(NextFrustrationAt, Now + 9.0);
+	bFrustrationVoicePending = true;
+	RoundAudio->PlayCrowdReaction(0.9f);
+	UE_LOG(LogKingdomJam, Display, TEXT("SG49B sabotage acknowledged in act %d at %.2fs: %s"), Act, GetElapsed(), Context);
+	return true;
+}
+
+void AScapegoatCourtyard::ReportPartialFestivalSave(const TCHAR* Action)
+{
+	if (bFestivalDepth && (!WindingGuards.IsEmpty() || bFireWindingUp))
+	{
+		PartialSaveAction = Action;
+		UE_LOG(LogKingdomJam, Display, TEXT("SG49B partial save at %.2fs: %s"), GetElapsed(), *GetPartialSaveFeedback());
+	}
+}
+
+FString AScapegoatCourtyard::GetPartialSaveFeedback() const
+{
+	if (!PartialSaveAction || (!bFireWindingUp && WindingGuards.IsEmpty()))
+	{
+		return FString();
+	}
+	const TCHAR* Remaining = bFireWindingUp
+		? (WindingGuards.IsEmpty() ? TEXT("Fire still live") : TEXT("Fire and guard still live"))
+		: (WindingGuards.Num() == 1 ? TEXT("One guard still winding up") : TEXT("Two guards still winding up"));
+	return FString::Printf(TEXT("%s / %s"), PartialSaveAction, Remaining);
+}
+
 double AScapegoatCourtyard::GetFestivalReprieveRemaining() const
 {
 	return FMath::Max(0.0, FestivalReprieveUntil - GetElapsed());
@@ -792,6 +859,7 @@ void AScapegoatCourtyard::UpdateGuards()
 		PursuitAvailableAt = Elapsed + GuardPursuitDelay;
 		if (bFestivalDepth && !bSameChaosAct)
 		{
+			bSabotageGesturePending = false;
 			FestivalReprieveUntil = 0.0;
 			RegroupUntil = 0.0;
 			if (Phase == ECourtyardPhase::Guard && bToastDelayPending)
@@ -802,6 +870,7 @@ void AScapegoatCourtyard::UpdateGuards()
 			}
 		}
 		FireClearanceGoal.Reset();
+		PartialSaveAction = nullptr;
 		WindingGuards.Reset();
 		bFireWindingUp = false;
 		RefreshSignals();
@@ -1021,6 +1090,7 @@ bool AScapegoatCourtyard::IsGuardWindingUp(const ACharacter& Attacker) const
 
 void AScapegoatCourtyard::OnKingPhaseChanged()
 {
+	PartialSaveAction = nullptr;
 	const EScapegoatKingState State = King->GetDemonstrationState();
 	if (State == EScapegoatKingState::Telegraph)
 	{
@@ -1141,11 +1211,15 @@ bool AScapegoatCourtyard::StopGuardWarning(ACharacter& Attacker, EScapegoatFesti
 	if (bWarningCleared)
 	{
 		King->CancelWarning();
-		NoteKingSetback();
+		if (!IsChaosDemonstration() || !AcknowledgeFestivalSabotage(TEXT("all royal threats stopped")))
+		{
+			NoteKingSetback();
+		}
 		UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard encounter stopped before strike"));
 	}
 	else
 	{
+		ReportPartialFestivalSave(TEXT("Guard stopped"));
 		RefreshSignals();
 	}
 	return true;
@@ -1215,16 +1289,23 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 		{
 			ShowFeedback(MissFeedback, Cleared);
 		}
+		bool bAcknowledged = false;
 		if (bFestivalDepth && bCovered)
 		{
 			RecordFestivalSave(EScapegoatFestivalSave::Cover, true);
+			bAcknowledged = AcknowledgeFestivalSabotage(IsChaosDemonstration()
+				? TEXT("all royal threats cleared with cover") : TEXT("duel strike blocked by cover"));
 		}
 		else if (bFestivalDepth && MissFeedback && bKingHitDuringWarning
 			&& FVector::DistSquared2D(Target.GetActorLocation(), KingAtWarning) >= FMath::Square(90.f))
 		{
 			RecordFestivalSave(EScapegoatFestivalSave::Displacement, true, bKingHitByPropDuringWarning);
+			bAcknowledged = IsChaosDemonstration() && AcknowledgeFestivalSabotage(TEXT("King moved clear of all royal threats"));
 		}
-		NoteKingSetback();
+		if (!bAcknowledged)
+		{
+			NoteKingSetback();
+		}
 	}
 	else
 	{

@@ -158,6 +158,9 @@ namespace ScapegoatMenuFixture
 				Test.TestEqual(TEXT("Play and restarts include the five Act IV bodies"), ActFourProps, 5);
 				Test.TestEqual(TEXT("Goatcatcher follows its independent Play setting"), Festival.UsesGoatcatcher(),
 					FParse::Param(FCommandLine::Get(), TEXT("SG44AExpectGoatcatcher")));
+				const float ExpectedRound = FParse::Param(FCommandLine::Get(), TEXT("SG49BExpectBaseline")) ? 180.f : 172.f;
+				Test.TestTrue(TEXT("Play and restarts retain the selected pacing clock"),
+					FMath::IsNearlyEqual(Festival.GetTimeRemaining(), ExpectedRound, 1.f));
 				Test.TestTrue(TEXT("Release Play uses the production guard"), Festival.GetGuard()->IsA<AScapegoatGuard>());
 				Test.TestEqual(TEXT("Play shows the story opening and restart skips it"),
 					Festival.GetRoundState() == EScapegoatRound::Opening, bExpectOpening);

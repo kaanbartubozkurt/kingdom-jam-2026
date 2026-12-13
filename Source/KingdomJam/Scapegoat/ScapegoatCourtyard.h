@@ -32,6 +32,7 @@ class AScapegoatCourtyard : public AScapegoatGameMode
 public:
 	AScapegoatCourtyard();
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void PresentKingVoice(EScapegoatCue Cue) override;
 
 	virtual bool UsesSpatialDemonstrations() const override { return true; }
 	virtual bool IsGuardDemonstration() const override { return ActiveHazard == 0; }
@@ -60,6 +61,7 @@ public:
 	bool IsFireDoused() const { return bFireDoused; }
 	bool IsFireWindingUp() const;
 	bool IsGuardStrikeBlocked(const ACharacter& Attacker) const;
+	FString GetPartialSaveFeedback() const;
 	const AActor* GetBrazier() const;
 
 protected:
@@ -183,6 +185,8 @@ protected:
 	FVector GetBrazierEffectOrigin(float OriginalHeight) const;
 	void SetFireDoused(bool bDoused);
 	void NoteKingSetback(const TCHAR* Context = nullptr);
+	bool AcknowledgeFestivalSabotage(const TCHAR* Context);
+	void ReportPartialFestivalSave(const TCHAR* Action);
 	float RecordFestivalSave(EScapegoatFestivalSave Save, bool bWarningCleared, bool bPropDisplacement = false);
 	void DelayDuelForSpoiledToast();
 	bool StopGuardWarning(ACharacter& Attacker, EScapegoatFestivalSave Save);
@@ -270,6 +274,10 @@ private:
 	double FrustrationEndsAt = 0.0;
 	double NextFrustrationAt = 0.0;
 	bool bFrustrationVoicePending = false;
+	int32 LastAcknowledgedSabotageAct = 0;
+	double SabotageReactionUntil = 0.0;
+	bool bSabotageGesturePending = false;
+	const TCHAR* PartialSaveAction = nullptr;
 
 	FVector GuardPost;
 	FVector PatrolStart;

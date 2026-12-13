@@ -34,6 +34,9 @@ private:
 	UPROPERTY(Config)
 	bool bEnableGoatcatcherForPlay = false;
 
+	UPROPERTY(Config)
+	bool bUseCompactFestivalPacingForPlay = true;
+
 	UPROPERTY()
 	TObjectPtr<UScapegoatAudio> MenuAudio;
 

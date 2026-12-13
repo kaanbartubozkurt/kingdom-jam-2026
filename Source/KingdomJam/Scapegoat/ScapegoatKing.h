@@ -41,7 +41,7 @@ public:
 	void SetScriptedRide(bool bRiding);
 	bool EnableRoyalPresentation();
 	bool HasRoyalPresentation() const;
-	void PresentRoyalAction(EScapegoatKingAction Action, float Duration = 0.f);
+	bool PresentRoyalAction(EScapegoatKingAction Action, float Duration = 0.f);
 	bool TryStartRoyalRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource,
 		const ScapegoatRagdoll::FKnockdownTuning* Tuning = nullptr);
 	void BeginComedyKnockdown(float DownSeconds);

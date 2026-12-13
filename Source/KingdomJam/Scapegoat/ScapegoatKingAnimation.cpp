@@ -75,13 +75,13 @@ void UScapegoatKingAnimation::ReleaseCatapultPose(float Duration)
 	}
 }
 
-void UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duration)
+bool UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duration)
 {
 	const bool bGesture = Action <= EScapegoatKingAction::Angry;
 	if (bGesture && (RecoveryRemaining > 0.f || (ActiveMontage && Montage_IsActive(ActiveMontage)
 		&& (ActiveAction > EScapegoatKingAction::Angry || ActiveAction == Action))))
 	{
-		return;
+		return false;
 	}
 	if (UAnimSequence* Sequence = Actions.FindRef(Action))
 	{
@@ -89,7 +89,9 @@ void UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duratio
 		const float PlayRate = Duration > 0.f ? Sequence->GetPlayLength() / Duration : bGetUp ? 1.53f : 1.f;
 		ActiveMontage = PlaySlotAnimationAsDynamicMontage(Sequence, ActionSlot, bGesture ? .14f : .07f, .16f, PlayRate);
 		ActiveAction = Action;
+		return ActiveMontage != nullptr;
 	}
+	return false;
 }
 
 float UScapegoatKingAnimation::GetGroundingWeight() const

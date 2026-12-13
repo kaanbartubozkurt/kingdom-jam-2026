@@ -19,7 +19,7 @@ class UScapegoatKingAnimation : public UAnimInstance
 public:
 	void HoldCatapultPose();
 	void ReleaseCatapultPose(float Duration);
-	void Present(EScapegoatKingAction Action, float Duration = 0.f);
+	bool Present(EScapegoatKingAction Action, float Duration = 0.f);
 	void BeginRecovery(EScapegoatKingAction Action, bool bComedy = false, const FTransform* MeshWorld = nullptr);
 	float GetGroundingWeight() const;
 	void HoldComedyKnockdown(float DownSeconds);

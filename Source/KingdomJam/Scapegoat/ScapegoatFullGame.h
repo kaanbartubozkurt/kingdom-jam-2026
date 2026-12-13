@@ -31,7 +31,7 @@ class AScapegoatFullGame : public AScapegoatCourtyard
 
 public:
 	AScapegoatFullGame();
-	static void OpenReleaseCourtyard(const UObject* WorldContext, bool bEnableGoatcatcher);
+	static void OpenReleaseCourtyard(const UObject* WorldContext, bool bEnableGoatcatcher, bool bUseCompactPacing = true);
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -327,6 +327,7 @@ private:
 	int32 Aim = 0;
 	bool bLongCatapult = false;
 	bool bLegacyFinaleTimer = false;
+	bool bCompactFestivalPacing = false;
 	bool bReachedBoardingFlank = false;
 	bool bFinalHeadbutt = false;
 	bool bFinaleGuardDrivenOff = false;

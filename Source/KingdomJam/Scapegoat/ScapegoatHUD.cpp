@@ -503,7 +503,12 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, const A
 		}
 		break;
 	case 3:
-		if (DayTime < 5.0 && !Festival.IsFireDoused())
+		if (bDepth && Festival.IsFireDoused())
+		{
+			Key = TEXT("PREPARE FOR CHAOS");
+			Hint = TEXT("Line up the spare barrel or stage a crate.");
+		}
+		else if (DayTime < 5.0 && !Festival.IsFireDoused())
 		{
 			Key = TEXT("LMB");
 			Hint = bDepth ? TEXT("Send water into the fire, or shove the king clear.")
@@ -1107,7 +1112,9 @@ void AScapegoatHUD::DrawHUD()
 					++GuardCount;
 					bCanInterruptNearby |= FVector::DistSquared2D(Guard->GetActorLocation(), Goat->GetActorLocation())
 						< FMath::Square(600.f) && !Full->IsGuardStrikeBlocked(*Guard);
-					DrawWorldLabel(*Guard, 129.f, TEXT("!  STRIKE"), FestivalDanger, true);
+					const bool bCovered = Full->UsesFestivalDepth() && Full->IsGuardStrikeBlocked(*Guard);
+					DrawWorldLabel(*Guard, 129.f, bCovered ? TEXT("COVER SET") : TEXT("!  STRIKE"),
+						bCovered ? Mint : FestivalDanger, true);
 				}
 			}
 			if (const AActor* Brazier = Full->GetBrazier(); bFire && IsValid(Brazier))
@@ -1128,11 +1135,16 @@ void AScapegoatHUD::DrawHUD()
 			GetTextSize(Warning, WarningWidth, WarningHeight, Font, WarningScale * S);
 			const float CardWidth = FMath::Max(350.f * S, WarningWidth + 32.f * S);
 			const float Left = CenterX - CardWidth * .5f;
-			const bool bShowFireHelp = bOrganic && bFire && !bCanInterruptNearby;
-			const float CardHeight = (bCanInterruptNearby || bShowFireHelp ? 52.f : 35.f) * S;
+			const FString PartialSave = bShowingBond ? FString() : Full->GetPartialSaveFeedback();
+			const bool bShowFireHelp = (bOrganic || Full->UsesFestivalDepth()) && bFire && !bCanInterruptNearby;
+			const float CardHeight = (!PartialSave.IsEmpty() || bCanInterruptNearby || bShowFireHelp ? 52.f : 35.f) * S;
 			DrawRect(FestivalDangerPanel, Left, Margin, CardWidth, CardHeight);
 			CenterText(Warning, CenterX, Margin + 6.f * S, Cream, WarningScale);
-			if (bCanInterruptNearby)
+			if (!PartialSave.IsEmpty())
+			{
+				CenterText(PartialSave, CenterX, Margin + 27.f * S, Cream, .95f);
+			}
+			else if (bCanInterruptNearby)
 			{
 				const double BleatCooldown = Full->GetTacticalBleatCooldownRemaining();
 				CenterText(BleatCooldown > 0.0

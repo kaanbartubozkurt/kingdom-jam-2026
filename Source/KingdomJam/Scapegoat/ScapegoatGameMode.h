@@ -91,7 +91,7 @@ public:
 	void TryHeadbutt();
 	bool UsesAirSlam() const { return bAirSlamEnabled; }
 	void NotifyGoatSlamContact(const AKingdomJamCharacter& Character, const FHitResult& Hit, bool bLanded);
-	void PresentKingVoice(EScapegoatCue Cue);
+	virtual void PresentKingVoice(EScapegoatCue Cue);
 	void RestartRound();
 	void LeaveForMainMenu();
 	void TryBleat();

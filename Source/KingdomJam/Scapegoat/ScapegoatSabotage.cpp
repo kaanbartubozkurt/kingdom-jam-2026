@@ -199,8 +199,11 @@ void AScapegoatFullGame::UpdateSabotage()
 			if (IsValid(Piece) && FVector::DistSquared(Piece->GetActorLocation(), CeremonyStarts[Index]) > FMath::Square(52.f))
 			{
 				bCeremonySpoiled = true;
-				NoteKingSetback(TEXT("the royal toast"));
-				RoundAudio->PlayCrowdReaction(0.9f);
+				if (!AcknowledgeFestivalSabotage(TEXT("royal toast spoiled")))
+				{
+					NoteKingSetback(TEXT("the royal toast"));
+					RoundAudio->PlayCrowdReaction(0.9f);
+				}
 				if (bFestivalDepth)
 				{
 					DelayDuelForSpoiledToast();
@@ -256,18 +259,28 @@ void AScapegoatFullGame::UpdateSabotage()
 			UsedWaterBarrels.Add(Barrel);
 			UE_LOG(LogKingdomJam, Display, TEXT("SG28A water barrel %d used in Act %d"), Index + 1, FestivalDay);
 		}
+		const bool bWasFireWindingUp = IsFireWindingUp();
 		SetFireDoused(true);
 		FireDousedAt = GetWorld()->GetTimeSeconds();
 		PresentBurst(EScapegoatBurst::Quench, GetBrazierEffectOrigin(26.f), -Delta);
 		Barrel->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(SabotageTintParameter, FVector(DryBlue));
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::WaterSplash, Barrel->GetActorLocation(), .78f);
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::FireExtinguish, Brazier->GetActorLocation(), .56f);
-		RoundAudio->PlayCrowdReaction(0.85f);
-		NoteKingSetback(TEXT("a flooded brazier"));
+		const bool bGuardWarning = (IsValid(Guard) && IsGuardWindingUp(*Guard))
+			|| (IsValid(PatrolGuard) && IsGuardWindingUp(*PatrolGuard));
+		if (bWasFireWindingUp && bGuardWarning)
+		{
+			ReportPartialFestivalSave(TEXT("Fire doused"));
+		}
+		const bool bAcknowledged = !bGuardWarning && (FestivalDay == 3 || bWasFireWindingUp)
+			&& AcknowledgeFestivalSabotage(FestivalDay == 3 ? TEXT("brazier doused") : TEXT("final royal threat doused"));
+		if (!bAcknowledged)
+		{
+			RoundAudio->PlayCrowdReaction(0.85f);
+			NoteKingSetback(TEXT("a flooded brazier"));
+		}
 		if (bFestivalDepth)
 		{
-			const bool bGuardWarning = (IsValid(Guard) && IsGuardWindingUp(*Guard))
-				|| (IsValid(PatrolGuard) && IsGuardWindingUp(*PatrolGuard));
 			const float Restored = RecordFestivalSave(EScapegoatFestivalSave::Douse, !bGuardWarning);
 			const FString Reward = Restored > 0.f ? FString::Printf(TEXT("BRAZIER OUT! +%.0f HP"), Restored)
 				: FestivalDay == 3 ? TEXT("BRAZIER OUT UNTIL ROYAL CHAOS") : TEXT("BRAZIER OUT FOR GOOD");

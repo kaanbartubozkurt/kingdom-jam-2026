@@ -215,7 +215,7 @@ FName AScapegoatMenuMode::GetMenuMap()
 
 void AScapegoatMenuMode::PlayCourtyard() const
 {
-	AScapegoatFullGame::OpenReleaseCourtyard(this, bEnableGoatcatcherForPlay);
+	AScapegoatFullGame::OpenReleaseCourtyard(this, bEnableGoatcatcherForPlay, bUseCompactFestivalPacingForPlay);
 }
 
 void AScapegoatHUD::ShowScreen(EScapegoatScreen Screen)

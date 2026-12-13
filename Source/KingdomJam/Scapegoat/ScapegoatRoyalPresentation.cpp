@@ -110,15 +110,16 @@ bool AScapegoatKing::HasRoyalPresentation() const
 	return Cast<UScapegoatKingAnimation>(GetMesh()->GetAnimInstance()) != nullptr;
 }
 
-void AScapegoatKing::PresentRoyalAction(EScapegoatKingAction Action, float Duration)
+bool AScapegoatKing::PresentRoyalAction(EScapegoatKingAction Action, float Duration)
 {
 	if (!IsRoyalRagdoll())
 	{
 		if (UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(GetMesh()->GetAnimInstance()))
 		{
-			Animation->Present(Action, Duration);
+			return Animation->Present(Action, Duration);
 		}
 	}
+	return false;
 }
 
 bool AScapegoatKing::TryStartRoyalRagdoll(const FVector& LaunchVelocity, const AActor* ImpactSource,

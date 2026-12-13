@@ -28,6 +28,9 @@ namespace
 	constexpr TCHAR GoatcatcherOption[] = TEXT("SG38");
 	constexpr TCHAR ChaosCatcherOption[] = TEXT("SG44B");
 	constexpr TCHAR LegacyFinaleTimerOption[] = TEXT("SG43LegacyTimer");
+	constexpr TCHAR CompactFestivalPacingOption[] = TEXT("SG49BPacing");
+	constexpr float CompactFireDuration = 27.f;
+	constexpr float CompactLaunchOffset = 17.f;
 	constexpr double FinaleCelebrationSeconds = 2.5;
 	constexpr double FinalePressureSeconds = 4.0;
 	constexpr float BoardSeconds = 1.15f;
@@ -58,7 +61,7 @@ AScapegoatFullGame::AScapegoatFullGame()
 	DemonstrationRest = 3.2f;
 }
 
-void AScapegoatFullGame::OpenReleaseCourtyard(const UObject* WorldContext, bool bEnableGoatcatcher)
+void AScapegoatFullGame::OpenReleaseCourtyard(const UObject* WorldContext, bool bEnableGoatcatcher, bool bUseCompactPacing)
 {
 	FString Options = FString::Printf(TEXT("game=ScapegoatFull?%s?SG21C?SG22?SG27Story?%s?SG28Comedy?%s?%s?%s?%s"),
 		DevBCourtyardOption, IntentionalPropLayoutOption, FestivalDepthOption, AirSlamOption, RoyalFartOption, ChaosCatcherOption);
@@ -66,6 +69,11 @@ void AScapegoatFullGame::OpenReleaseCourtyard(const UObject* WorldContext, bool 
 	{
 		Options.AppendChar(TEXT('?'));
 		Options.Append(GoatcatcherOption);
+	}
+	if (bUseCompactPacing)
+	{
+		Options.AppendChar(TEXT('?'));
+		Options.Append(CompactFestivalPacingOption);
 	}
 	UGameplayStatics::OpenLevel(WorldContext, DevBCourtyardMap, true, Options);
 }
@@ -96,6 +104,18 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	bComedyPhysics = bUseSkeletalGuards && UGameplayStatics::HasOption(Options, TEXT("SG28Comedy"));
 	bFestivalDepth = bIntentionalPropLayout && bComedyPhysics
 		&& UGameplayStatics::HasOption(Options, FestivalDepthOption);
+	bCompactFestivalPacing = bFestivalDepth && UGameplayStatics::HasOption(Options, CompactFestivalPacingOption);
+	if (bCompactFestivalPacing)
+	{
+		// Move the existing phase durations and finale deadlines together after Trial by Fire.
+		const float TimeSaved = FireEndsAt - GuardEndsAt - CompactFireDuration;
+		FireEndsAt -= TimeSaved;
+		PatrolEndsAt -= TimeSaved;
+		CatapultStartsAt -= TimeSaved;
+		EndingStartsAt -= TimeSaved;
+		RoundDuration -= TimeSaved;
+		LaunchOffset = CompactLaunchOffset;
+	}
 	bAirSlamEnabled = bRealCourtyard && bFocusedHeadbutt && UGameplayStatics::HasOption(Options, AirSlamOption);
 	bRoyalFartEnabled = bRealCourtyard && bFocusedHeadbutt && UGameplayStatics::HasOption(Options, RoyalFartOption);
 	if (bComedyPhysics)
@@ -210,7 +230,8 @@ FString AScapegoatFullGame::GetArenaOptions() const
 		Options.Append(FestivalDepthOption);
 	}
 	for (const TCHAR* EnabledOption : {bAirSlamEnabled ? AirSlamOption : nullptr, bRoyalFartEnabled ? RoyalFartOption : nullptr,
-		bGoatcatcherEnabled ? GoatcatcherOption : nullptr, bChaosCatcherTuning ? ChaosCatcherOption : nullptr})
+		bGoatcatcherEnabled ? GoatcatcherOption : nullptr, bChaosCatcherTuning ? ChaosCatcherOption : nullptr,
+		bCompactFestivalPacing ? CompactFestivalPacingOption : nullptr})
 	{
 		if (EnabledOption)
 		{
