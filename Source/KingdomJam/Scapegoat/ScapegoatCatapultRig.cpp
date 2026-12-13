@@ -42,16 +42,18 @@ bool AScapegoatFullGame::SpawnFinalCatapult()
 
 	const FVector Center = FindAnchor(TEXT("CatapultSafeLanding"));
 	const FVector Forward = (Center - BaseAnchor).GetSafeNormal2D();
-	CatapultYaw = Forward.Rotation().Quaternion();
-	// The map marker was the old release point. Retain the corridor by placing the
-	// chassis behind it by the horizontal projection of the raised seating point.
+	CatapultYaw = (-Forward).Rotation().Quaternion();
+	ControlYaw = Forward.Rotation().Quaternion();
+	// The resting throne faces back along the arm. Turn the chassis so the stroke
+	// brings the throne forward and the King already faces down the corridor.
 	const FVector RaisedSeat = FinalHinge + FRotator(FinalLaunchPitch, 0.f, 0.f).RotateVector(FinalSeatPivot + RoyalSeatPoint);
-	BaseAnchor = AtFloor(BaseAnchor - Forward * RaisedSeat.X, 0.f);
+	const FVector ControlOrigin = BaseAnchor - Forward * RaisedSeat.X;
+	BaseAnchor = AtFloor(BaseAnchor + Forward * RaisedSeat.X, 0.f);
 	Pivot = BaseAnchor + CatapultYaw.RotateVector(FinalHinge);
 
-	const auto AddMesh = [&](int32 Index, const FVector& Position)
+	const auto AddMesh = [&](int32 Index, const FVector& Position, const FQuat& Orientation)
 	{
-		AStaticMeshActor* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(Position, CatapultYaw.Rotator());
+		AStaticMeshActor* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(Position, Orientation.Rotator());
 		UStaticMeshComponent* Visual = Actor->GetStaticMeshComponent();
 		Visual->SetMobility(EComponentMobility::Movable);
 		Visual->SetCollisionProfileName(TEXT("NoCollision"));
@@ -61,9 +63,9 @@ bool AScapegoatFullGame::SpawnFinalCatapult()
 		return Actor;
 	};
 
-	AddMesh(0, BaseAnchor);
-	Arm = AddMesh(1, Pivot);
-	FinalSeat = AddMesh(2, Pivot);
+	AddMesh(0, BaseAnchor, CatapultYaw);
+	Arm = AddMesh(1, Pivot, CatapultYaw);
+	FinalSeat = AddMesh(2, Pivot, CatapultYaw);
 	FinalSeat->AttachToActor(Arm, FAttachmentTransformRules::KeepWorldTransform);
 	FinalSeat->SetActorRelativeLocation(FinalSeatPivot);
 	Seat = FinalSeat->GetActorTransform().TransformPosition(RoyalSeatPoint);
@@ -71,11 +73,12 @@ bool AScapegoatFullGame::SpawnFinalCatapult()
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const double Side = Index == 0 ? -184. : 184.;
-		const FVector Pedestal = AtFloor(BaseAnchor + CatapultYaw.RotateVector(FVector(-100., Side, 0.)), 0.f);
+		// The stations stay on their original world sides when the chassis turns.
+		const FVector Pedestal = AtFloor(ControlOrigin + ControlYaw.RotateVector(FVector(-100., Side, 0.)), 0.f);
 		const FVector Rest = Pedestal + FVector(0., 0., 66.);
-		AddMesh(5 + Index, Pedestal);
+		AddMesh(5 + Index, Pedestal, ControlYaw);
 		// The right-hand FBX already carries its half-turn in the vertex data.
-		ControlVisuals.Add(AddMesh(3 + Index, Rest));
+		ControlVisuals.Add(AddMesh(3 + Index, Rest, ControlYaw));
 
 		AStaticMeshActor* HitRegion = SpawnShape(CubeMesh, Rest, FVector(0.77f, 0.66f, 0.29f), FLinearColor::White);
 		HitRegion->SetActorHiddenInGame(true);
@@ -89,7 +92,7 @@ FVector AScapegoatFullGame::GetBoardingAccess() const
 {
 	if (FinalSeat)
 	{
-		return Seat - CatapultYaw.GetRightVector() * 112.;
+		return Seat + CatapultYaw.GetRightVector() * BoardingSideClearance;
 	}
 	return BaseAnchor - CatapultForward() * 108.;
 }
@@ -121,8 +124,8 @@ void AScapegoatFullGame::UpdateControls(double Now)
 			const FQuat Rock = FRotator(Side * ControlRockDegrees * Kick, 0.f, 0.f).Quaternion();
 			// Rock around the lower body where it meets the stand. The separate aim volume stays fixed.
 			const FVector Foot(Side * 23., 0., -22.);
-			const FVector Offset = CatapultYaw.RotateVector(Foot - Rock.RotateVector(Foot));
-			ControlVisuals[Index]->SetActorLocationAndRotation(ControlRest[Index] + Offset, CatapultYaw * Rock);
+			const FVector Offset = ControlYaw.RotateVector(Foot - Rock.RotateVector(Foot));
+			ControlVisuals[Index]->SetActorLocationAndRotation(ControlRest[Index] + Offset, ControlYaw * Rock);
 		}
 		else if (Controls[Index])
 		{
@@ -153,7 +156,8 @@ void AScapegoatFullGame::StartThrow(double Now)
 
 void AScapegoatFullGame::UpdateThrow(float Progress)
 {
-	const float Pitch = FinalLaunchPitch * FMath::SmoothStep(0.f, 1.f, Progress);
+	// Keep the arm moving at release so the start of flight continues the stroke.
+	const float Pitch = FMath::InterpEaseIn(0.f, FinalLaunchPitch, Progress, 1.5f);
 	const FQuat ArmTilt = FRotator(Pitch, 0.f, 0.f).Quaternion();
 	Arm->SetActorRotation(CatapultYaw * ArmTilt);
 	const FQuat Facing = GetSeatFacing();

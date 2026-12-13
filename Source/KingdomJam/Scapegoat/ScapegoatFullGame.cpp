@@ -475,7 +475,15 @@ void AScapegoatFullGame::UpdateGuards()
 		const FVector Access = GetBoardingAccess();
 		const FVector Position = King->GetActorLocation();
 		FVector Destination = Access;
-		if (bLongCatapult && !FinalSeat && !bReachedBoardingFlank)
+		if (FinalSeat && !bReachedBoardingFlank)
+		{
+			// Approach the rear-facing throne around the outside of the chassis.
+			const FVector Side = CatapultYaw.GetRightVector();
+			const FVector Flank = BaseAnchor + Side * BoardingSideClearance + Forward * 135.;
+			bReachedBoardingFlank = FVector::DotProduct(Position - BaseAnchor, Side) >= BoardingSideClearance - 12.;
+			Destination = bReachedBoardingFlank ? Access : Flank;
+		}
+		else if (bLongCatapult && !bReachedBoardingFlank)
 		{
 			// Route past the chassis before turning onto the boarding side.
 			const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
@@ -488,7 +496,7 @@ void AScapegoatFullGame::UpdateGuards()
 			}
 		}
 		const FVector ToAccess = Destination - Position;
-		const bool bReached = (!bLongCatapult || FinalSeat || bReachedBoardingFlank)
+		const bool bReached = (!bLongCatapult || bReachedBoardingFlank)
 			&& ToAccess.SizeSquared2D() <= FMath::Square(52.f);
 		if (bReached || Now >= BoardingDeadline)
 		{

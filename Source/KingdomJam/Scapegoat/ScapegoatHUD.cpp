@@ -629,7 +629,10 @@ void AScapegoatHUD::DrawHUD()
 
 	if (bCandidate)
 	{
-		DrawFestivalStatus(*Full, S);
+		if (Prototype->GetRoundState() == EScapegoatRound::Playing)
+		{
+			DrawFestivalStatus(*Full, S);
+		}
 	}
 	else
 	{

@@ -247,6 +247,7 @@ private:
 	void UpdateControls(double Now);
 	void StartThrow(double Now);
 	static constexpr double ThrowSeconds = 0.34;
+	static constexpr double BoardingSideClearance = 155.;
 	FVector GetBoardingAccess() const;
 	FVector GetSeatedKingLocation(const FQuat& Facing, const FQuat& Tilt) const;
 	FQuat GetSeatFacing() const;
@@ -314,6 +315,7 @@ private:
 	FQuat FlightFacing = FQuat::Identity;
 	FQuat FlightHeading = FQuat::Identity;
 	FQuat CatapultYaw = FQuat::Identity;
+	FQuat ControlYaw = FQuat::Identity;
 	FQuat FlightVisualRest = FQuat::Identity;
 	double CatapultBurstAt = -1.0;
 	bool bLandingBurst = false;
