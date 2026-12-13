@@ -246,6 +246,7 @@ private:
 	bool SpawnFinalCatapult();
 	void UpdateControls(double Now);
 	void StartThrow(double Now);
+	static constexpr double ThrowSeconds = 0.34;
 	FVector GetBoardingAccess() const;
 	FVector GetSeatedKingLocation(const FQuat& Facing, const FQuat& Tilt) const;
 	FQuat GetSeatFacing() const;

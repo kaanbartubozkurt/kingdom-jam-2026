@@ -16,7 +16,6 @@ namespace
 	const FVector RoyalSeatPoint(-4.20, -1.20, 18.91);
 	const FName SeatPelvisBone(TEXT("pelvis"));
 	constexpr float FinalLaunchPitch = 60.f;
-	constexpr double ThrowSeconds = 0.34;
 	constexpr double ControlReturnSeconds = 0.24;
 	constexpr float LegacyControlTravel = 19.f;
 	constexpr float ControlRockDegrees = 18.f;

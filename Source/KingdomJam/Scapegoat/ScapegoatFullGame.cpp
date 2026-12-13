@@ -424,7 +424,8 @@ void AScapegoatFullGame::UpdateGuards()
 				Piece->SetActorHiddenInGame(false);
 			}
 		}
-		const double LastApproach = EndingStartsAt - FlightDuration - MinimumAimWindow - BoardSeconds - 0.3;
+		const double ThrowTime = FinalSeat ? ThrowSeconds : 0.0;
+		const double LastApproach = EndingStartsAt - ThrowTime - FlightDuration - MinimumAimWindow - BoardSeconds - 0.3;
 		BoardingDeadline = FMath::Max(Now, FMath::Min(CatapultStartsAt + BoardingTimeout, LastApproach));
 		RoundAudio->RequestVoice(EScapegoatCue::Catapult);
 		UE_LOG(LogKingdomJam, Display, TEXT("SG08 phase %.2fs: CATAPULT FINALE"), Now);
@@ -657,8 +658,9 @@ void AScapegoatFullGame::BeginAim(double Now)
 {
 	Stage = EScapegoatFinaleStage::Aiming;
 	StageStartedAt = Now;
+	const double ThrowTime = FinalSeat ? ThrowSeconds : 0.0;
 	StageEndsAt = FMath::Min(FMath::Max(CatapultStartsAt + LaunchOffset, Now + MinimumAimWindow),
-		FMath::Max(Now, EndingStartsAt - FlightDuration - 0.3));
+		FMath::Max(Now, EndingStartsAt - ThrowTime - FlightDuration - 0.3));
 	for (AStaticMeshActor* Control : Controls)
 	{
 		if (Control)
