@@ -68,11 +68,12 @@ float UScapegoatGuardAnimation::GetGroundingWeight() const
 		? ScapegoatRagdoll::GetGroundingWeight(*this, ActiveMontage, RecoveryPoseWeight) : 0.f;
 }
 
-void UScapegoatGuardAnimation::BeginRecovery(bool bFaceDown, bool bComedy, const FTransform* MeshWorld)
+void UScapegoatGuardAnimation::BeginRecovery(bool bFaceDown, bool bComedy, const FTransform* MeshWorld,
+	const FVector& WorldOffset)
 {
 	if (MeshWorld)
 	{
-		ScapegoatRagdoll::CaptureGetUpPose(*this, RecoveryPoseName, *MeshWorld);
+		ScapegoatRagdoll::CaptureGetUpPose(*this, RecoveryPoseName, *MeshWorld, WorldOffset);
 		RecoveryRemaining = RecoveryBlendSeconds;
 		RecoveryPoseWeight = 1.f;
 	}

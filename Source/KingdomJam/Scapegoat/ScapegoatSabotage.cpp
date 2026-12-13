@@ -33,6 +33,11 @@ void AScapegoatFullGame::SpawnSabotageProps()
 			{
 				Prop->Tags.Add(TEXT("ScapegoatWoodenProp"));
 			}
+			else if (Art == EScapegoatPropArt::Mug || Art == EScapegoatPropArt::Plate
+				|| Art == EScapegoatPropArt::Bread || Art == EScapegoatPropArt::Chicken)
+			{
+				Prop->Tags.Add(LooseTabletopTag);
+			}
 			UStaticMeshComponent* Body = Prop->GetStaticMeshComponent();
 			Body->SetMassOverrideInKg(NAME_None, Mass, true);
 			Body->SetLinearDamping(0.19f);

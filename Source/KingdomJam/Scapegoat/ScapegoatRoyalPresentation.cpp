@@ -294,14 +294,16 @@ bool ScapegoatRagdoll::FindGetUpSpot(const ACharacter& Character, const UAnimSeq
 		|| (Fallback && FindStandingSpot(Character, *Fallback, Spot));
 }
 
-void ScapegoatRagdoll::CaptureGetUpPose(UAnimInstance& Animation, FName SnapshotName, const FTransform& MeshWorld)
+void ScapegoatRagdoll::CaptureGetUpPose(UAnimInstance& Animation, FName SnapshotName, const FTransform& MeshWorld,
+	const FVector& WorldOffset)
 {
 	FPoseSnapshot& Snapshot = Animation.AddPoseSnapshot(SnapshotName);
 	Animation.SnapshotPose(Snapshot);
 	if (Snapshot.bIsValid && !Snapshot.LocalTransforms.IsEmpty())
 	{
 		// Only the root changes spaces. All child bones stay relative to their original parents.
-		const FTransform RootWorld = Snapshot.LocalTransforms[0] * Animation.GetSkelMeshComponent()->GetComponentTransform();
+		FTransform RootWorld = Snapshot.LocalTransforms[0] * Animation.GetSkelMeshComponent()->GetComponentTransform();
+		RootWorld.AddToTranslation(WorldOffset);
 		Snapshot.LocalTransforms[0] = RootWorld.GetRelativeTransform(MeshWorld);
 	}
 }

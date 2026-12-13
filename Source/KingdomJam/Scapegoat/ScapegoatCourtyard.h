@@ -118,6 +118,7 @@ protected:
 	FVector AtFloor(const FVector& Point, float HalfHeight) const;
 	double GetElapsed() const;
 	virtual double GetCombinedEndTime() const { return RoundDuration; }
+	static const FName LooseTabletopTag;
 	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
 	static void EnablePropContacts(ACharacter& Character);
 	void ResetImpactProp(const UPrimitiveComponent& Body);
@@ -140,6 +141,21 @@ protected:
 	float ObstacleProbe = 155.f;
 
 private:
+	struct FGuardReturn
+	{
+		TOptional<FVector> Waypoint;
+		double StartedAt = 0.;
+		double NextProbeAt = 0.;
+		double LastClearRouteAt = 0.;
+	};
+
+	void UpdateGuardReturn(ACharacter& Attacker, const FVector& Post);
+	TOptional<FVector> FindGuardReturnWaypoint(const ACharacter& Attacker) const;
+	bool TryReturnGuardToClearFloor(ACharacter& Attacker, const FVector& Post) const;
+
+	FBox2D GuardRingBounds{ForceInit};
+	TMap<TWeakObjectPtr<ACharacter>, FGuardReturn> ReturningGuards;
+
 	struct FGuardFlight
 	{
 		TWeakObjectPtr<ACharacter> Source;

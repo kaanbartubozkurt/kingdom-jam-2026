@@ -37,6 +37,8 @@ namespace
 
 }
 
+const FName AScapegoatCourtyard::LooseTabletopTag(TEXT("ScapegoatLooseTabletop"));
+
 void AScapegoatCourtyard::EnablePropContacts(ACharacter& Character)
 {
 	Character.GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
@@ -126,8 +128,21 @@ void AScapegoatCourtyard::SpawnArena()
 	};
 	TArray<AActor*> CrateAnchors;
 	TArray<AActor*> TableAnchors;
+	int32 RingFenceRuns = 0;
 	for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
 	{
+		if (Actor->ActorHasTag(TEXT("CourtyardBoundary")))
+		{
+			// The authored boundary contract covers tall castle walls and low fence backing.
+			const FBox Bounds = Actor->GetComponentsBoundingBox(true);
+			const FVector Size = Bounds.GetSize();
+			if (Bounds.IsValid && Size.Z > 0. && Size.Z <= 160. && FMath::Max(Size.X, Size.Y) >= 300.)
+			{
+				GuardRingBounds += FVector2D(Bounds.Min);
+				GuardRingBounds += FVector2D(Bounds.Max);
+				++RingFenceRuns;
+			}
+		}
 		if ((!bIntentionalPropLayout && Actor->ActorHasTag(TEXT("SG30BCrate")))
 			|| (bIntentionalPropLayout && Actor->ActorHasTag(TEXT("SG30BReplacedCrate"))))
 		{
@@ -141,6 +156,10 @@ void AScapegoatCourtyard::SpawnArena()
 		{
 			TableAnchors.Add(*Actor);
 		}
+	}
+	if (RingFenceRuns < 4)
+	{
+		GuardRingBounds.Init();
 	}
 	for (const AActor* Anchor : CrateAnchors)
 	{
@@ -197,6 +216,12 @@ void AScapegoatCourtyard::RegisterImpactProp(AStaticMeshActor& Prop, bool bConfi
 	{
 		Body->SetNotifyRigidBodyCollision(true);
 		Body->SetUseCCD(true);
+	}
+	if (IsValid(Goat) && Prop.ActorHasTag(LooseTabletopTag))
+	{
+		// Exclude tabletop pieces from goat sweeps and floor tests. Chaos contacts and
+		// the action queries still see the same bodies with their existing collision profiles.
+		Goat->GetCapsuleComponent()->IgnoreActorWhenMoving(&Prop, true);
 	}
 	Body->OnComponentHit.AddDynamic(this, &AScapegoatCourtyard::HandlePropHit);
 	PropMotion.AddDefaulted_GetRef().Body = Body;
@@ -279,6 +304,14 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 	if (GetRoundState() == EScapegoatRound::Playing)
 	{
 		UpdateGuardFlights();
+		if (IsValid(Guard))
+		{
+			UpdateGuardReturn(*Guard, GuardPost);
+		}
+		if (IsValid(PatrolGuard))
+		{
+			UpdateGuardReturn(*PatrolGuard, PatrolStart);
+		}
 	}
 }
 
@@ -367,7 +400,8 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 {
 	const UStaticMeshComponent* Body = Motion.Body.Get();
 	if (!Body || !Body->IsSimulatingPhysics() || !Body->GetOwner()->GetActorEnableCollision()
-		|| !Target.GetActorEnableCollision())
+		|| !Target.GetActorEnableCollision()
+		|| (&Target == Goat && Body->GetOwner()->ActorHasTag(LooseTabletopTag)))
 	{
 		return;
 	}
