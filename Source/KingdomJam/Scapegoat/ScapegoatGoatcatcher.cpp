@@ -5,6 +5,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
+#include "ScapegoatAudio.h"
 #include "ScapegoatGuard.h"
 #include "ScapegoatKing.h"
 
@@ -39,6 +40,7 @@ double AScapegoatFullGame::GetCatchWindupRemaining() const
 
 void AScapegoatFullGame::RetireGoatcatcher()
 {
+	RoundAudio->StopCatchAnticipation();
 	if (IsValid(Goatcatcher))
 	{
 		Goatcatcher->Destroy();
@@ -61,6 +63,7 @@ bool AScapegoatFullGame::IsCatchPathClear(const ACharacter& Catcher) const
 
 void AScapegoatFullGame::EndCatchAttempt(double Cooldown)
 {
+	RoundAudio->StopCatchAnticipation();
 	if (AScapegoatGuard* Catcher = Cast<AScapegoatGuard>(Goatcatcher))
 	{
 		Catcher->SetWindingUp(false, 0.f);
@@ -152,6 +155,10 @@ void AScapegoatFullGame::UpdateGoatcatcher()
 	const bool bInReach = ToGoat.SizeSquared2D() <= FMath::Square(CatchReach) && FMath::Abs(ToGoat.Z) <= 68.f;
 	if (CatchWindupEndsAt > 0.0)
 	{
+		if (!bCatchWindow)
+		{
+			RoundAudio->StopCatchAnticipation();
+		}
 		if (Now < CatchWindupEndsAt)
 		{
 			return;
@@ -202,6 +209,7 @@ void AScapegoatFullGame::UpdateGoatcatcher()
 			Movement.StopMovementImmediately();
 			Catcher->SetWindingUp(true, Cadence.Windup);
 			CatchWindupEndsAt = Now + Cadence.Windup;
+			RoundAudio->PlayCatchAnticipation(*Catcher->GetRootComponent());
 			UE_LOG(LogKingdomJam, Display, TEXT("SG38 catch windup at %.2fs in Act %d"), GetElapsed(), FestivalDay);
 			return;
 		}

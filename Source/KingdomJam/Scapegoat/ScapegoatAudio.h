@@ -5,6 +5,7 @@
 #include "ScapegoatAudio.generated.h"
 
 class UAudioComponent;
+class USceneComponent;
 class USoundAttenuation;
 class USoundBase;
 
@@ -65,6 +66,8 @@ public:
 	void PlayEffect(EScapegoatCue Cue, float Gain = 1.f, float Pitch = 1.f);
 	bool PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Location, float Gain, float Pitch = 1.f);
 	void PlayRoyalPuff(const FVector& Location);
+	void PlayCatchAnticipation(USceneComponent& Source);
+	void StopCatchAnticipation();
 	void PlayAirSlamImpact(const FVector& Location);
 	void EnableFestivalAudio(float CrowdGain);
 	bool IsFestivalAudioEnabled() const { return bFestivalAudio; }
@@ -90,6 +93,10 @@ public:
 	EScapegoatCue GetActiveVoice() const { return ActiveVoice; }
 	EScapegoatCue GetPendingVoice() const { return PendingVoice; }
 	const UAudioComponent* GetVoicePlayer() const { return VoicePlayer; }
+	const UAudioComponent* GetGoatVoicePlayer() const { return GoatVoicePlayer.Get(); }
+	UAudioComponent* GetRecordedPuffPlayer() const { return RecordedPuffPlayer.Get(); }
+	const UAudioComponent* GetPhysicalVoicePlayer() const { return PhysicalVoice.Get(); }
+	UAudioComponent* GetCatchAnticipationPlayer() const { return CatchAnticipationPlayer.Get(); }
 	const UAudioComponent* GetAmbiencePlayer() const { return Ambience.Player.Get(); }
 	const UAudioComponent* GetMusicPlayer() const { return Music.Player.Get(); }
 	const UAudioComponent* GetOutgoingMusicPlayer() const { return OutgoingMusic.Player.Get(); }
@@ -119,7 +126,10 @@ private:
 		float UnduckedVolume = 0.f;
 	};
 
-	UAudioComponent* PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location = nullptr, float FadeIn = 0.f);
+	UAudioComponent* PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location = nullptr,
+		float FadeIn = 0.f, USceneComponent* AttachTo = nullptr);
+	UAudioComponent* PlayGoatVoice(USoundBase& Wave, float Volume, float Pitch);
+	bool HasDialoguePriority(double Now) const;
 	void PlayMusic(EScapegoatCue Cue, float Volume, float FadeSeconds);
 	void UpdateMusicMix(float DeltaTime);
 	bool PlayFestivalEffect(EScapegoatCue Cue, float Gain, USoundBase* Override);
@@ -129,6 +139,15 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Audio")
 	TMap<EScapegoatCue, TObjectPtr<USoundBase>> Cues;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USoundBase>> RoyalPuffVariants;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USoundBase>> GuardSurpriseVariants;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USoundBase>> CatchAnticipationVariants;
 
 	UPROPERTY(EditDefaultsOnly, Category="Audio", meta=(ClampMin="0"))
 	float EffectsVolume = 0.8f;
@@ -183,8 +202,13 @@ private:
 
 	TArray<TWeakObjectPtr<UAudioComponent>> Effects;
 	TMap<EScapegoatCue, double> NextPhysicalEffectAt;
-	TWeakObjectPtr<UAudioComponent> RoyalPuffPlayer;
-	double RoyalPuffEndsAt = 0.0;
+	TWeakObjectPtr<UAudioComponent> GoatVoicePlayer;
+	TWeakObjectPtr<UAudioComponent> CatchAnticipationPlayer;
+	TWeakObjectPtr<UAudioComponent> ProceduralPuffPlayer;
+	double ProceduralPuffEndsAt = 0.0;
+	int32 NextRoyalPuffVariant = 0;
+	int32 NextGuardSurpriseVariant = 0;
+	int32 NextCatchAnticipationVariant = 0;
 	TWeakObjectPtr<UAudioComponent> PhysicalVoice;
 	double NextPhysicalVoiceAt = 0.0;
 	EScapegoatCue ActiveVoice = EScapegoatCue::None;
@@ -218,6 +242,7 @@ private:
 	bool bFestivalDucked = false;
 
 #if WITH_DEV_AUTOMATION_TESTS
+	TWeakObjectPtr<UAudioComponent> RecordedPuffPlayer;
 	TMap<EScapegoatCue, int32> EffectCounts;
 	TMap<EScapegoatCue, int32> VoiceCounts;
 #endif

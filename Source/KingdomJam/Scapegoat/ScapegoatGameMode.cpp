@@ -910,8 +910,8 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 	LastBondDamage = Actual;
 	PresentBondVfx();
 	RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, 0.95f);
-	const float PainPitch = FMath::GetMappedRangeValueClamped(FVector2f(0.f, 1.f), FVector2f(.89f, 1.02f), GetHealthFraction());
-	RoundAudio->PlayEffect(EScapegoatCue::GoatPain, 0.90f, PainPitch);
+	const float PainPitch = FMath::GetMappedRangeValueClamped(FVector2f(0.f, 1.f), FVector2f(.96f, 1.04f), GetHealthFraction());
+	RoundAudio->PlayEffect(EScapegoatCue::GoatPain, 0.72f, PainPitch);
 	RoundAudio->RequestBondVoice();
 	RoundAudio->ReactToBondDamage(Actual, Goat->ScapegoatHealth <= 0.f);
 	ShowFeedback(FString::Printf(TEXT("BOND DAMAGE  -%.0f HP"), Actual), BondColor);
