@@ -31,7 +31,7 @@ namespace
 	const FLinearColor Cyan(0.03f, 0.67f, 0.9f);
 	const FLinearColor GuardPurple(0.3f, 0.11f, 0.67f);
 	const FVector GuardPost(980.f, 760.f, 92.f);
-	const FName TintParameter(TEXT("Color"));
+	const FName GameModeTintParameter(TEXT("Color"));
 	constexpr float ImpactFlashDuration = 0.14f;
 	constexpr double FeedbackDuration = 1.8;
 }
@@ -188,7 +188,7 @@ ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshC
 		OutArmor->SetRelativeScale3D(FVector(0.68f, 0.65f, 1.65f));
 		OutArmor->SetCollisionProfileName(TEXT("NoCollision"));
 		OutArmor->RegisterComponent();
-		OutArmor->SetVectorParameterValueOnMaterials(TintParameter, FVector(GuardPurple));
+		OutArmor->SetVectorParameterValueOnMaterials(GameModeTintParameter, FVector(GuardPurple));
 	}
 	return NewGuard;
 }
@@ -836,7 +836,7 @@ void AScapegoatGameMode::FireHazard(AScapegoatKing& Target)
 
 void AScapegoatGameMode::AdvanceHazard()
 {
-	Hazards[ActiveHazard]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(TintParameter, FVector(HazardIdle));
+	Hazards[ActiveHazard]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(GameModeTintParameter, FVector(HazardIdle));
 	ActiveHazard = (ActiveHazard + 1) % Hazards.Num();
 	RoundAudio->RequestVoice(EScapegoatCue::Recover);
 }
@@ -848,12 +848,12 @@ void AScapegoatGameMode::OnKingPhaseChanged()
 	const bool bFiring = State == EScapegoatKingState::Demonstrate;
 	const FLinearColor Signal = bWarning ? FLinearColor(1.f, 0.75f, 0.035f)
 		: bFiring ? FLinearColor(1.f, 0.07f, 0.02f) : HazardActive;
-	Hazards[ActiveHazard]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(TintParameter, FVector(Signal));
+	Hazards[ActiveHazard]->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(GameModeTintParameter, FVector(Signal));
 	if (GuardArmor)
 	{
 		const FLinearColor GuardColor = IsGuardDemonstration() && (bWarning || bFiring)
 			? FLinearColor(0.84f, 0.38f, 1.f) : GuardPurple;
-		GuardArmor->SetVectorParameterValueOnMaterials(TintParameter, FVector(GuardColor));
+		GuardArmor->SetVectorParameterValueOnMaterials(GameModeTintParameter, FVector(GuardColor));
 	}
 	if (bWarning && IsGuardDemonstration())
 	{

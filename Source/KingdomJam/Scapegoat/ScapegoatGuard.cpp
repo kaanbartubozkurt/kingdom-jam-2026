@@ -16,9 +16,9 @@
 
 namespace
 {
-	const FName Pelvis(TEXT("pelvis"));
+	const FName GuardRagdollPelvisBone(TEXT("pelvis"));
 	const FName Chest(TEXT("chest"));
-	const FName Head(TEXT("head"));
+	const FName GuardRagdollHeadBone(TEXT("head"));
 	const FName NoCollision(TEXT("NoCollision"));
 	constexpr float SpearReturnSeconds = .28f;
 }
@@ -293,7 +293,7 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity, const 
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
 	const UPhysicsAsset* Physics = Visual.GetPhysicsAsset();
-	if (!HasGuardPresentation() || !Physics || Physics->FindBodyIndex(Pelvis) == INDEX_NONE
+	if (!HasGuardPresentation() || !Physics || Physics->FindBodyIndex(GuardRagdollPelvisBone) == INDEX_NONE
 		|| IsPhysicallyDown()
 		|| !ScapegoatRagdoll::FindStandingSpot(*this, GetActorLocation(), StandingAnchor))
 	{
@@ -321,7 +321,7 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity, const 
 	}
 	DropSpear(LaunchVelocity / SpeedScale);
 	RecoveryFloorOffset = 0.;
-	RagdollOrigin = Visual.GetSocketLocation(Pelvis);
+	RagdollOrigin = Visual.GetSocketLocation(GuardRagdollPelvisBone);
 	LastRenderedRagdollPelvis = RagdollOrigin;
 	RagdollDirection = Direction;
 	TArray<FTransform, TInlineAllocator<4>> Poses;
@@ -335,7 +335,7 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity, const 
 	Visual.SetCollisionResponseToAllChannels(ECR_Ignore);
 	Visual.SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	Visual.SetSimulatePhysics(true);
-	if (!Visual.IsSimulatingPhysics(Pelvis))
+	if (!Visual.IsSimulatingPhysics(GuardRagdollPelvisBone))
 	{
 		Visual.SetSimulatePhysics(false);
 		Visual.SetCollisionProfileName(NoCollision);
@@ -395,7 +395,7 @@ void AScapegoatGuard::BeginKnockdown(const FVector& LaunchVelocity, float Durati
 bool AScapegoatGuard::TryRecoverFromPhysics(double Now)
 {
 	USkeletalMeshComponent& Visual = *GetMesh();
-	const FVector BodyPoint = Visual.GetSocketLocation(Pelvis);
+	const FVector BodyPoint = Visual.GetSocketLocation(GuardRagdollPelvisBone);
 	const bool bFaceDown = Visual.GetSocketQuaternion(Chest).RotateVector(ChestFront).Z < 0.f;
 	UScapegoatGuardAnimation* Animation = GetGuardAnimation();
 	const EScapegoatGuardAction Action = bFaceDown ? EScapegoatGuardAction::RecoveryFront : EScapegoatGuardAction::RecoveryBack;
@@ -403,7 +403,7 @@ bool AScapegoatGuard::TryRecoverFromPhysics(double Now)
 	FRotator Yaw;
 	const bool bAllowFallback = Now >= FallbackAt;
 	bool bClear = ScapegoatRagdoll::FindGetUpSpot(*this, Animation ? Animation->Actions.FindRef(Action) : nullptr,
-		MeshRest, Pelvis, Head, bFaceDown, bAllowFallback ? &StandingAnchor : nullptr, Spot, Yaw);
+		MeshRest, GuardRagdollPelvisBone, GuardRagdollHeadBone, bFaceDown, bAllowFallback ? &StandingAnchor : nullptr, Spot, Yaw);
 	if (!bClear && bAllowFallback)
 	{
 		// The point where the guard fell may have been occupied by a newly moved prop.
@@ -577,7 +577,7 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 	{
 		// Let the simulated torso settle on its collision shapes. Floor projection for the animated limbs is visual only.
 		USkeletalMeshComponent& Visual = *GetMesh();
-		const FVector Displacement = Visual.GetBodyInstance(Pelvis)->GetUnrealWorldTransform().GetLocation() - RagdollOrigin;
+		const FVector Displacement = Visual.GetBodyInstance(GuardRagdollPelvisBone)->GetUnrealWorldTransform().GetLocation() - RagdollOrigin;
 		const FVector SideAxis = FVector::CrossProduct(FVector::UpVector, RagdollDirection);
 		const double Ahead = FVector::DotProduct(Displacement, RagdollDirection);
 		const double Across = FVector::DotProduct(Displacement, SideAxis);
@@ -589,7 +589,7 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		{
 			if (AScapegoatGameMode* Mode = GetWorld()->GetAuthGameMode<AScapegoatGameMode>())
 			{
-				Mode->PresentGroundImpact(*this, Visual.GetSocketLocation(Pelvis));
+				Mode->PresentGroundImpact(*this, Visual.GetSocketLocation(GuardRagdollPelvisBone));
 			}
 			FallCueAt = -1.;
 		}
@@ -598,7 +598,7 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		const FVector Correct = RagdollDirection * (FMath::Clamp(Ahead, -24., 140. * RagdollSpeedScale) - Ahead)
 			+ SideAxis * (FMath::Clamp(Across, -40., 40.) - Across)
 			+ FVector(0, 0, FMath::Min(Displacement.Z, 43. * RagdollLiftScale) - Displacement.Z);
-		ScapegoatRagdoll::ConstrainBodies(Visual, Pelvis, Correct, 385.f * RagdollSpeedScale, 115. * RagdollLiftScale);
+		ScapegoatRagdoll::ConstrainBodies(Visual, GuardRagdollPelvisBone, Correct, 385.f * RagdollSpeedScale, 115. * RagdollLiftScale);
 		if (Lift > 0.)
 		{
 			// The body update feeds the next physics step. Correct this rendered
@@ -612,7 +612,7 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		}
 		if (IsGuardRagdoll())
 		{
-			LastRenderedRagdollPelvis = Visual.GetSocketLocation(Pelvis);
+			LastRenderedRagdollPelvis = Visual.GetSocketLocation(GuardRagdollPelvisBone);
 		}
 	}
 	if (!IsGuardRagdoll() && FallCueAt >= 0. && Now >= FallCueAt && GetCharacterMovement()->IsMovingOnGround())

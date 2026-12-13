@@ -29,7 +29,7 @@ namespace
 		{{-5, -12, 72}, {.16, .15, .41}, {1.f, .75f, .21f}}
 	};
 
-	const FName TintParameter(TEXT("Color"));
+	const FName BrazierTintParameter(TEXT("Color"));
 	const FLinearColor Iron(.049f, .045f, .037f);
 	const FLinearColor Stone(.26f, .20f, .135f);
 	const FLinearColor Bronze(.26f, .125f, .045f);
@@ -61,7 +61,7 @@ void FScapegoatBrazierVisuals::Attach(AStaticMeshActor& Station, UStaticMesh& Cu
 		Part.SetMaterial(0, &Material);
 		if (UMaterialInstanceDynamic* Tint = Part.CreateAndSetMaterialInstanceDynamic(0))
 		{
-			Tint->SetVectorParameterValue(TintParameter, Color);
+			Tint->SetVectorParameterValue(BrazierTintParameter, Color);
 		}
 	};
 	const auto Piece = [&](UStaticMesh& Mesh, const FVector& Position, const FVector& Scale,
@@ -150,7 +150,7 @@ void FScapegoatBrazierVisuals::Update(bool bLit, bool bDoused, bool bWarning, do
 	}
 	if (bDoused != bWet)
 	{
-		ColdBed->SetVectorParameterValueOnMaterials(TintParameter,
+		ColdBed->SetVectorParameterValueOnMaterials(BrazierTintParameter,
 			bDoused ? FVector(.078, .119, .132) : FVector(.047, .039, .035));
 		bWet = bDoused;
 	}
