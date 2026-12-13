@@ -390,6 +390,7 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	}
 	// One reaction per body and recipient until the body settles, plus a short shared receiver cooldown.
 	Motion.StruckActors.Add(TargetKey);
+	InterruptGoatcatcher(Target, TEXT("prop"));
 	NextPropReactionAt.FindOrAdd(TargetKey) = Now + 0.48;
 	const bool bComedyChain = bComedyPhysics && &Target != Goat && (bChain || Motion.StruckActors.Num() > 1)
 		&& !IsCharacterBraced(Target) && Target.GetCharacterMovement()->IsMovingOnGround();
@@ -499,14 +500,15 @@ bool AScapegoatCourtyard::OnManualBleat()
 	double Closest = FMath::Square(TacticalBleatRange);
 	bool bListenerWindingUp = false;
 	const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
-	for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
+	for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get(), GetGoatcatcher() })
 	{
 		if (!IsValid(Attacker) || !CanDistractGuard(*Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
 		{
 			continue;
 		}
 		const double Distance = FVector::DistSquared(Origin, Attacker->GetActorLocation());
-		const bool bWindingUp = IsGuardWindingUp(*Attacker);
+		const bool bWindingUp = IsGuardWindingUp(*Attacker)
+			|| (Attacker == GetGoatcatcher() && GetCatchWindupRemaining() > 0.0);
 		if (Distance > FMath::Square(TacticalBleatRange)
 			|| (Listener && ((bListenerWindingUp && !bWindingUp) || (bListenerWindingUp == bWindingUp && Distance >= Closest)))
 			|| GetWorld()->LineTraceTestByObjectType(Origin, Attacker->GetActorLocation(), Walls))
@@ -526,6 +528,7 @@ bool AScapegoatCourtyard::OnManualBleat()
 	DistractionEndsAt = Now + GuardDistractionDuration;
 	NextTacticalBleatAt = Now + FMath::Max(TacticalBleatCooldown, GuardDistractionDuration);
 	const bool bStoppedWindup = StopGuardWarning(*Listener, EScapegoatFestivalSave::Bleat);
+	InterruptGoatcatcher(*Listener, TEXT("bleat"));
 	OnGuardDisrupted(*Listener);
 	Listener->GetCharacterMovement()->StopMovementImmediately();
 	const FVector Facing = (Origin - Listener->GetActorLocation()).GetSafeNormal2D();
@@ -894,19 +897,28 @@ void AScapegoatCourtyard::WalkToKing(ACharacter& Attacker) const
 			Heading = (Heading + (Position - Neighbor->GetActorLocation()).GetSafeNormal2D() * 0.62f).GetSafeNormal2D();
 		}
 	}
-	const float LookAhead = FMath::Clamp(Distance - StopDistance, 24.f, 135.f);
+	SteerGuard(Attacker, Heading, FMath::Clamp(Distance - StopDistance, 24.f, 135.f), King);
+}
+
+void AScapegoatCourtyard::SteerGuard(ACharacter& Attacker, const FVector& Heading, float LookAhead, const AActor* GoalActor) const
+{
+	const UCapsuleComponent* Capsule = Attacker.GetCapsuleComponent();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(ScapegoatGuardPursuit), false, &Attacker);
-	Query.AddIgnoredActor(King);
+	if (GoalActor)
+	{
+		Query.AddIgnoredActor(GoalActor);
+	}
 	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
 	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius - 2.f, Capsule->GetScaledCapsuleHalfHeight() - 3.f);
-	const FVector Start = Position + FVector(0.f, 0.f, 4.f);
+	const FVector Start = Attacker.GetActorLocation() + FVector(0.f, 0.f, 4.f);
 	for (float Angle : { 0.f, 55.f, -55.f, 90.f, -90.f })
 	{
 		const FVector Travel = Heading.RotateAngleAxis(Angle, FVector::UpVector);
 		if (!GetWorld()->SweepTestByChannel(Start, Start + Travel * LookAhead, FQuat::Identity,
 			Capsule->GetCollisionObjectType(), Shape, Query, Responses))
 		{
-			if (Skeletal)
+			if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(&Attacker))
 			{
 				Skeletal->FaceBetweenAttacks(Travel * 100.);
 			}

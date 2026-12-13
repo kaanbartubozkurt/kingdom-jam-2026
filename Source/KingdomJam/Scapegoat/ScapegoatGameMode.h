@@ -269,7 +269,8 @@ protected:
 	virtual void OnAirSlamImpact(const FHitResult& Hit) {}
 	virtual FName GetArenaMap() const;
 	virtual FString GetArenaOptions() const { return TEXT("game=Scapegoat"); }
-	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor);
+	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor, bool bUnarmedCatcher = false);
+	virtual void InterruptGoatcatcher(const ACharacter& Attacker, const TCHAR* Counter) {}
 	bool bUseSkeletalGuards = false;
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false, const FRotator& Rotation = FRotator::ZeroRotator);

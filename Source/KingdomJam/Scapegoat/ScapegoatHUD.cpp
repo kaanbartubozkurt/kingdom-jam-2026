@@ -681,7 +681,7 @@ void AScapegoatHUD::DrawHUD()
 		}
 		if (bCandidate && !bShowingBond)
 		{
-			const TCHAR* TargetName = Focus == King ? TEXT("King")
+			const TCHAR* TargetName = Focus == Full->GetGoatcatcher() ? TEXT("Goatcatcher") : Focus == King ? TEXT("King")
 				: Fighter ? TEXT("Guard")
 				: Focus == Full->GetAimControl(0) ? TEXT("Aim left")
 				: Focus == Full->GetAimControl(1) ? TEXT("Aim right")
@@ -970,6 +970,24 @@ void AScapegoatHUD::DrawHUD()
 			Tag(*King, 122.f, TEXT("KING"), Gold, 37.f);
 		}
 		return;
+	}
+
+	if (Full && Full->UsesGoatcatcher())
+	{
+		const ACharacter* Catcher = Full->GetGoatcatcher();
+		const bool bCatchWarning = Full->GetCatchWindupRemaining() > 0.0;
+		const bool bCaught = Goat->IsGoatcatcherStunned();
+		if (IsValid(Catcher) && FVector::DistSquared2D(Catcher->GetActorLocation(), Goat->GetActorLocation()) < FMath::Square(850.f))
+		{
+			DrawWorldLabel(*Catcher, 125.f, bCatchWarning ? TEXT("! CATCH") : TEXT("GOATCATCHER"),
+				bCatchWarning ? Gold : Cream, bCatchWarning);
+		}
+		if (bCatchWarning || bCaught || Goat->IsGoatcatcherImmune())
+		{
+			DrawRect(bCatchWarning ? FestivalDangerPanel : Panel, CenterX - 123.f * S, H * .64f, 246.f * S, 28.f * S);
+			CenterText(bCaught ? TEXT("CAUGHT  /  STUNNED") : bCatchWarning ? TEXT("GOATCATCHER  /  DODGE")
+				: TEXT("CATCH IMMUNITY"), CenterX, H * .64f + 3.f * S, bCaught || bCatchWarning ? Gold : Mint, .91f);
+		}
 	}
 
 	const bool bGuardDemo = Prototype->IsGuardDemonstration();

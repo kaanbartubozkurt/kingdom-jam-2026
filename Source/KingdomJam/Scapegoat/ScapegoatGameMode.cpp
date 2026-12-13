@@ -158,11 +158,11 @@ void AScapegoatGameMode::SpawnArena()
 	GuardArmor = Armor;
 }
 
-ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor)
+ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor, bool bUnarmedCatcher)
 {
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	UClass* GuardClass = bUseSkeletalGuards ? AScapegoatGuard::StaticClass() : ACharacter::StaticClass();
+	UClass* GuardClass = (bUseSkeletalGuards || bUnarmedCatcher) ? AScapegoatGuard::StaticClass() : ACharacter::StaticClass();
 	ACharacter* NewGuard = GetWorld()->SpawnActor<ACharacter>(GuardClass, Location, FRotator(0.f, -90.f, 0.f), Spawn);
 	if (NewGuard)
 	{
@@ -174,7 +174,7 @@ ACharacter* AScapegoatGameMode::SpawnGuard(const FVector& Location, UStaticMeshC
 		NewGuard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		NewGuard->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
 		NewGuard->Tags.Add(TEXT("ScapegoatGuard"));
-		if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(NewGuard); Skeletal && Skeletal->EnableGuardPresentation())
+		if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(NewGuard); Skeletal && Skeletal->EnableGuardPresentation(!bUnarmedCatcher))
 		{
 			OutArmor = nullptr;
 			return NewGuard;
@@ -417,7 +417,7 @@ EScapegoatGoatCondition AScapegoatGameMode::GetGoatCondition() const
 bool AScapegoatGameMode::CanHeadbutt() const
 {
 	return RoundState == EScapegoatRound::Playing && IsValid(Goat)
-		&& GetTimeRemaining() > 0.f && GetWorld()->GetTimeSeconds() >= NextHeadbuttAt;
+		&& !Goat->IsGoatcatcherStunned() && GetTimeRemaining() > 0.f && GetWorld()->GetTimeSeconds() >= NextHeadbuttAt;
 }
 
 float AScapegoatGameMode::GetImpactFlash() const
@@ -625,6 +625,10 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 		}
 		bool bFullImpact = false;
 		const bool bGuardHit = Character && Character->ActorHasTag(TEXT("ScapegoatGuard"));
+		if (bGuardHit)
+		{
+			InterruptGoatcatcher(*Character, TEXT("headbutt"));
+		}
 		const bool bFocusedCharacter = bFocusedHeadbutt && Character && !(Character == King.Get() && DrivesKingForSequence());
 		if (TryHeadbuttInteraction(*Target))
 		{
@@ -803,7 +807,7 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 void AScapegoatGameMode::TryBleat()
 {
 	const bool bRecentBondHit = LastBondTransferAt >= 0.0 && GetWorld()->GetTimeSeconds() - LastBondTransferAt <= 2.4;
-	if (RoundState == EScapegoatRound::Playing && IsValid(Goat) && RoundAudio->TryBleat(1.f, bRecentBondHit))
+	if (RoundState == EScapegoatRound::Playing && IsValid(Goat) && !Goat->IsGoatcatcherStunned() && RoundAudio->TryBleat(1.f, bRecentBondHit))
 	{
 		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Bleat);
 		if (!OnManualBleat() && Feedback.IsEmpty())

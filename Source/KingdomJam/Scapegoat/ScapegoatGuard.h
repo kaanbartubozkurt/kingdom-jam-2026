@@ -14,7 +14,7 @@ class AScapegoatGuard : public ACharacter
 
 public:
 	AScapegoatGuard();
-	bool EnableGuardPresentation();
+	bool EnableGuardPresentation(bool bArmed = true);
 	bool HasGuardPresentation() const;
 	void SetWindingUp(bool bWindingUp, float Duration);
 	void PresentAttack();

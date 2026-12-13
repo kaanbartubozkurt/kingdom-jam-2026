@@ -194,6 +194,10 @@ void AScapegoatFullGame::SkipOpening()
 void AScapegoatFullGame::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (IsValid(Goatcatcher) && GetRoundState() != EScapegoatRound::Playing)
+	{
+		RetireGoatcatcher();
+	}
 	if (GetRoundState() == EScapegoatRound::Opening && IsValid(StoryCamera))
 	{
 		TickOpening(GetOpeningElapsed());

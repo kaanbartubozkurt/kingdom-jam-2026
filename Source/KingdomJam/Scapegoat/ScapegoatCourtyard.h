@@ -169,6 +169,9 @@ protected:
 	void DelayDuelForSpoiledToast();
 	bool StopGuardWarning(ACharacter& Attacker, EScapegoatFestivalSave Save);
 	virtual bool CanDistractGuard(const ACharacter& Attacker) const;
+	virtual ACharacter* GetGoatcatcher() const { return nullptr; }
+	virtual double GetCatchWindupRemaining() const { return 0.0; }
+	void SteerGuard(ACharacter& Attacker, const FVector& Heading, float LookAhead, const AActor* GoalActor) const;
 	virtual void OnGuardDisrupted(const ACharacter& Attacker) {}
 	void TrackFestivalDisplacement(const AActor* Source);
 

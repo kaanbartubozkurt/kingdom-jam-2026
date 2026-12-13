@@ -52,15 +52,15 @@ AScapegoatGuard::AScapegoatGuard()
 	SpearMesh->SetCanEverAffectNavigation(false);
 }
 
-bool AScapegoatGuard::EnableGuardPresentation()
+bool AScapegoatGuard::EnableGuardPresentation(bool bArmed)
 {
 	USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr,
 		TEXT("/Game/Scapegoat/Art/Characters/Guardian/Rig/SK_Guard.SK_Guard"));
 	UClass* Blueprint = LoadClass<UScapegoatGuardAnimation>(nullptr,
 		TEXT("/Game/Scapegoat/Art/Characters/Guardian/Animation/ABP_Guard.ABP_Guard_C"));
-	UStaticMesh* Spear = LoadObject<UStaticMesh>(nullptr,
-		TEXT("/Game/Scapegoat/Art/Characters/GuardSpear/Meshes/SM_GuardSpear.SM_GuardSpear"));
-	if (!Asset || !Blueprint || !Spear || !Asset->FindSocket(SpearSocket))
+	UStaticMesh* Spear = bArmed ? LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Scapegoat/Art/Characters/GuardSpear/Meshes/SM_GuardSpear.SM_GuardSpear")) : nullptr;
+	if (!Asset || !Blueprint || (bArmed && (!Spear || !Asset->FindSocket(SpearSocket))))
 	{
 		UE_LOG(LogKingdomJam, Error, TEXT("SG-23 missing guard mesh, animation Blueprint, spear, or grip socket."));
 		return false;
@@ -92,9 +92,12 @@ bool AScapegoatGuard::EnableGuardPresentation()
 		ChestBind *= Ref.GetRefBonePose()[Index];
 	}
 	ChestFront = ChestBind.InverseTransformVectorNoScale(FVector::RightVector);
-	SpearMesh->SetStaticMesh(Spear);
-	RestoreSpear();
-	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 fitted skeletal guard %s with hand socket"), *GetName());
+	if (bArmed)
+	{
+		SpearMesh->SetStaticMesh(Spear);
+		RestoreSpear();
+		UE_LOG(LogKingdomJam, Display, TEXT("SG-23 fitted skeletal guard %s with hand socket"), *GetName());
+	}
 	return true;
 }
 

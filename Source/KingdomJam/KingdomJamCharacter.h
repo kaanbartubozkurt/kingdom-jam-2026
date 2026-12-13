@@ -46,6 +46,8 @@ class AKingdomJamCharacter : public ACharacter
 	float AccelerationBeforeSprint = 0.f;
 	float BrakingBeforeSprint = 0.f;
 	bool bSprinting = false;
+	double CatchStunEndsAt = 0.0;
+	double CatchImmunityEndsAt = 0.0;
 
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -79,12 +81,17 @@ public:
 	AKingdomJamCharacter();	
 
 	float GetScapegoatHealth() const { return ScapegoatHealth; }
+	bool TryApplyGoatcatcherStun();
+	bool IsGoatcatcherStunned() const;
+	bool IsGoatcatcherImmune() const;
+	virtual bool IsMoveInputIgnored() const override;
 
 protected:
 
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 	virtual void UnPossessed() override;
+	virtual bool CanJumpInternal_Implementation() const override;
 	virtual void OnJumped_Implementation() override;
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void MoveBlockedBy(const FHitResult& Impact) override;
