@@ -563,6 +563,11 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, const A
 			Festival.GetFestivalReprieveRemaining());
 		Hint = *Reprieve;
 	}
+	if (Festival.ShouldShowWeakPropHint())
+	{
+		Key = TEXT("L SHIFT");
+		Hint = TEXT("Build up speed for a stronger hit!");
+	}
 	if (!Hint)
 	{
 		return;
@@ -837,7 +842,8 @@ void AScapegoatHUD::DrawHUD()
 	const bool bCatchWarning = IsValid(Catcher) && Full->GetCatchWindupRemaining() > 0.0;
 	const bool bCaught = Full && Full->UsesGoatcatcher() && Goat->IsGoatcatcherStunned();
 	const bool bShowCatchStatus = !bRoyalDanger && !bShowingBond;
-	if (bCandidate && bShowCatchStatus && !bCatchWarning && !bCaught)
+	const bool bShowFestivalHints = bShowCatchStatus && !bCatchWarning && !bCaught;
+	if (bCandidate && bShowFestivalHints)
 	{
 		if (Finale == EScapegoatFinaleStage::Dormant)
 		{
@@ -1212,6 +1218,15 @@ void AScapegoatHUD::DrawHUD()
 				{
 					DrawWorldLabel(*Objective, bToast ? 83.f : 57.f, bToast ? TEXT("ROYAL TOAST") : TEXT("WATER BARREL"), Gold);
 				}
+			}
+		}
+		if (bShowFestivalHints && !Full->HasStrongPropLaunch() && !Full->ShouldShowWeakPropHint())
+		{
+			const AActor* Crate = Full->GetFirstPracticeCrate();
+			if (IsValid(Crate) && !Crate->IsHidden()
+				&& FVector::DistSquared2D(Crate->GetActorLocation(), Goat->GetActorLocation()) < FMath::Square(600.f))
+			{
+				DrawWorldLabel(*Crate, 74.f, TEXT("Sprint + Headbutt to launch objects!"), Gold);
 			}
 		}
 		return;

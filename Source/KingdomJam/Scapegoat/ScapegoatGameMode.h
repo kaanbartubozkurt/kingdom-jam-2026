@@ -147,6 +147,8 @@ public:
 	const AActor* GetHeadbuttFocus() const;
 	float GetImpactFlash() const;
 	bool WasLastImpactStrong() const { return bLastImpactStrong; }
+	bool HasStrongPropLaunch() const { return bHasStrongPropLaunch; }
+	bool ShouldShowWeakPropHint() const;
 	bool GetBondVisual(float& Progress, FLinearColor& Color) const;
 	bool HasWorldBondEffect() const { return bWorldBondEffect; }
 	float GetLastBondDamage() const { return LastBondDamage; }
@@ -368,6 +370,8 @@ private:
 	double RoundEndsAt = 0.0;
 	float FinalTimeRemaining = 0.f;
 	double NextHeadbuttAt = 0.0;
+	double WeakPropHintUntil = 0.0;
+	bool bHasStrongPropLaunch = false;
 	double FeedbackEndsAt = 0.0;
 	double LastImpactAt = -1.0;
 	bool bLastImpactStrong = false;

@@ -228,6 +228,10 @@ void AScapegoatGameMode::Tick(float DeltaSeconds)
 	if (RoundState == EScapegoatRound::Playing)
 	{
 		UpdateGuards();
+		if (ShouldShowWeakPropHint() && IsValid(King) && King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
+		{
+			WeakPropHintUntil += DeltaSeconds;
+		}
 	}
 	if (!Feedback.IsEmpty() && GetWorld()->GetTimeSeconds() >= FeedbackEndsAt)
 	{
@@ -683,6 +687,14 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 			const float LaunchSpeed = bFocusedHeadbutt ? FocusedSpeed : PropSpeed;
 			const FVector Impulse = (Direction + FVector(0.f, 0.f, PropImpulseLift)).GetSafeNormal() * (LaunchSpeed * Weight);
 			ApplyPropHeadbuttImpulse(*Component, Impulse, Hit.BoneName);
+			if (bSpatial && !bHasStrongPropLaunch)
+			{
+				bHasStrongPropLaunch = bFastApproach;
+				if (!bFastApproach)
+				{
+					WeakPropHintUntil = GetWorld()->GetTimeSeconds() + 2.5;
+				}
+			}
 			bPropHit = true;
 			bFullImpact = true;
 		}
@@ -802,6 +814,11 @@ void AScapegoatGameMode::ResolveHeadbutt(const TArray<FHitResult>& Hits, const F
 	{
 		OnHeadbuttImpact.Broadcast(Impact);
 	}
+}
+
+bool AScapegoatGameMode::ShouldShowWeakPropHint() const
+{
+	return !bHasStrongPropLaunch && GetWorld()->GetTimeSeconds() < WeakPropHintUntil;
 }
 
 void AScapegoatGameMode::TryBleat()

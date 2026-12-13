@@ -94,6 +94,11 @@ FTransform AScapegoatCourtyard::GetGoatStart() const
 	return FTransform(FRotator(0.f, 90.f, 0.f), AtFloor(FindAnchor(TEXT("GoatStart")), HalfHeight + 2.f));
 }
 
+const AActor* AScapegoatCourtyard::GetFirstPracticeCrate() const
+{
+	return FirstPracticeCrate.Get();
+}
+
 void AScapegoatCourtyard::SpawnArena()
 {
 	const FVector GuardStation = AtFloor(FindAnchor(TEXT("GuardStation")), 0.f);
@@ -112,6 +117,8 @@ void AScapegoatCourtyard::SpawnArena()
 		ScapegoatCourtyardVisuals::PopulateGrandstands(*GetWorld());
 	}
 
+	const FVector GoatStart = Goat->GetActorLocation();
+	double NearestCrateDistanceSquared = TNumericLimits<double>::Max();
 	const auto PlaceProp = [&](const AActor& Anchor, const FVector& Scale, bool bTable)
 	{
 		const float HalfHeight = CubeMesh->GetBounds().BoxExtent.Z * Scale.Z;
@@ -134,6 +141,12 @@ void AScapegoatCourtyard::SpawnArena()
 			Body->SetAngularDamping(0.45f);
 			RegisterImpactProp(*Prop);
 			ScapegoatPropArt::Attach(*Prop, bTable ? EScapegoatPropArt::Table : EScapegoatPropArt::Crate);
+			const double DistanceSquared = FVector::DistSquared2D(GoatStart, Prop->GetActorLocation());
+			if (!bTable && DistanceSquared < NearestCrateDistanceSquared)
+			{
+				NearestCrateDistanceSquared = DistanceSquared;
+				FirstPracticeCrate = Prop;
+			}
 		}
 	};
 	TArray<AActor*> CrateAnchors;

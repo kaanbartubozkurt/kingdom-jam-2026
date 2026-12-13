@@ -63,6 +63,7 @@ public:
 	bool IsGuardStrikeBlocked(const ACharacter& Attacker) const;
 	FString GetPartialSaveFeedback() const;
 	const AActor* GetBrazier() const;
+	const AActor* GetFirstPracticeCrate() const;
 
 protected:
 	virtual void SpawnArena() override;
@@ -266,6 +267,7 @@ private:
 	TObjectPtr<UStaticMesh> ConeMesh;
 
 	TArray<FPropMotion, TInlineAllocator<8>> PropMotion;
+	TWeakObjectPtr<AStaticMeshActor> FirstPracticeCrate;
 	TMap<TWeakObjectPtr<ACharacter>, double> NextPropReactionAt;
 	double NextRelayFeedbackAt = 0.0;
 	TWeakObjectPtr<ACharacter> DistractedGuard;
