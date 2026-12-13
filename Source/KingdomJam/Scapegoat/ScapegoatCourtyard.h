@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ScapegoatGameMode.h"
+#include "ScapegoatCourtyardVisuals.h"
 #include "ScapegoatCourtyard.generated.h"
 
 enum class EScapegoatFestivalSave : uint8
@@ -179,6 +180,7 @@ private:
 	TArray<FGuardFlight, TInlineAllocator<2>> GuardFlights;
 
 protected:
+	FVector GetBrazierEffectOrigin(float OriginalHeight) const;
 	void SetFireDoused(bool bDoused);
 	void NoteKingSetback(const TCHAR* Context = nullptr);
 	float RecordFestivalSave(EScapegoatFestivalSave Save, bool bWarningCleared, bool bPropDisplacement = false);
@@ -254,8 +256,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ACharacter>> WindingGuards;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<AStaticMeshActor>> FireFlares;
+	FScapegoatBrazierVisuals BrazierVisuals;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> ConeMesh;

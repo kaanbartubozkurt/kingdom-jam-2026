@@ -220,7 +220,7 @@ void AScapegoatFullGame::UpdateSabotage()
 		}
 		SetFireDoused(true);
 		FireDousedAt = GetWorld()->GetTimeSeconds();
-		PresentBurst(EScapegoatBurst::Quench, Brazier->GetActorLocation() + FVector(0, 0, 26), -Delta);
+		PresentBurst(EScapegoatBurst::Quench, GetBrazierEffectOrigin(26.f), -Delta);
 		Barrel->GetStaticMeshComponent()->SetVectorParameterValueOnMaterials(SabotageTintParameter, FVector(DryBlue));
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::WaterSplash, Barrel->GetActorLocation(), .78f);
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::FireExtinguish, Brazier->GetActorLocation(), .56f);

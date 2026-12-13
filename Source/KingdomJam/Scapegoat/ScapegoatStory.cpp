@@ -194,6 +194,7 @@ void AScapegoatFullGame::SkipOpening()
 void AScapegoatFullGame::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateFinaleView();
 	if (IsValid(Goatcatcher) && GetRoundState() != EScapegoatRound::Playing)
 	{
 		RetireGoatcatcher();

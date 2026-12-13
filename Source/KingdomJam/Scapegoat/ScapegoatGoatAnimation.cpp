@@ -6,8 +6,19 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "ScapegoatFullGame.h"
+#include "UObject/ConstructorHelpers.h"
 
 const FName UScapegoatGoatAnimation::ActionSlot(TEXT("GoatAction"));
+
+UScapegoatGoatAnimation::UScapegoatGoatAnimation()
+{
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> Dive(
+		TEXT("/Game/Scapegoat/Art/Characters/Goat/Animation/A_Goat_SlamDive.A_Goat_SlamDive"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> Impact(
+		TEXT("/Game/Scapegoat/Art/Characters/Goat/Animation/A_Goat_SlamImpact.A_Goat_SlamImpact"));
+	SlamDive = Dive.Object;
+	SlamImpact = Impact.Object;
+}
 
 void UScapegoatGoatAnimation::NativeInitializeAnimation()
 {
@@ -74,6 +85,14 @@ void UScapegoatGoatAnimation::PlayAction(EScapegoatGoatAction Action)
 		return;
 	}
 
+	const bool bSlam = Action == EScapegoatGoatAction::SlamDive || Action == EScapegoatGoatAction::SlamImpact;
+	if (ActiveMontage && Montage_IsActive(ActiveMontage)
+		&& ((Action == EScapegoatGoatAction::Land && ActiveAction == EScapegoatGoatAction::SlamImpact)
+			|| (bSlam && ActiveAction == EScapegoatGoatAction::Damage)))
+	{
+		return;
+	}
+
 	UAnimSequence* Sequence = nullptr;
 	switch (Action)
 	{
@@ -81,11 +100,13 @@ void UScapegoatGoatAnimation::PlayAction(EScapegoatGoatAction Action)
 	case EScapegoatGoatAction::Land: Sequence = Land; break;
 	case EScapegoatGoatAction::Jump: Sequence = Jump; break;
 	case EScapegoatGoatAction::Headbutt: Sequence = Headbutt; break;
+	case EScapegoatGoatAction::SlamDive: Sequence = SlamDive; break;
+	case EScapegoatGoatAction::SlamImpact: Sequence = SlamImpact; break;
 	case EScapegoatGoatAction::Damage: Sequence = Damage; break;
 	}
 	if (Sequence)
 	{
-		const bool bImmediate = Action == EScapegoatGoatAction::Headbutt || Action == EScapegoatGoatAction::Damage;
+		const bool bImmediate = bSlam || Action == EScapegoatGoatAction::Headbutt || Action == EScapegoatGoatAction::Damage;
 		const float Rate = Action == EScapegoatGoatAction::Jump ? .75f : 1.f;
 		ActiveMontage = PlaySlotAnimationAsDynamicMontage(Sequence, ActionSlot, bImmediate ? 0.025f : 0.065f, 0.13f, Rate);
 		ActiveAction = Action;

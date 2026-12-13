@@ -2,6 +2,7 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -33,9 +34,13 @@ void AScapegoatFullGame::TryRoyalFart()
 	}
 	NextRoyalFartAt = GetWorld()->GetTimeSeconds() + FartCooldown;
 	const FVector Origin = Goat->GetActorLocation() - FVector(0, 0, 13);
-	const FVector Dust = Origin - Goat->GetActorForwardVector() * 26. - FVector(0, 0, 24);
-	PresentBurst(EScapegoatBurst::Fall, Dust);
-	RoundAudio->PlayRoyalPuff(Origin);
+	const FVector Rear = -Goat->GetActorForwardVector();
+	static const FName Tail(TEXT("tail"));
+	const USkeletalMeshComponent* Mesh = Goat->GetMesh();
+	const FVector Rump = Mesh && Mesh->DoesSocketExist(Tail) ? Mesh->GetSocketLocation(Tail) : Origin + Rear * 32.;
+	const FVector Gas = Rump + Rear * 8. - FVector(0, 0, 4);
+	PresentBurst(EScapegoatBurst::RoyalGas, Gas, Rear);
+	RoundAudio->PlayRoyalPuff(Gas);
 	ApplyComedyPulse(Origin, FartRadius, 620.f, nullptr);
 	ShowFeedback(TEXT("ROYAL FART!"), PuffFeedback);
 }
@@ -43,8 +48,8 @@ void AScapegoatFullGame::TryRoyalFart()
 void AScapegoatFullGame::OnAirSlamImpact(const FHitResult& Hit)
 {
 	const FVector Origin = Hit.ImpactPoint + FVector(0, 0, 24);
-	PresentBurst(EScapegoatBurst::Fall, Hit.ImpactPoint + Hit.ImpactNormal * 4.);
-	RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall, .50f);
+	PresentBurst(EScapegoatBurst::Slam, Hit.ImpactPoint + Hit.ImpactNormal * 4.);
+	RoundAudio->PlayAirSlamImpact(Hit.ImpactPoint);
 	ApplyComedyPulse(Origin, SlamRadius, 720.f, &Hit);
 	ShowFeedback(TEXT("AIR SLAM!"), SlamFeedback);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG35 air slam contact %s at %.2fs: point %s normal %s"),

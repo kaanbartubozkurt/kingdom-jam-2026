@@ -17,7 +17,11 @@ enum class EScapegoatVfx : uint8
 	FireSmoke,
 	WaterSplash,
 	ExtinguishSteam,
-	RoyalConfetti
+	RoyalConfetti,
+	RoyalGas,
+	SlamDescent,
+	SlamDust,
+	ChainImpact
 };
 
 UCLASS()
@@ -27,8 +31,8 @@ class UScapegoatFestivalVfx : public UActorComponent
 
 public:
 	UScapegoatFestivalVfx();
-	bool HasEffect(EScapegoatVfx Effect) const;
-	bool Play(EScapegoatVfx Effect, const FVector& Origin, float SizeMultiplier = 1.f);
+	bool Play(EScapegoatVfx Effect, const FVector& Origin, float SizeMultiplier = 1.f,
+		const FRotator& Rotation = FRotator::ZeroRotator);
 	bool PlayBond(const FVector& Origin, const FVector& Target, const FLinearColor& Color);
 	void Stop();
 
@@ -37,7 +41,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	UNiagaraComponent* Spawn(EScapegoatVfx Effect, const FVector& Origin);
+	UNiagaraComponent* Spawn(EScapegoatVfx Effect, const FVector& Origin,
+		const FRotator& Rotation = FRotator::ZeroRotator);
 	void StopFire();
 
 	UPROPERTY(EditDefaultsOnly, Category="Festival VFX")

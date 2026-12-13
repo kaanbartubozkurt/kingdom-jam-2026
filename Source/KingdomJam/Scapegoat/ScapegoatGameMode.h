@@ -27,7 +27,7 @@ enum class EScapegoatRound : uint8
 	Restarting
 };
 
-enum class EScapegoatBurst : uint8 { Light, Heavy, Fall, Fire, Quench, Chain };
+enum class EScapegoatBurst : uint8 { Light, Heavy, Fall, Fire, Quench, Chain, Slam, RoyalGas };
 
 struct FScapegoatFeedbackBurst
 {
@@ -253,7 +253,6 @@ protected:
 	virtual void FireHazard(AScapegoatKing& Target);
 	void PresentBondVfx();
 	bool PlayFestivalVfx(EScapegoatVfx Effect, const FVector& Origin, float SizeMultiplier = 1.f);
-	bool HasFestivalVfx(EScapegoatVfx Effect) const;
 	void StopFestivalVfx();
 	virtual void ApplyBondRecoil(const FVector& Direction) {}
 	virtual void AdvanceHazard();

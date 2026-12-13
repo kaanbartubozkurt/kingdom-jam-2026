@@ -4,6 +4,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -245,11 +246,13 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 		}
 		const bool bFire = Burst.Kind == EScapegoatBurst::Fire;
 		const bool bQuench = Burst.Kind == EScapegoatBurst::Quench;
-		const bool bFall = Burst.Kind == EScapegoatBurst::Fall;
+		const bool bSlam = Burst.Kind == EScapegoatBurst::Slam;
+		const bool bGas = Burst.Kind == EScapegoatBurst::RoyalGas;
+		const bool bFall = Burst.Kind == EScapegoatBurst::Fall || bSlam;
 		const bool bHeavy = Burst.Kind == EScapegoatBurst::Heavy;
 		const bool bChain = Burst.Kind == EScapegoatBurst::Chain;
 		const bool bComedyAccent = Courtyard && Courtyard->UsesComedyPhysics() && (bHeavy || bChain || bFall);
-		const float Duration = bComedyAccent ? (bFall ? .72f : .50f)
+		const float Duration = bGas ? .46f : bSlam ? .42f : bComedyAccent ? (bFall ? .72f : .50f)
 			: bQuench ? 1.15f : bFire ? .65f : bFall ? .55f : bHeavy ? .38f : .22f;
 		const float T = (Now - Burst.StartedAt) / Duration;
 		const FVector Center = Project(Burst.Origin, false);
@@ -260,11 +263,24 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 		{
 			continue;
 		}
-		if (bComedyAccent && !bFall && T < .29f)
+		if (bGas)
+		{
+			const float Fade = 1.f - FMath::SmoothStep(.15f, 1.f, T);
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Burst.Direction);
+			for (int32 Index = 0; Index < 5; ++Index)
+			{
+				const float Offset = Index - 2.f;
+				const FVector Drift = Burst.Direction * (32.f + Index * 9.f) + Side * Offset * 15.f + FVector(0, 0, 16.f);
+				DrawSoftParticle(Burst.Origin + Drift * T, 9.f + 19.f * T,
+					FLinearColor(.29f, .72f, .11f, Fade * .46f));
+			}
+			continue;
+		}
+		if (bComedyAccent && !bFall && T < .23f)
 		{
 			const FVector Edge = Project(Burst.Origin + FVector(0, 0, 36.f), false);
-			const float Radius = FMath::Clamp(FVector::Dist2D(Center, Edge), 10. * Scale, 30. * Scale);
-			const float Flash = 1.f - T / .29f;
+			const float Radius = FMath::Clamp(FVector::Dist2D(Center, Edge), 8. * Scale, 19. * Scale);
+			const float Flash = .68f * (1.f - T / .23f);
 			const FLinearColor Gold = ScapegoatPalette::Gold.CopyWithNewOpacity(Flash);
 			const FLinearColor Ivory = ScapegoatPalette::Ivory.CopyWithNewOpacity(Flash);
 			const int32 Rays = bChain ? 9 : 6;
@@ -275,7 +291,7 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 				const float Point = Radius * (Index % 2 == 0 ? 1.32f : 1.f) * (.8f + T);
 				const FVector2D Start = FVector2D(Center) + Axis * (.34f * Point);
 				const FVector2D End = FVector2D(Center) + Axis * Point;
-				DrawLine(Start.X, Start.Y, End.X, End.Y, Index % 2 == 0 ? Gold : Ivory, (bChain ? 3.f : 2.f) * Scale);
+				DrawLine(Start.X, Start.Y, End.X, End.Y, Index % 2 == 0 ? Gold : Ivory, (bChain ? 2.f : 1.5f) * Scale);
 			}
 		}
 		const int32 Count = bComedyAccent ? (bFall ? 13 : 10) : Burst.Kind == EScapegoatBurst::Light ? 4 : 7;
@@ -295,7 +311,7 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 			const float Radius = bComedyAccent ? (bFall ? 21.f + 37.f * T : 12.f + 23.f * T)
 				: bQuench ? 28.f + 34.f * T : bFire ? 24.f + 16.f * T
 				: bFall ? 14.f + 19.f * T : 8.f + (bHeavy ? 14.f : 6.f) * T;
-			DrawSoftParticle(Position, Radius, Tint.CopyWithNewOpacity(Fade * (bComedyAccent || bFire || bQuench ? .87f : .58f)));
+			DrawSoftParticle(Position, Radius, Tint.CopyWithNewOpacity(Fade * (bFire || bQuench ? .87f : bSlam ? .46f : .40f)));
 
 			// A few short bright strokes separate the initial collision/splash from the soft tail.
 			if (!bFall && T < .62f)
@@ -315,6 +331,24 @@ void AScapegoatHUD::DrawFeedbackBursts(const AScapegoatGameMode& Mode, float Sca
 
 void AScapegoatHUD::DrawCatapultEffects(const AScapegoatFullGame& Full, float Scale)
 {
+	if (UTextureRenderTarget2D* View = Full.GetFinaleView())
+	{
+		using namespace ScapegoatPalette;
+		constexpr float ViewWidth = 416.f;
+		constexpr float ViewHeight = 234.f;
+		constexpr float HeaderHeight = 28.f;
+		const float X = Canvas->ClipX - (ViewWidth + 26.f) * Scale;
+		const float Y = Canvas->ClipY - (ViewHeight + HeaderHeight + 26.f) * Scale;
+		const bool bLanded = Full.GetFinaleStage() == EScapegoatFinaleStage::Landed;
+		DrawRect(Ink, X - 2.f * Scale, Y - 2.f * Scale, (ViewWidth + 4.f) * Scale,
+			(ViewHeight + HeaderHeight + 4.f) * Scale);
+		DrawRect(bLanded && !Full.IsSafeLanding() ? FestivalDanger : Gold,
+			X, Y, ViewWidth * Scale, 2.f * Scale);
+		DrawText(bLanded ? Full.GetFinaleStatus() : TEXT("ROYAL FLIGHT"), Ivory,
+			X + 11.f * Scale, Y + 6.f * Scale, GEngine->GetMediumFont(), 1.05f * Scale);
+		DrawTexture(View, X, Y + HeaderHeight * Scale, ViewWidth * Scale, ViewHeight * Scale,
+			0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Opaque);
+	}
 	const float At = Full.GetFlightProgress();
 	const float TrailLength = Full.GetFlightTrailFraction();
 	if (At > 0.f && TrailLength > 0.f)
@@ -885,8 +919,9 @@ void AScapegoatHUD::DrawHUD()
 		const float HalfWidth = Width * .5f + 9.f * S;
 		const float Left = Screen.X - HalfWidth;
 		const float Top = Screen.Y - 21.f * S;
+		const float TopClearance = Full && Full->UsesLongCatapult() && Finale == EScapegoatFinaleStage::Aiming ? 140.f : 108.f;
 		const FBox2D Bounds(FVector2D(Left, Top), FVector2D(Screen.X + HalfWidth, Screen.Y));
-		if (Left < Margin || Bounds.Max.X > W - Margin || Top < 108.f * S || Screen.Y > H - 96.f * S
+		if (Left < Margin || Bounds.Max.X > W - Margin || Top < TopClearance * S || Screen.Y > H - 96.f * S
 			|| LabelSlots.ContainsByPredicate([&](const FBox2D& Slot) { return Slot.ExpandBy(5.f * S).Intersect(Bounds); }))
 		{
 			return;
@@ -927,7 +962,8 @@ void AScapegoatHUD::DrawHUD()
 			CenterText(bAim ? AimHelp : TEXT("Give the king one last headbutt"), CenterX, Margin + 29.f * S, Cream, .9f);
 			if (bAim && Full->IsFinaleGuardPressuring())
 			{
-				CenterText(TEXT("Guard closing in  /  Q to distract"), CenterX, Margin + 61.f * S, Cream, .82f);
+				const float WarningY = Full->UsesLongCatapult() ? 94.f : 61.f;
+				CenterText(TEXT("Guard closing in  /  Q to distract"), CenterX, Margin + WarningY * S, Cream, .94f);
 			}
 		}
 		else if (!bCandidate)
@@ -937,6 +973,22 @@ void AScapegoatHUD::DrawHUD()
 		if (bAim)
 		{
 			DrawRect(AimColor, CenterX - 228.f * S, Margin + 53.f * S, 456.f * S * Full->GetAimFraction(), 3.f * S);
+			if (Full->UsesLongCatapult())
+			{
+				const TCHAR* Targets[] = { TEXT("LEFT  Stone"), TEXT("CENTER  Hay"), TEXT("RIGHT  Stone") };
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					const float Left = CenterX + (Index * 153.f - 228.f) * S;
+					const float Top = Margin + 59.f * S;
+					const bool bSelected = Index == Full->GetSelectedLanding();
+					DrawRect(Panel, Left, Top, 150.f * S, 28.f * S);
+					if (bSelected)
+					{
+						DrawRect(AimColor, Left, Top, 150.f * S, 2.f * S);
+					}
+					CenterText(Targets[Index], Left + 75.f * S, Top + 6.f * S, bSelected ? AimColor : Cream, 1.04f);
+				}
+			}
 		}
 
 		const auto Tag = [&](const AActor& Anchor, float WorldHeight, const TCHAR* Label, const FLinearColor& Color, float HalfWidth)
@@ -988,7 +1040,7 @@ void AScapegoatHUD::DrawHUD()
 			}
 		}
 		const FVector Marker = King->GetActorLocation() + FVector(0.f, 0.f, 122.f);
-		if (Finale == EScapegoatFinaleStage::Flight)
+		if (Finale == EScapegoatFinaleStage::Flight && !Full->GetFinaleView())
 		{
 			const FVector Screen = Project(Marker, false);
 			const float Edge = 82.f * S;

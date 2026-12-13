@@ -1,6 +1,5 @@
 #include "ScapegoatCourtyard.h"
 #include "ScapegoatGuard.h"
-#include "ScapegoatFestivalVfx.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "KingdomJam.h"
 #include "KingdomJamCharacter.h"
+#include "Misc/App.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatKing.h"
 #include "ScapegoatPropArt.h"
@@ -101,6 +101,14 @@ void AScapegoatCourtyard::SpawnArena()
 	Hazards.Add(SpawnShape(CylinderMesh, GuardStation + PadOffset, FVector(3.2f, 3.2f, 0.06f), FLinearColor(0.10f, 0.33f, 0.57f)));
 	Hazards.Add(SpawnShape(CylinderMesh, FireStation + PadOffset,
 		FVector(FireRadius / 50.f, FireRadius / 50.f, 0.06f), FLinearColor(0.43f, 0.12f, 0.02f)));
+	if (FApp::CanEverRender() && Hazards[1] && ConeMesh && ShapeMaterial)
+	{
+		BrazierVisuals.Attach(*Hazards[1], *CubeMesh, *CylinderMesh, *ConeMesh, *ShapeMaterial, FireRadius);
+	}
+	if (GetArenaMap() == FName(TEXT("/Game/Scapegoat/Maps/L_Courtyard")))
+	{
+		ScapegoatCourtyardVisuals::BalanceLighting(*GetWorld());
+	}
 
 	const auto PlaceProp = [&](const AActor& Anchor, const FVector& Scale, bool bTable)
 	{
@@ -189,21 +197,6 @@ void AScapegoatCourtyard::SpawnArena()
 		EnablePropContacts(*King);
 	}
 
-	if (ConeMesh && !HasFestivalVfx(EScapegoatVfx::FireSmoke))
-	{
-		for (const FVector& Offset : { FVector(-98.f, -80.f, 0.f), FVector(79.f, -94.f, 0.f),
-			FVector(-50.f, 105.f, 0.f), FVector(101.f, 57.f, 0.f), FVector(0.f, 0.f, 0.f) })
-		{
-			const FVector Scale(0.54f, 0.54f, Offset.IsZero() ? 1.15f : 0.8f);
-			const float HalfHeight = ConeMesh->GetBounds().BoxExtent.Z * Scale.Z;
-			if (AStaticMeshActor* Flare = SpawnShape(ConeMesh, FireStation + Offset + FVector(0.f, 0.f, HalfHeight),
-				Scale, Offset.IsZero() ? SignalGold : SignalFire))
-			{
-				Flare->SetActorHiddenInGame(true);
-				FireFlares.Add(Flare);
-			}
-		}
-	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG06 courtyard starts: goat %s, king %s, guard pad %s, fire pad %s, %d crates and %d tables"),
 		*Goat->GetActorLocation().ToCompactString(), *KingStart.ToCompactString(),
 		*GuardStation.ToCompactString(), *FireStation.ToCompactString(), CrateAnchors.Num(), TableAnchors.Num());
@@ -301,6 +294,8 @@ void AScapegoatCourtyard::Tick(float DeltaSeconds)
 		}
 	}
 	Super::Tick(DeltaSeconds);
+	BrazierVisuals.Update(GetRoundState() == EScapegoatRound::Playing && CanWarnForFire(),
+		bFireDoused, IsFireWindingUp(), GetWorld()->GetTimeSeconds());
 	if (GetRoundState() == EScapegoatRound::Playing)
 	{
 		UpdateGuardFlights();
@@ -656,6 +651,12 @@ float AScapegoatCourtyard::RecordFestivalSave(EScapegoatFestivalSave Save, bool 
 const AActor* AScapegoatCourtyard::GetBrazier() const
 {
 	return Hazards.IsValidIndex(1) ? Hazards[1].Get() : nullptr;
+}
+
+FVector AScapegoatCourtyard::GetBrazierEffectOrigin(float OriginalHeight) const
+{
+	const double Height = BrazierVisuals.IsPresent() ? FScapegoatBrazierVisuals::FlameOriginHeight : OriginalHeight;
+	return GetBrazier()->GetActorLocation() + FVector(0, 0, Height);
 }
 
 bool AScapegoatCourtyard::IsChaosDemonstration() const
@@ -1081,9 +1082,9 @@ void AScapegoatCourtyard::OnKingPhaseChanged()
 	}
 	else if (State == EScapegoatKingState::Demonstrate && bFireWindingUp && !bFireDoused)
 	{
-		if (const AActor* Brazier = GetBrazier())
+		if (GetBrazier())
 		{
-			PresentBurst(EScapegoatBurst::Fire, Brazier->GetActorLocation() + FVector(0, 0, 18));
+			PresentBurst(EScapegoatBurst::Fire, GetBrazierEffectOrigin(18.f));
 		}
 	}
 }
@@ -1120,10 +1121,6 @@ void AScapegoatCourtyard::RefreshSignals()
 		const FLinearColor Color = IsGuardWindingUp(*PatrolGuard)
 			? FLinearColor(0.98f, 0.32f, 0.64f) : FLinearColor(0.63f, 0.14f, 0.46f);
 		PatrolArmor->SetVectorParameterValueOnMaterials(CourtyardTintParameter, FVector(Color));
-	}
-	for (AStaticMeshActor* Flare : FireFlares)
-	{
-		Flare->SetActorHiddenInGame(!bFireWindingUp || bFireDoused || !bFired);
 	}
 }
 
@@ -1235,13 +1232,6 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 			GetElapsed(), GetHazardName(), Damage, WindingGuards.Num());
 		// Even when both guards have a valid strike, this demonstration contacts the bond once.
 		UGameplayStatics::ApplyDamage(&Target, Damage, nullptr, Causer, nullptr);
-		if (GetRoundState() != EScapegoatRound::Playing)
-		{
-			for (AStaticMeshActor* Flare : FireFlares)
-			{
-				Flare->SetActorHiddenInGame(true);
-			}
-		}
 	}
 }
 
