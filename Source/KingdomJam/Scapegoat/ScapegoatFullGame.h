@@ -217,6 +217,7 @@ private:
 	void ActivateFestivalSet(FFestivalSet& Set);
 	void NotifyFestivalSet(const FFestivalSet& Set);
 	void SpawnSabotageProps();
+	void SpawnChaosProps();
 	void UpdateSabotage();
 	void ApplyComedyPulse(const FVector& Origin, float Radius, float PropSpeed, const FHitResult* SlamHit);
 	void UpdateGoatcatcher();
@@ -233,6 +234,7 @@ private:
 	double CatchPursuitEndsAt = 0.0;
 	double NextCatchAt = 0.0;
 	bool bGoatcatcherEnabled = false;
+	bool bChaosCatcherTuning = false;
 	bool bCatcherDeployed = false;
 
 	bool bRoyalFartEnabled = false;

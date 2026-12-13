@@ -11,7 +11,21 @@
 namespace
 {
 	constexpr float CatchReach = 144.f;
-	constexpr float WindupSeconds = 0.82f;
+	struct FCatchCadence
+	{
+		float Windup;
+		float AcquireRadius;
+		float PursuitSpeed;
+		double PursuitDuration;
+		double PursuitRetry;
+		double MissRetry;
+		double SuccessCooldown;
+	};
+
+	constexpr FCatchCadence StandardDay{0.82f, 660.f, 300.f, 3.3, 3.0, 7.0, 7.0};
+	constexpr FCatchCadence StandardChaos{0.82f, 850.f, 385.f, 4.5, 1.8, 5.0, 5.0};
+	constexpr FCatchCadence TunedDay{0.70f, 740.f, 335.f, 3.9, 2.15, 3.4, 5.0};
+	constexpr FCatchCadence TunedChaos{0.70f, 915.f, 415.f, 4.9, 1.65, 2.8, 4.4};
 	constexpr float PursuitLeash = 1060.f;
 	constexpr float CatchAlignment = 0.80f;
 	const FLinearColor CatchGold(1.f, 0.72f, 0.25f);
@@ -79,6 +93,8 @@ void AScapegoatFullGame::UpdateGoatcatcher()
 
 	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bChaos = FestivalDay == 4;
+	const FCatchCadence& Cadence = bChaosCatcherTuning ? (bChaos ? TunedChaos : TunedDay)
+		: (bChaos ? StandardChaos : StandardDay);
 	if (!bCatcherDeployed)
 	{
 		bCatcherDeployed = true;
@@ -91,7 +107,7 @@ void AScapegoatFullGame::UpdateGoatcatcher()
 		{
 			Goatcatcher->Tags.Add(TEXT("ScapegoatGoatcatcher"));
 			EnablePropContacts(*Goatcatcher);
-			NextCatchAt = Now + 1.4;
+			NextCatchAt = Now + (bChaosCatcherTuning ? 0.85 : 1.4);
 			ShowFeedback(TEXT("ROYAL GOATCATCHER  /  KEEP MOVING"), CatchGold);
 			UE_LOG(LogKingdomJam, Display, TEXT("SG38 catcher arrived at %.2fs: %s"), GetElapsed(),
 				*Goatcatcher->GetActorLocation().ToCompactString());
@@ -142,9 +158,10 @@ void AScapegoatFullGame::UpdateGoatcatcher()
 		}
 		const bool bClear = bInReach && IsCatchPathClear(*Catcher);
 		const bool bAligned = FVector::DotProduct(CatchHeading, Heading) >= CatchAlignment;
-		EndCatchAttempt(bChaos ? 5.0 : 7.0);
+		const bool bCaught = bCatchWindow && bClear && bAligned && Goat->TryApplyGoatcatcherStun();
+		EndCatchAttempt(bCaught ? Cadence.SuccessCooldown : Cadence.MissRetry);
 		Catcher->PresentAttack();
-		if (bCatchWindow && bClear && bAligned && Goat->TryApplyGoatcatcherStun())
+		if (bCaught)
 		{
 			ShowFeedback(TEXT("CAUGHT!  /  STUNNED FOR 1 SECOND"), CatchGold);
 			UE_LOG(LogKingdomJam, Display, TEXT("SG38 catch at %.2fs in Act %d, health %.0f"),
@@ -159,24 +176,23 @@ void AScapegoatFullGame::UpdateGoatcatcher()
 		return;
 	}
 
-	const float AcquireRadius = bChaos ? 850.f : 660.f;
 	const bool bWithinLeash = FVector::DistSquared2D(Post, Position) < FMath::Square(PursuitLeash)
 		&& FVector::DistSquared2D(Post, Goat->GetActorLocation()) < FMath::Square(PursuitLeash);
 	if (CatchPursuitEndsAt > 0.0 && (Now >= CatchPursuitEndsAt || !bWithinLeash))
 	{
-		EndCatchAttempt(bChaos ? 1.8 : 3.0);
+		EndCatchAttempt(Cadence.PursuitRetry);
 	}
 	if (CatchPursuitEndsAt <= 0.0 && Now >= NextCatchAt && bWithinLeash
-		&& ToGoat.SizeSquared2D() <= FMath::Square(AcquireRadius) && !Goat->IsGoatcatcherImmune())
+		&& ToGoat.SizeSquared2D() <= FMath::Square(Cadence.AcquireRadius) && !Goat->IsGoatcatcherImmune())
 	{
-		CatchPursuitEndsAt = Now + (bChaos ? 4.5 : 3.3);
+		CatchPursuitEndsAt = Now + Cadence.PursuitDuration;
 		UE_LOG(LogKingdomJam, Verbose, TEXT("SG38 pursuit at %.2fs in Act %d"), GetElapsed(), FestivalDay);
 	}
 
 	UCharacterMovementComponent& Movement = *Catcher->GetCharacterMovement();
 	if (CatchPursuitEndsAt > 0.0)
 	{
-		Movement.MaxWalkSpeed = bChaos ? 385.f : 300.f;
+		Movement.MaxWalkSpeed = Cadence.PursuitSpeed;
 		const bool bClearFromHere = bInReach && IsCatchPathClear(*Catcher);
 		if (bClearFromHere && bCatchWindow && !Goat->IsGoatcatcherImmune()
 			&& Goat->GetCharacterMovement()->IsMovingOnGround())
@@ -184,8 +200,8 @@ void AScapegoatFullGame::UpdateGoatcatcher()
 			CatchHeading = Heading.IsNearlyZero() ? Catcher->GetActorForwardVector() : Heading;
 			Catcher->SetActorRotation(CatchHeading.Rotation());
 			Movement.StopMovementImmediately();
-			Catcher->SetWindingUp(true, WindupSeconds);
-			CatchWindupEndsAt = Now + WindupSeconds;
+			Catcher->SetWindingUp(true, Cadence.Windup);
+			CatchWindupEndsAt = Now + Cadence.Windup;
 			UE_LOG(LogKingdomJam, Display, TEXT("SG38 catch windup at %.2fs in Act %d"), GetElapsed(), FestivalDay);
 			return;
 		}
