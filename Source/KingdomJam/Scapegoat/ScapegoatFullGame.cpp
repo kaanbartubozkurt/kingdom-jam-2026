@@ -30,7 +30,6 @@ namespace
 	constexpr double FinalePressureSeconds = 4.0;
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
-	constexpr float ControlTravel = 19.f;
 	const FName CatapultTintParameter(TEXT("Color"));
 	const FLinearColor Wood(0.39f, 0.19f, 0.061f);
 	const FLinearColor Hay(0.85f, 0.64f, 0.17f);
@@ -330,21 +329,27 @@ void AScapegoatFullGame::SpawnArena()
 		return Actor;
 	};
 
-	Piece(CubeMesh, BaseAnchor + FVector(0.f, 0.f, 18.f), FVector(2.42f, 1.95f, 0.36f), Wood);
-	for (const float X : { -82.f, 82.f })
+	const FVector CenterLandingAnchor = AtFloor(FindAnchor(TEXT("CatapultSafeLanding")), 0.f);
+	bLongCatapult = GetArenaMap() == DevBCourtyardMap
+		&& FVector::DistSquared2D(BaseAnchor, CenterLandingAnchor) >= FMath::Square(3000.);
+	if (!bLongCatapult || !SpawnFinalCatapult())
 	{
-		Piece(CubeMesh, BaseAnchor + FVector(X, 0.f, 49.f), FVector(0.33f, 1.55f, 0.67f), Wood);
-	}
-	Piece(CubeMesh, BaseAnchor + FVector(0.f, 0.f, SeatHeight - 4.f), FVector(0.92f, 0.8f, 0.12f), Hay);
-	Arm = Piece(CubeMesh, Pivot, FVector(ArmLength / 100.f, 0.24f, 0.19f), FLinearColor(0.59f, 0.28f, 0.06f));
+		Piece(CubeMesh, BaseAnchor + FVector(0.f, 0.f, 18.f), FVector(2.42f, 1.95f, 0.36f), Wood);
+		for (const float X : { -82.f, 82.f })
+		{
+			Piece(CubeMesh, BaseAnchor + FVector(X, 0.f, 49.f), FVector(0.33f, 1.55f, 0.67f), Wood);
+		}
+		Piece(CubeMesh, BaseAnchor + FVector(0.f, 0.f, SeatHeight - 4.f), FVector(0.92f, 0.8f, 0.12f), Hay);
+		Arm = Piece(CubeMesh, Pivot, FVector(ArmLength / 100.f, 0.24f, 0.19f), FLinearColor(0.59f, 0.28f, 0.06f));
 
-	for (const FName Tag : { FName(TEXT("CatapultLeftControl")), FName(TEXT("CatapultRightControl")) })
-	{
-		const FVector Point = AtFloor(FindAnchor(Tag), 0.f);
-		Piece(CubeMesh, Point + FVector(0.f, 0.f, 27.f), FVector(0.91f, 0.83f, 0.54f), Wood);
-		const FVector Rest = Point + FVector(0.f, 0.f, 66.f);
-		Controls.Add(Piece(CubeMesh, Rest, FVector(0.77f, 0.66f, 0.29f), Hay));
-		ControlRest.Add(Rest);
+		for (const FName Tag : { FName(TEXT("CatapultLeftControl")), FName(TEXT("CatapultRightControl")) })
+		{
+			const FVector Point = AtFloor(FindAnchor(Tag), 0.f);
+			Piece(CubeMesh, Point + FVector(0.f, 0.f, 27.f), FVector(0.91f, 0.83f, 0.54f), Wood);
+			const FVector Rest = Point + FVector(0.f, 0.f, 66.f);
+			Controls.Add(Piece(CubeMesh, Rest, FVector(0.77f, 0.66f, 0.29f), Hay));
+			ControlRest.Add(Rest);
+		}
 	}
 
 	for (const FName Tag : { FName(TEXT("CatapultLeftLanding")), FName(TEXT("CatapultSafeLanding")), FName(TEXT("CatapultRightLanding")) })
@@ -361,8 +366,6 @@ void AScapegoatFullGame::SpawnArena()
 			}
 		}
 	}
-	bLongCatapult = GetArenaMap() == DevBCourtyardMap
-		&& FVector::DistSquared2D(BaseAnchor, LandingAnchors[1]) >= FMath::Square(3000.);
 	if (bLongCatapult)
 	{
 		FlightDuration = 3.65f;
@@ -408,7 +411,10 @@ void AScapegoatFullGame::UpdateGuards()
 		King->CancelWarning();
 		for (AStaticMeshActor* Piece : SetPieces)
 		{
-			Piece->SetActorHiddenInGame(false);
+			if (IsValid(Piece))
+			{
+				Piece->SetActorHiddenInGame(false);
+			}
 		}
 		const double LastApproach = EndingStartsAt - FlightDuration - MinimumAimWindow - BoardSeconds - 0.3;
 		BoardingDeadline = FMath::Max(Now, FMath::Min(CatapultStartsAt + BoardingTimeout, LastApproach));
@@ -444,10 +450,10 @@ void AScapegoatFullGame::UpdateGuards()
 	case EScapegoatFinaleStage::Approach:
 	{
 		const FVector Forward = CatapultForward();
-		const FVector Access = BaseAnchor - Forward * 108.f;
+		const FVector Access = GetBoardingAccess();
 		const FVector Position = King->GetActorLocation();
 		FVector Destination = Access;
-		if (bLongCatapult && !bReachedBoardingFlank)
+		if (bLongCatapult && !FinalSeat && !bReachedBoardingFlank)
 		{
 			// Route past the chassis before turning onto the boarding side.
 			const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
@@ -460,7 +466,7 @@ void AScapegoatFullGame::UpdateGuards()
 			}
 		}
 		const FVector ToAccess = Destination - Position;
-		const bool bReached = (!bLongCatapult || bReachedBoardingFlank)
+		const bool bReached = (!bLongCatapult || FinalSeat || bReachedBoardingFlank)
 			&& ToAccess.SizeSquared2D() <= FMath::Square(52.f);
 		if (bReached || Now >= BoardingDeadline)
 		{
@@ -475,7 +481,15 @@ void AScapegoatFullGame::UpdateGuards()
 	case EScapegoatFinaleStage::Boarding:
 	{
 		const double Alpha = FMath::Clamp((Now - StageStartedAt) / BoardSeconds, 0.0, 1.0);
-		FVector Position = FMath::Lerp(BoardFrom, Seat, FMath::SmoothStep(0.0, 1.0, Alpha));
+		const double Ease = FMath::SmoothStep(0.0, 1.0, Alpha);
+		FVector Destination = Seat;
+		if (FinalSeat)
+		{
+			const FQuat Facing = GetSeatFacing();
+			Destination = GetSeatedKingLocation(Facing, FQuat::Identity);
+			King->SetActorRotation(FQuat::Slerp(BoardFacing, Facing, Ease));
+		}
+		FVector Position = FMath::Lerp(BoardFrom, Destination, Ease);
 		Position.Z += 53.0 * FMath::Sin(Alpha * PI);
 		King->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 		if (Now >= StageEndsAt)
@@ -485,28 +499,37 @@ void AScapegoatFullGame::UpdateGuards()
 		break;
 	}
 	case EScapegoatFinaleStage::Aiming:
-		for (int32 Index = 0; Index < Controls.Num(); ++Index)
+		UpdateControls(Now);
+		if (Now >= StageEndsAt)
 		{
-			if (Controls[Index])
-			{
-				const double Kick = FMath::Clamp((ControlReturnAt[Index] - Now) / 0.24, 0.0, 1.0);
-				Controls[Index]->SetActorLocation(ControlRest[Index] - FVector(0.f, 0.f, ControlTravel * Kick));
-			}
+			StartThrow(Now);
 		}
+		break;
+	case EScapegoatFinaleStage::Throwing:
+		UpdateControls(Now);
 		if (Now >= StageEndsAt)
 		{
 			BeginFlight(Now);
+		}
+		else
+		{
+			UpdateThrow(FMath::Clamp((Now - StageStartedAt) / (StageEndsAt - StageStartedAt), 0.0, 1.0));
 		}
 		break;
 	case EScapegoatFinaleStage::Flight:
 	{
 		const float Alpha = GetFlightProgress();
+		if (FinalSeat)
+		{
+			King->SetActorRotation(FQuat::Slerp(FlightFacing, FlightHeading, FMath::SmoothStep(.05f, .65f, Alpha)));
+		}
 		King->SetActorLocation(GetFlightPosition(Alpha), false, nullptr, ETeleportType::TeleportPhysics);
 		const float Tumble = FlightTumbleDegrees * FMath::SmoothStep(0.f, 1.f, Alpha);
 		const float Wobble = bLongCatapult ? FMath::Sin(Alpha * 4.f * PI) * FMath::Sin(Alpha * PI) * 25.f
 			: FMath::Sin(Alpha * PI) * 13.f;
 		const FQuat Pose = FRotator(Tumble, 0.f, Wobble).Quaternion();
-		King->GetPresentationRoot()->SetRelativeRotation(Pose * FlightVisualRest);
+		const FQuat ReleaseTilt = FQuat::Slerp(FlightReleaseTilt, FQuat::Identity, FMath::SmoothStep(0.f, .30f, Alpha));
+		King->GetPresentationRoot()->SetRelativeRotation(Pose * ReleaseTilt * FlightVisualRest);
 		if (Now >= StageEndsAt)
 		{
 			ResolveLanding();
@@ -594,8 +617,18 @@ void AScapegoatFullGame::BeginBoarding(double Now, bool bAssisted)
 	Stage = EScapegoatFinaleStage::Boarding;
 	StageStartedAt = Now;
 	StageEndsAt = Now + BoardSeconds;
-	BoardFrom = King->GetActorLocation();
 	King->SetScriptedRide(true);
+	BoardFrom = King->GetActorLocation();
+	BoardFacing = King->GetActorQuat();
+	if (FinalSeat)
+	{
+		ClearVisualImpact(*King->GetPresentationRoot());
+		FlightVisualRest = King->GetPresentationRoot()->GetRelativeRotation().Quaternion();
+		if (UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(King->GetMesh()->GetAnimInstance()))
+		{
+			Animation->HoldCatapultPose();
+		}
+	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG08 boarding %.2fs: %s"), Now, bAssisted ? TEXT("guided recovery") : TEXT("reached platform"));
 }
 
@@ -639,7 +672,7 @@ bool AScapegoatFullGame::TryHeadbuttInteraction(AActor& Target)
 			RoundAudio->PlayFestivalEffect(EScapegoatCue::CatapultCrank, 0.75f);
 		}
 		ControlReturnAt[Index] = GetElapsed() + 0.24;
-		Target.SetActorLocation(ControlRest[Index] - FVector(0.f, 0.f, ControlTravel));
+		UpdateControls(GetElapsed());
 		RefreshAim();
 		const TCHAR* TargetDescription = bFestivalSabotage ? (IsSafeLanding() ? TEXT("HAY SAVES THE GOAT") : TEXT("STONE HURTS THE GOAT"))
 			: (IsSafeLanding() ? TEXT("HAY") : TEXT("UNSAFE"));
@@ -662,13 +695,13 @@ void AScapegoatFullGame::RefreshAim()
 				FVector(Color * (Index == Aim ? 1.f : 0.28f)));
 		}
 	}
-	if (Arm)
+	if (Arm && !FinalSeat)
 	{
 		const float Yaw = (LandingAnchors[Aim] - BaseAnchor).Rotation().Yaw;
 		const FRotator Orientation(Stage == EScapegoatFinaleStage::Flight ? 66.f : 13.f, Yaw, 0.f);
 		Arm->SetActorLocationAndRotation(Pivot + Orientation.Vector() * (ArmLength * 0.36f), Orientation);
 	}
-	if (Stage == EScapegoatFinaleStage::Aiming || Stage == EScapegoatFinaleStage::Flight)
+	if (!FinalSeat && (Stage == EScapegoatFinaleStage::Aiming || Stage == EScapegoatFinaleStage::Flight))
 	{
 		King->SetActorRotation((LandingAnchors[Aim] - BaseAnchor).GetSafeNormal2D().Rotation());
 	}
@@ -697,7 +730,7 @@ float AScapegoatFullGame::GetFlightTrailFraction() const
 
 FVector AScapegoatFullGame::GetFlightPosition(float Progress) const
 {
-	FVector Position = FMath::Lerp(Seat, FlightEnd, Progress);
+	FVector Position = FMath::Lerp(FlightStart, FlightEnd, Progress);
 	Position.Z += FlightArcHeight * 4.0 * Progress * (1.0 - Progress);
 	return Position;
 }
@@ -722,10 +755,26 @@ void AScapegoatFullGame::BeginFlight(double Now)
 	StageStartedAt = Now;
 	StageEndsAt = Now + FlightDuration;
 	FlightEnd = LandingPosition();
-	King->SetScriptedRide(true);
-	ClearVisualImpact(*King->GetPresentationRoot());
-	FlightVisualRest = King->GetPresentationRoot()->GetRelativeRotation().Quaternion();
-	King->PresentRoyalAction(EScapegoatKingAction::CatapultLaunch, FlightDuration);
+	if (FinalSeat)
+	{
+		UpdateThrow(1.f);
+		FlightStart = King->GetActorLocation();
+		FlightFacing = King->GetActorQuat();
+		FlightHeading = (FlightEnd - FlightStart).GetSafeNormal2D().Rotation().Quaternion();
+		FlightReleaseTilt = King->GetPresentationRoot()->GetRelativeRotation().Quaternion() * FlightVisualRest.Inverse();
+		if (UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(King->GetMesh()->GetAnimInstance()))
+		{
+			Animation->ReleaseCatapultPose(FlightDuration);
+		}
+	}
+	else
+	{
+		FlightStart = Seat;
+		King->SetScriptedRide(true);
+		ClearVisualImpact(*King->GetPresentationRoot());
+		FlightVisualRest = King->GetPresentationRoot()->GetRelativeRotation().Quaternion();
+		King->PresentRoyalAction(EScapegoatKingAction::CatapultLaunch, FlightDuration);
+	}
 	CatapultBurstAt = GetWorld()->GetTimeSeconds();
 	bLandingBurst = false;
 	for (AStaticMeshActor* Control : Controls)
@@ -760,7 +809,7 @@ void AScapegoatFullGame::ResolveLanding()
 	CatapultBurstAt = GetWorld()->GetTimeSeconds();
 	bLandingBurst = true;
 	PresentBurst(EScapegoatBurst::Fall, LandingAnchors[Aim] + FVector(0, 0, 9));
-	const FVector TowardLanding = (FlightEnd - Seat).GetSafeNormal2D();
+	const FVector TowardLanding = (FlightEnd - FlightStart).GetSafeNormal2D();
 	PlayVisualImpact(*King, TowardLanding, bSafe ? (bFestivalSabotage ? 0.70f : 0.54f) : 1.f);
 	King->PresentRoyalAction(EScapegoatKingAction::CatapultLand);
 	UE_LOG(LogKingdomJam, Display, TEXT("SG08 landing %.2fs: %s %s, damage %.0f"),
@@ -829,6 +878,7 @@ FString AScapegoatFullGame::GetFinaleStatus() const
 		}
 		return FString::Printf(TEXT("%s / %s / LAUNCH IN %.1fs"), AimNames[Aim],
 			IsSafeLanding() ? TEXT("SAFE HAY") : TEXT("UNSAFE"), FMath::Max(0.0, StageEndsAt - GetElapsed()));
+	case EScapegoatFinaleStage::Throwing: return TEXT("LAUNCHING");
 	case EScapegoatFinaleStage::Flight: return FString::Printf(TEXT("KING IN FLIGHT / %s"), AimNames[Aim]);
 	case EScapegoatFinaleStage::Landed:
 		if (bLongCatapult)

@@ -18,6 +18,7 @@ enum class EScapegoatFinaleStage : uint8
 	Approach,
 	Boarding,
 	Aiming,
+	Throwing,
 	Flight,
 	Landed,
 	Ending
@@ -241,6 +242,13 @@ private:
 	bool bRoyalFartEnabled = false;
 	double NextRoyalFartAt = 0.0;
 
+	bool SpawnFinalCatapult();
+	void UpdateControls(double Now);
+	void StartThrow(double Now);
+	FVector GetBoardingAccess() const;
+	FVector GetSeatedKingLocation(const FQuat& Facing, const FQuat& Tilt) const;
+	FQuat GetSeatFacing() const;
+	void UpdateThrow(float Progress);
 	void RefreshAim();
 	void BeginBoarding(double Now, bool bAssisted);
 	void BeginAim(double Now);
@@ -264,6 +272,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AStaticMeshActor> Arm;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AStaticMeshActor> FinalSeat;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AStaticMeshActor>> ControlVisuals;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AStaticMeshActor>> CeremonyProps;
@@ -290,7 +304,13 @@ private:
 	FVector Pivot = FVector::ZeroVector;
 	FVector Seat = FVector::ZeroVector;
 	FVector BoardFrom = FVector::ZeroVector;
+	FVector FlightStart = FVector::ZeroVector;
 	FVector FlightEnd = FVector::ZeroVector;
+	FQuat BoardFacing = FQuat::Identity;
+	FQuat FlightReleaseTilt = FQuat::Identity;
+	FQuat FlightFacing = FQuat::Identity;
+	FQuat FlightHeading = FQuat::Identity;
+	FQuat CatapultYaw = FQuat::Identity;
 	FQuat FlightVisualRest = FQuat::Identity;
 	double CatapultBurstAt = -1.0;
 	bool bLandingBurst = false;

@@ -54,6 +54,27 @@ void UScapegoatKingAnimation::NativeUpdateAnimation(float DeltaSeconds)
 	}
 }
 
+void UScapegoatKingAnimation::HoldCatapultPose()
+{
+	Present(EScapegoatKingAction::CatapultLaunch);
+	if (ActiveAction == EScapegoatKingAction::CatapultLaunch && ActiveMontage)
+	{
+		Montage_SetPlayRate(ActiveMontage, 0.f);
+	}
+}
+
+void UScapegoatKingAnimation::ReleaseCatapultPose(float Duration)
+{
+	if (ActiveAction == EScapegoatKingAction::CatapultLaunch && ActiveMontage && Montage_IsActive(ActiveMontage))
+	{
+		Montage_SetPlayRate(ActiveMontage, ActiveMontage->GetPlayLength() / Duration);
+	}
+	else
+	{
+		Present(EScapegoatKingAction::CatapultLaunch, Duration);
+	}
+}
+
 void UScapegoatKingAnimation::Present(EScapegoatKingAction Action, float Duration)
 {
 	const bool bGesture = Action <= EScapegoatKingAction::Angry;

@@ -66,7 +66,7 @@ void AScapegoatFullGame::UpdateFinaleView()
 	}
 
 	const float Progress = bFlight ? GetFlightProgress() : 1.f;
-	const FVector Forward = (FlightEnd - Seat).GetSafeNormal2D();
+	const FVector Forward = (FlightEnd - FlightStart).GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	const float Dolly = FMath::SmoothStep(.07f, .8f, Progress);
 	const FVector Subject = GetFlightPosition(Progress);
