@@ -125,6 +125,7 @@ private:
 	FTransform RoyalMeshRest = FTransform::Identity;
 	FTransform RoyalRideMeshFrom = FTransform::Identity;
 	double RoyalRecoveryFloorOffset = 0.;
+	double RoyalRecoveryProneGap = 0.;
 	FVector RoyalStandingAnchor = FVector::ZeroVector;
 	FVector RoyalRagdollOrigin = FVector::ZeroVector;
 	FVector RoyalRagdollDirection = FVector::ForwardVector;

@@ -130,6 +130,24 @@ void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, flo
 		}
 	}
 
+	if (bPreview && bWorldEffect && Source.Z > 0.f)
+	{
+		// The world effect supplies the trail. Keep a readable direction cue during the two reactions.
+		const float Travel = FMath::Clamp(Progress * 5.f, 0.f, 1.f);
+		if (Travel > .03f && Travel < 1.f)
+		{
+			const FVector2D Direction = (End - Start).GetSafeNormal();
+			const FVector2D Across(-Direction.Y, Direction.X);
+			const FVector2D Tip = FMath::Lerp(Start, End, Travel);
+			for (double SideSign : { -1., 1. })
+			{
+				const FVector2D Tail = Tip + (Across * (SideSign * 9.) - Direction * 16.) * Scale;
+				DrawLine(Tail.X, Tail.Y, Tip.X, Tip.Y, Color, 6.f * Scale);
+				DrawLine(Tail.X, Tail.Y, Tip.X, Tip.Y, Core, 2.5f * Scale);
+			}
+		}
+	}
+
 	const auto Badge = [&](const FVector2D& At, const FString& Label, float Opacity)
 	{
 		UFont* Font = GEngine->GetMediumFont();
@@ -144,9 +162,16 @@ void AScapegoatHUD::DrawBondTransfer(const AActor& King, const AActor& Goat, flo
 			X - 7.f * Scale, Y - 3.f * Scale, Width + 14.f * Scale, Height + 6.f * Scale);
 		DrawText(Label, Core.CopyWithNewOpacity(Fade * Opacity), X, Y, Font, 0.94f * Scale);
 	};
+	if (bPreview)
+	{
+		const double KingSide = Start.X > End.X ? 1. : -1.;
+		Badge(Start + FVector2D(KingSide * 116., 12.) * Scale, TEXT("KING"), 1.f);
+		Badge(End + FVector2D(-KingSide * 110., 0.) * Scale, TEXT("GOAT"), 1.f);
+		return;
+	}
 	Badge(bCrowded ? Start + FVector2D(Side * 55.0, -61.0) * Scale : Start, TEXT("KING"), 1.f);
 	Badge(End + FVector2D(0.f, (31.f - Progress * 25.f) * Scale),
-		bPreview ? TEXT("GOAT") : FString::Printf(TEXT("GOAT  -%.0f HP"), Damage), 1.f);
+		FString::Printf(TEXT("GOAT  -%.0f HP"), Damage), 1.f);
 }
 
 void AScapegoatHUD::DrawStoryFrame(const AScapegoatFullGame& Festival, const AActor& Goat, float S)
@@ -183,9 +208,9 @@ void AScapegoatHUD::DrawStoryFrame(const AScapegoatFullGame& Festival, const AAc
 		const bool bBond = Festival.HasOpeningBondTransferred();
 		const TCHAR* Speaker = bObjective ? TEXT("YOUR OBJECTIVE") : bBond ? TEXT("THE BOND") : TEXT("THE KING");
 		const TCHAR* Line = bObjective ? TEXT("Sabotage the festival and survive.")
-			: bBond ? TEXT("The king's wounds pass to you, the goat.") : TEXT("Behold! I am immortal!");
-		Caption(Speaker, Footer + 12.f * S, 1.10f, Gold);
-		Caption(Line, Footer + 34.f * S, 1.94f, Ivory);
+			: bBond ? TEXT("When the king is hurt, you take the damage.") : TEXT("Behold! I am immortal!");
+		Caption(Speaker, Footer + 12.f * S, 1.14f, Gold);
+		Caption(Line, Footer + 34.f * S, 2.08f, Ivory);
 		DrawRect(Rule, W * .5f - 121.f * S, H - 37.f * S, 242.f * S, S);
 		Caption(TEXT("ESC  Skip       R  Restart"), H - 29.f * S, 1.02f, Quiet);
 	}

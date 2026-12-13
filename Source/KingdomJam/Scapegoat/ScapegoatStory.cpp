@@ -90,7 +90,7 @@ bool AScapegoatFullGame::StageStoryScene()
 	UCameraComponent& Camera = *StoryCamera->GetCameraComponent();
 	Camera.bConstrainAspectRatio = false;
 	Camera.PostProcessSettings.bOverride_MotionBlurAmount = true;
-	Camera.PostProcessSettings.MotionBlurAmount = PrototypeMotionBlur;
+	Camera.PostProcessSettings.MotionBlurAmount = bOpening ? 0.f : PrototypeMotionBlur;
 	Player->SetViewTarget(StoryCamera);
 	return true;
 }
@@ -127,19 +127,14 @@ void AScapegoatFullGame::TickOpening(double Elapsed)
 		SkipOpening();
 		return;
 	}
-	if (Elapsed < OpeningImpactAt)
-	{
-		const float Push = FMath::SmoothStep(0.0, OpeningImpactAt, Elapsed);
-		SetStoryShot(18.f, 315.f - 24.f * Push, 141.f, 39.f, 103.f, 57.f);
-	}
-	else if (Elapsed < 6.7)
-	{
-		SetStoryShot(-18.f, 374.f, 138.f, 0.f, 92.f, 59.f);
-	}
-	else
-	{
-		SetStoryShot(-37.f, 384.f, 147.f, 4.f, 92.f, 61.f);
-	}
+	// Bring both characters into the shot before the bond plays, without cutting on the reactions.
+	const float Push = FMath::SmoothStep(0.0, OpeningImpactAt, Elapsed);
+	const float Reveal = FMath::SmoothStep(2.35, OpeningImpactAt, Elapsed);
+	const float Settle = FMath::SmoothStep(6.7, 7.25, Elapsed);
+	SetStoryShot(FMath::Lerp(FMath::Lerp(6.f, -18.f, Reveal), -37.f, Settle),
+		FMath::Lerp(FMath::Lerp(363.f - 16.f * Push, 401.f, Reveal), 410.f, Settle),
+		FMath::Lerp(140.f, 147.f, Settle), FMath::Lerp(FMath::Lerp(18.f, 0.f, Reveal), 4.f, Settle),
+		FMath::Lerp(FMath::Lerp(92.f, 88.f, Reveal), 92.f, Settle), FMath::Lerp(59.f, 61.f, Settle));
 	if (!bOpeningImpact && Elapsed >= OpeningImpactAt)
 	{
 		bOpeningImpact = true;

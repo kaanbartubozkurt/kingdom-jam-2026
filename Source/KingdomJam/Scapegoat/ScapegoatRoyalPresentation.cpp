@@ -344,7 +344,8 @@ float ScapegoatRagdoll::GetGroundingWeight(const UAnimInstance& Animation, const
 	return (1.f - FMath::SmoothStep(.70f, .96f, Progress)) * (1.f - SnapshotWeight);
 }
 
-void ScapegoatRagdoll::GroundGetUpPose(ACharacter& Character, const FTransform& MeshRest, float Weight, double& PreviousOffset)
+void ScapegoatRagdoll::GroundGetUpPose(ACharacter& Character, const FTransform& MeshRest, float Weight, double& PreviousOffset,
+	double FloorTolerance)
 {
 	USkeletalMeshComponent& Visual = *Character.GetMesh();
 	const FFindFloorResult& Floor = Character.GetCharacterMovement()->CurrentFloor;
@@ -355,7 +356,7 @@ void ScapegoatRagdoll::GroundGetUpPose(ACharacter& Character, const FTransform& 
 		const double Gap = (FVector::DotProduct(Normal, Floor.HitResult.ImpactPoint) - GetLowestMeshPoint(Visual, Normal)) / Normal.Z;
 		// Compare with the floor from the uncorrected mesh position. Ease the correction in from the snapshot.
 		const double Correction = FMath::Clamp(Gap + PreviousOffset + .5, -24., 42.);
-		Lift = FMath::Max(Weight * Correction, Correction - 1.);
+		Lift = FMath::Max(Weight * Correction, Correction - FloorTolerance);
 	}
 	if (!FMath::IsNearlyEqual(Lift, PreviousOffset, .02))
 	{
@@ -453,8 +454,14 @@ void AScapegoatKing::GroundRecoveryPose()
 	if (!IsRoyalRagdoll() && !bOnScriptedRide)
 	{
 		const UScapegoatKingAnimation* Animation = Cast<UScapegoatKingAnimation>(GetMesh()->GetAnimInstance());
+		const float SnapshotWeight = Animation ? Animation->RecoveryPoseWeight : 0.f;
+		if (SnapshotWeight <= 0.f)
+		{
+			RoyalRecoveryProneGap = 0.;
+		}
+		const double ProneGap = RoyalRecoveryProneGap * SnapshotWeight;
 		ScapegoatRagdoll::GroundGetUpPose(*this, RoyalMeshRest, Animation ? Animation->GetGroundingWeight() : 0.f,
-			RoyalRecoveryFloorOffset);
+			RoyalRecoveryFloorOffset, 1. + ProneGap);
 	}
 }
 
@@ -491,8 +498,15 @@ bool AScapegoatKing::FinishRoyalRagdoll(bool bPlayGetUp, bool bAllowFallback)
 		}
 		return false;
 	}
+	RoyalRecoveryProneGap = 0.;
 	if (bPlayGetUp && Animation)
 	{
+		if (bRoyalComedyRagdoll)
+		{
+			// The settled robe can already be below the floor. Remove only that overlap as the snapshot fades.
+			const double FloorZ = FMath::Min(Spot.Z, RoyalStandingAnchor.Z) - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.;
+			RoyalRecoveryProneGap = FMath::Clamp(FloorZ - ScapegoatRagdoll::GetLowestMeshPoint(Visual), 0., 30.);
+		}
 		const FTransform MeshWorld = RoyalMeshRest * FTransform(Yaw, Spot);
 		Animation->BeginRecovery(Action, bRoyalComedyRagdoll, &MeshWorld);
 	}
