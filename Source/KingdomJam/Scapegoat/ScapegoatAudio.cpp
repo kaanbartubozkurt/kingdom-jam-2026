@@ -14,6 +14,17 @@ namespace
 {
 	constexpr float MusicDialogueGain = .72f;
 
+	USoundBase* TakeNextVariant(const TArray<TObjectPtr<USoundBase>>& Variants, int32& Next)
+	{
+		if (Variants.IsEmpty())
+		{
+			return nullptr;
+		}
+		USoundBase* Wave = Variants[Next];
+		Next = (Next + 1) % Variants.Num();
+		return Wave;
+	}
+
 	int32 VoicePriority(EScapegoatCue Cue)
 	{
 		switch (Cue)
@@ -68,8 +79,6 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::KingImpact, TEXT("SFX_King_Impact"));
 	AddCue(EScapegoatCue::PropCrash, TEXT("SFX_Barrel_Crash"));
 	AddCue(EScapegoatCue::BondTransfer, TEXT("SFX_Bond_Transfer"));
-	AddCue(EScapegoatCue::GoatPain, TEXT("SFX_Goat_Pain"));
-	AddCue(EScapegoatCue::GoatBleat, TEXT("SFX_Goat_Bleat"));
 	AddCue(EScapegoatCue::Crowd, TEXT("SFX_Crowd_Laugh"));
 	AddCue(EScapegoatCue::Intro, TEXT("VO_King_Intro"));
 	AddCue(EScapegoatCue::Guards, TEXT("VO_King_Guards"));
@@ -89,7 +98,6 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::CatapultCrank, TEXT("SFX_Catapult_Crank"));
 	AddCue(EScapegoatCue::HayLanding, TEXT("SFX_Hay_Landing"));
 	AddCue(EScapegoatCue::KingFall, TEXT("SFX_King_Fall"));
-	AddCue(EScapegoatCue::GoatAngry, TEXT("SFX_Goat_Angry"));
 	AddCue(EScapegoatCue::ArmorImpact, TEXT("SFX_Armor_Impact"));
 	AddCue(EScapegoatCue::ArmorFall, TEXT("SFX_Armor_Fall"));
 	AddCue(EScapegoatCue::SpearClatter, TEXT("SFX_Spear_Clatter"));
@@ -102,6 +110,31 @@ UScapegoatAudio::UScapegoatAudio()
 	AddCue(EScapegoatCue::MenuMusic, TEXT("MUS_Royal_Festival"));
 	AddCue(EScapegoatCue::CeremonyMusic, TEXT("MUS_Royal_Ceremony"));
 	AddCue(EScapegoatCue::ChaosMusic, TEXT("MUS_Courtyard_Chaos"));
+
+	const auto LoadSignature = [](const TCHAR* Name)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Scapegoat/Audio/Signature/%s.%s"), Name, Name);
+		return ConstructorHelpers::FObjectFinderOptional<USoundWave>(*Path).Get();
+	};
+	USoundWave* GoatSignature = LoadSignature(TEXT("SFX_GoatSignature"));
+	Cues.Add(EScapegoatCue::GoatBleat, GoatSignature);
+	Cues.Add(EScapegoatCue::GoatAngry, GoatSignature);
+	Cues.Add(EScapegoatCue::GoatPain, GoatSignature);
+
+	const auto AddRecording = [](TArray<TObjectPtr<USoundBase>>& Variants, USoundBase* Wave)
+	{
+		if (Wave)
+		{
+			Variants.Add(Wave);
+		}
+	};
+	AddRecording(RoyalPuffVariants, LoadSignature(TEXT("SFX_RoyalFart_01")));
+	AddRecording(RoyalPuffVariants, LoadSignature(TEXT("SFX_RoyalFart_02")));
+	AddRecording(GuardSurpriseVariants, Cues.FindRef(EScapegoatCue::GuardSurprise));
+	AddRecording(GuardSurpriseVariants, LoadSignature(TEXT("SFX_Guard_Impact_01")));
+	AddRecording(GuardSurpriseVariants, LoadSignature(TEXT("SFX_Guard_Impact_02")));
+	AddRecording(CatchAnticipationVariants, LoadSignature(TEXT("SFX_Catcher_Windup_01")));
+	AddRecording(CatchAnticipationVariants, LoadSignature(TEXT("SFX_Catcher_Windup_02")));
 }
 
 void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
@@ -115,28 +148,52 @@ void UScapegoatAudio::PlayEffect(EScapegoatCue Cue, float Gain, float Pitch)
 #if WITH_DEV_AUTOMATION_TESTS
 	++EffectCounts.FindOrAdd(Cue);
 #endif
-	UAudioComponent* Player = PlaySound(*Wave, EffectsVolume * Gain, Pitch);
+	const bool bGoatVoice = Cue == EScapegoatCue::GoatBleat || Cue == EScapegoatCue::GoatPain;
+	UAudioComponent* Player = bGoatVoice ? PlayGoatVoice(*Wave, EffectsVolume * Gain, Pitch)
+		: PlaySound(*Wave, EffectsVolume * Gain, Pitch);
 	UE_LOG(LogKingdomJam, Verbose, TEXT("SG05 AUDIO SFX %s submitted=%d"), *Wave->GetName(), Player != nullptr);
+}
+
+UAudioComponent* UScapegoatAudio::PlayGoatVoice(USoundBase& Wave, float Volume, float Pitch)
+{
+	if (UAudioComponent* Previous = GoatVoicePlayer.Get())
+	{
+		Previous->Stop();
+	}
+	UAudioComponent* Player = PlaySound(Wave, Volume, FMath::Clamp(Pitch, .96f, 1.04f));
+	GoatVoicePlayer = Player;
+	return Player;
+}
+
+bool UScapegoatAudio::HasDialoguePriority(double Now) const
+{
+	return ActiveVoice != EScapegoatCue::None
+		|| (PendingVoice != EScapegoatCue::None && PendingEarliestAt <= Now + .22);
 }
 
 bool UScapegoatAudio::PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Location, float Gain, float Pitch)
 {
+	const bool bSurprise = Cue == EScapegoatCue::GuardSurprise;
 	USoundBase* Wave = Cues.FindRef(Cue);
-	if (!bFestivalAudio || bStopped || !Wave || Cue < EScapegoatCue::ArmorImpact || Cue >= EScapegoatCue::FestivalAmbience
+	if (!bFestivalAudio || bStopped || (bSurprise ? GuardSurpriseVariants.IsEmpty() : !Wave)
+		|| Cue < EScapegoatCue::ArmorImpact || Cue >= EScapegoatCue::FestivalAmbience
 		|| UGameplayStatics::IsGamePaused(this))
 	{
 		return false;
 	}
 
 	const double Now = GetWorld()->GetTimeSeconds();
-	const bool bVocal = Cue == EScapegoatCue::KingGrunt || Cue == EScapegoatCue::GuardSurprise;
-	const bool bDialogue = ActiveVoice != EScapegoatCue::None
-		|| (PendingVoice != EScapegoatCue::None && PendingEarliestAt <= Now + .22);
+	const bool bVocal = Cue == EScapegoatCue::KingGrunt || bSurprise;
+	const bool bDialogue = HasDialoguePriority(Now);
 	if (Now < NextPhysicalEffectAt.FindRef(Cue) || (bVocal && (bDialogue || Now < NextPhysicalVoiceAt)))
 	{
 		return false;
 	}
 
+	if (bSurprise)
+	{
+		Wave = TakeNextVariant(GuardSurpriseVariants, NextGuardSurpriseVariant);
+	}
 	// Contact classes have independent gates. Leave room for an armour fall and the spear in the same beat.
 	const float Duration = Wave->GetDuration() / Pitch;
 	NextPhysicalEffectAt.FindOrAdd(Cue) = Now + (Cue == EScapegoatCue::ArmorImpact ? .20f : Duration * .78f);
@@ -181,6 +238,21 @@ void UScapegoatAudio::PlayRoyalPuff(const FVector& Location)
 	{
 		return;
 	}
+#if WITH_DEV_AUTOMATION_TESTS
+	++EffectCounts.FindOrAdd(EScapegoatCue::RoyalPuff);
+#endif
+	const float Volume = .52f * EffectsVolume * (ActiveVoice == EScapegoatCue::None ? 1.f : .65f);
+	if (USoundBase* Recording = TakeNextVariant(RoyalPuffVariants, NextRoyalPuffVariant))
+	{
+		UAudioComponent* Player = PlaySound(*Recording, Volume, 1.f, &Location);
+#if WITH_DEV_AUTOMATION_TESTS
+		RecordedPuffPlayer = Player;
+#endif
+		UE_LOG(LogKingdomJam, Verbose, TEXT("Royal Fart recording %s submitted=%d duration=%.2f at %s"),
+			*Recording->GetName(), Player != nullptr, Recording->GetDuration(), *Location.ToCompactString());
+		return;
+	}
+
 	constexpr int32 SampleRate = 24000;
 	constexpr float Duration = .38f;
 	constexpr int32 SampleCount = static_cast<int32>(Duration * SampleRate);
@@ -205,30 +277,63 @@ void UScapegoatAudio::PlayRoyalPuff(const FVector& Location)
 	Wave->Duration = Duration;
 	Wave->bLooping = false;
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16));
-	const float Duck = ActiveVoice == EScapegoatCue::None ? 1.f : .65f;
-	RoyalPuffPlayer = PlaySound(*Wave, .52f * EffectsVolume * Duck, 1.f, &Location);
-	RoyalPuffEndsAt = GetWorld()->GetTimeSeconds() + Duration + .06;
-#if WITH_DEV_AUTOMATION_TESTS
-	++EffectCounts.FindOrAdd(EScapegoatCue::RoyalPuff);
-#endif
-	UE_LOG(LogKingdomJam, Verbose, TEXT("SG35 procedural puff submitted=%d"), RoyalPuffPlayer.IsValid());
+	ProceduralPuffPlayer = PlaySound(*Wave, Volume, 1.f, &Location);
+	ProceduralPuffEndsAt = GetWorld()->GetTimeSeconds() + Duration + .06;
+	UE_LOG(LogKingdomJam, Verbose, TEXT("Royal Fart procedural fallback submitted=%d"), ProceduralPuffPlayer.IsValid());
 }
 
-UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location, float FadeIn)
+void UScapegoatAudio::PlayCatchAnticipation(USceneComponent& Source)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bRoyalWarning = ActiveVoice == EScapegoatCue::Guards
+		|| (PendingVoice == EScapegoatCue::Guards && PendingEarliestAt <= Now + .22);
+	if (bStopped || CatchAnticipationPlayer.IsValid() || bRoyalWarning)
+	{
+		return;
+	}
+	if (USoundBase* Recording = TakeNextVariant(CatchAnticipationVariants, NextCatchAnticipationVariant))
+	{
+		const float Duck = HasDialoguePriority(Now) ? FestivalDialogueGain : 1.f;
+		CatchAnticipationPlayer = PlaySound(*Recording, .58f * EffectsVolume * Duck, 1.f, nullptr, 0.f, &Source);
+		UE_LOG(LogKingdomJam, Verbose, TEXT("Catcher windup recording %s submitted=%d duration=%.2f"),
+			*Recording->GetName(), CatchAnticipationPlayer.IsValid(), Recording->GetDuration());
+	}
+}
+
+void UScapegoatAudio::StopCatchAnticipation()
+{
+	if (UAudioComponent* Player = CatchAnticipationPlayer.Get())
+	{
+		Player->FadeOut(.04f, 0.f);
+		UE_LOG(LogKingdomJam, Verbose, TEXT("Catcher windup audio fading out"));
+	}
+	CatchAnticipationPlayer.Reset();
+}
+
+UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location,
+	float FadeIn, USceneComponent* AttachTo)
 {
 	Effects.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& Effect) { return !Effect.IsValid(); });
 	UAudioComponent* Player = nullptr;
 	if (Volume > 0.f)
 	{
-		Player = Location
-			? UGameplayStatics::SpawnSoundAtLocation(GetOwner(), &Wave, *Location, FRotator::ZeroRotator,
-				Volume, Pitch, 0.f, PhysicalAttenuation)
-			: UGameplayStatics::CreateSound2D(GetOwner(), &Wave, Volume, Pitch);
+		if (AttachTo)
+		{
+			Player = UGameplayStatics::SpawnSoundAttached(&Wave, AttachTo, NAME_None, FVector(0, 0, 46),
+				EAttachLocation::KeepRelativeOffset, true, Volume, Pitch, 0.f, PhysicalAttenuation);
+		}
+		else
+		{
+			Player = Location
+				? UGameplayStatics::SpawnSoundAtLocation(GetOwner(), &Wave, *Location, FRotator::ZeroRotator,
+					Volume, Pitch, 0.f, PhysicalAttenuation)
+				: UGameplayStatics::CreateSound2D(GetOwner(), &Wave, Volume, Pitch);
+		}
 		if (Player)
 		{
 			Player->bStopWhenOwnerDestroyed = true;
 			Effects.Add(Player);
-			if (!Location)
+			if (!Location && !AttachTo)
 			{
 				// CreateSound2D defaults to UI playback, which bypasses world pause.
 				Player->bIsUISound = false;
@@ -399,8 +504,8 @@ bool UScapegoatAudio::PlayFestivalEffect(EScapegoatCue Cue, float Gain, USoundBa
 			bReplaced = true;
 		}
 	}
-	UAudioComponent* Player = PlaySound(*Wave, Volume * Duck, 1.f);
-	// Angry bleats share the existing goat bleat gate rather than interrupt a bell or mechanical cue.
+	UAudioComponent* Player = bAngry ? PlayGoatVoice(*Wave, Volume * Duck, .97f) : PlaySound(*Wave, Volume * Duck, 1.f);
+	// Angry bleats share the existing goat bleat gate and leave festival accents on their own channel.
 	if (!bAngry)
 	{
 		Channel = { Player, Cue, Now + Wave->GetDuration(), Volume };
@@ -478,7 +583,7 @@ bool UScapegoatAudio::TryBleat(float Gain, bool bContextual)
 	{
 		return true;
 	}
-	PlayEffect(EScapegoatCue::GoatBleat, Gain);
+	PlayEffect(EScapegoatCue::GoatBleat, Gain, bContextual ? .99f : 1.02f);
 	return true;
 }
 
@@ -526,6 +631,7 @@ void UScapegoatAudio::StartVoice(EScapegoatCue Cue, double Now)
 {
 	USoundBase* Wave = Cues.FindRef(Cue);
 	const EScapegoatCue PreviousVoice = ActiveVoice;
+	StopCatchAnticipation();
 	if (UAudioComponent* Reaction = PhysicalVoice.Get())
 	{
 		Reaction->FadeOut(.06f, 0.f);
@@ -568,10 +674,10 @@ void UScapegoatAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (RoyalPuffPlayer.IsValid() && Now >= RoyalPuffEndsAt)
+	if (ProceduralPuffPlayer.IsValid() && Now >= ProceduralPuffEndsAt)
 	{
-		RoyalPuffPlayer->Stop();
-		RoyalPuffPlayer.Reset();
+		ProceduralPuffPlayer->Stop();
+		ProceduralPuffPlayer.Reset();
 	}
 	if (Now >= VoiceEndsAt)
 	{
@@ -685,7 +791,9 @@ void UScapegoatAudio::StopRound()
 	Music = {};
 	OutgoingMusic = {};
 	PhysicalVoice.Reset();
-	RoyalPuffPlayer.Reset();
+	GoatVoicePlayer.Reset();
+	CatchAnticipationPlayer.Reset();
+	ProceduralPuffPlayer.Reset();
 	NextPhysicalEffectAt.Reset();
 	if (VoicePlayer)
 	{

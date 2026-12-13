@@ -148,7 +148,7 @@ void AScapegoatFullGame::TickOpening(double Elapsed)
 		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Damage);
 		RoundAudio->PlayEffect(EScapegoatCue::KingImpact, .7f);
 		RoundAudio->PlayEffect(EScapegoatCue::BondTransfer, .8f);
-		RoundAudio->PlayEffect(EScapegoatCue::GoatPain, .65f);
+		RoundAudio->PlayEffect(EScapegoatCue::GoatPain, .52f, .98f);
 	}
 	if (!bOpeningBoast && Elapsed >= 5.2)
 	{

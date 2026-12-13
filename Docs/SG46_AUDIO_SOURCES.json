@@ -1,0 +1,147 @@
+{
+  "approval": {
+    "SelectedCandidate": "SFX_GoatSignature_01",
+    "SHA256": "E5328FACE7FCC03E4541703FFA6C9A01CBD1FCCE55368BE41B4F12E7AA7A5455"
+  },
+  "legacy_asset_referencers": {
+    "/Game/Scapegoat/Audio/SFX_Goat_Bleat": [],
+    "/Game/Scapegoat/Audio/SFX_Goat_Pain": [],
+    "/Game/Scapegoat/Audio/Festival/SFX_Goat_Angry": []
+  },
+  "king_intro_duration": 3.059999942779541,
+  "sounds": [
+    {
+      "source": "GoatSignature/SFX_GoatSignature_Approved.wav",
+      "object_path": "/Game/Scapegoat/Audio/Signature/SFX_GoatSignature.SFX_GoatSignature",
+      "source_sha256": "E5328FACE7FCC03E4541703FFA6C9A01CBD1FCCE55368BE41B4F12E7AA7A5455",
+      "import_sha256": "E5328FACE7FCC03E4541703FFA6C9A01CBD1FCCE55368BE41B4F12E7AA7A5455",
+      "original_frames": 57600,
+      "trimmed_frames": 0,
+      "duration": 1.2,
+      "trim_prefix_peak_pcm16": 0,
+      "provenance": {
+        "Asset": "SFX_GoatSignature_01",
+        "Provider": "ElevenLabs",
+        "Model": "eleven_text_to_sound_v3",
+        "Prompt": "One distinctive bleat from a young adult male goat. Medium-pitched, slightly nasal and raspy, cheeky, impatient and defiant. A punchy MEEEH with a funny natural vocal wobble. Realistic goat vocal texture with subtle cartoon exaggeration. Neither baby nor elderly. One isolated vocalization, immediate onset. No speech, music or background sounds.",
+        "RequestedDuration": "1,2",
+        "ActualDuration": "1.200000",
+        "SHA256": "E5328FACE7FCC03E4541703FFA6C9A01CBD1FCCE55368BE41B4F12E7AA7A5455"
+      }
+    },
+    {
+      "source": "FinalSFX/Mastered/SFX_RoyalFart_01.wav",
+      "object_path": "/Game/Scapegoat/Audio/Signature/SFX_RoyalFart_01.SFX_RoyalFart_01",
+      "source_sha256": "A3D328FEBF5A365E83A3EE4979789A0B713037821E29EE7BDC10A6FAEA7FA0B4",
+      "import_sha256": "A3D328FEBF5A365E83A3EE4979789A0B713037821E29EE7BDC10A6FAEA7FA0B4",
+      "original_frames": 51840,
+      "trimmed_frames": 0,
+      "duration": 1.08,
+      "trim_prefix_peak_pcm16": 0,
+      "provenance": {
+        "Asset": "SFX_RoyalFart_01",
+        "Model": "eleven_text_to_sound_v3",
+        "Prompt": "A single exaggerated cartoon fart, deep rubbery raspberry, funny short explosive burst followed by a tiny airy tail. Dry isolated comedy game sound. No music, speech or ambience.",
+        "RequestedDuration": "1,1",
+        "ActualDuration": "1.080000",
+        "SHA256": "A3D328FEBF5A365E83A3EE4979789A0B713037821E29EE7BDC10A6FAEA7FA0B4",
+        "Provider": "ElevenLabs"
+      }
+    },
+    {
+      "source": "FinalSFX/Mastered/SFX_RoyalFart_02.wav",
+      "object_path": "/Game/Scapegoat/Audio/Signature/SFX_RoyalFart_02.SFX_RoyalFart_02",
+      "source_sha256": "7B6D950C29744154B8F98BCC31ACBEEDC3161B8E2A92BEF5264BBB3D1148D627",
+      "import_sha256": "7B6D950C29744154B8F98BCC31ACBEEDC3161B8E2A92BEF5264BBB3D1148D627",
+      "original_frames": 51840,
+      "trimmed_frames": 0,
+      "duration": 1.08,
+      "trim_prefix_peak_pcm16": 0,
+      "provenance": {
+        "Asset": "SFX_RoyalFart_02",
+        "Model": "eleven_text_to_sound_v3",
+        "Prompt": "A ridiculous short cartoon fart with a bubbly wobbling pitch and a sudden punchy beginning. Playful physical comedy, clean isolated sound, no music or background.",
+        "RequestedDuration": "1,1",
+        "ActualDuration": "1.080000",
+        "SHA256": "7B6D950C29744154B8F98BCC31ACBEEDC3161B8E2A92BEF5264BBB3D1148D627",
+        "Provider": "ElevenLabs"
+      }
+    },
+    {
+      "source": "FinalSFX/Mastered/SFX_Guard_Impact_01.wav",
+      "object_path": "/Game/Scapegoat/Audio/Signature/SFX_Guard_Impact_01.SFX_Guard_Impact_01",
+      "source_sha256": "EA07FA628E39E1DA8736F07321492677517EA21AE7D8BB1C8539E423290453A9",
+      "import_sha256": "EA07FA628E39E1DA8736F07321492677517EA21AE7D8BB1C8539E423290453A9",
+      "original_frames": 38400,
+      "trimmed_frames": 0,
+      "duration": 0.8,
+      "trim_prefix_peak_pcm16": 0,
+      "provenance": {
+        "Asset": "SFX_Guard_Impact_01",
+        "Model": "eleven_text_to_sound_v3",
+        "Prompt": "A surprised burly medieval knight making a short comedic male oof grunt after being knocked over. Expressive cartoon game vocal reaction. No words, no music, no impact sound.",
+        "RequestedDuration": "0,8",
+        "ActualDuration": "0.800000",
+        "SHA256": "EA07FA628E39E1DA8736F07321492677517EA21AE7D8BB1C8539E423290453A9",
+        "Provider": "ElevenLabs"
+      }
+    },
+    {
+      "source": "FinalSFX/Mastered/SFX_Guard_Impact_02.wav",
+      "object_path": "/Game/Scapegoat/Audio/Signature/SFX_Guard_Impact_02.SFX_Guard_Impact_02",
+      "source_sha256": "F1FED44DBA65B2B41FDF10D771CE8C5B410715E4260A9E3108E38C611E490D18",
+      "import_sha256": "F1FED44DBA65B2B41FDF10D771CE8C5B410715E4260A9E3108E38C611E490D18",
+      "original_frames": 38400,
+      "trimmed_frames": 0,
+      "duration": 0.8,
+      "trim_prefix_peak_pcm16": 0,
+      "provenance": {
+        "Asset": "SFX_Guard_Impact_02",
+        "Model": "eleven_text_to_sound_v3",
+        "Prompt": "A short startled male knight yelp turning into a clumsy grunt, funny exaggerated physical comedy reaction. Isolated dry voice, no intelligible words.",
+        "RequestedDuration": "0,8",
+        "ActualDuration": "0.800000",
+        "SHA256": "F1FED44DBA65B2B41FDF10D771CE8C5B410715E4260A9E3108E38C611E490D18",
+        "Provider": "ElevenLabs"
+      }
+    },
+    {
+      "source": "FinalSFX/Mastered/SFX_Catcher_Windup_01.wav",
+      "object_path": "/Game/Scapegoat/Audio/Signature/SFX_Catcher_Windup_01.SFX_Catcher_Windup_01",
+      "source_sha256": "B7261E9A0DBC1A352A562D3A64F751FEE517EA1D22C1158A5BEE23B31910AD4B",
+      "import_sha256": "EE36F1741F37BED614D3E0E40D539110B89289503F4C7651E8E0188637E2410F",
+      "original_frames": 30720,
+      "trimmed_frames": 4320,
+      "duration": 0.55,
+      "trim_prefix_peak_pcm16": 25,
+      "provenance": {
+        "Asset": "SFX_Catcher_Windup_01",
+        "Model": "eleven_text_to_sound_v3",
+        "Prompt": "Short determined male medieval guard exertion grunt before attempting to grab a mischievous goat. Cartoon character acting, immediate onset, no words, no weapon or music.",
+        "RequestedDuration": "0,65",
+        "ActualDuration": "0.640000",
+        "SHA256": "B7261E9A0DBC1A352A562D3A64F751FEE517EA1D22C1158A5BEE23B31910AD4B",
+        "Provider": "ElevenLabs"
+      }
+    },
+    {
+      "source": "FinalSFX/Mastered/SFX_Catcher_Windup_02.wav",
+      "object_path": "/Game/Scapegoat/Audio/Signature/SFX_Catcher_Windup_02.SFX_Catcher_Windup_02",
+      "source_sha256": "9C800DC572B006AF2410EF6CF2DA0586A0CC5BEB735F4FDFD866090EBAAFEAE1",
+      "import_sha256": "87D8D54B7686BFF393939F13889401D3E9D7B6750E35E19CC762C4BC83A6E19E",
+      "original_frames": 30720,
+      "trimmed_frames": 960,
+      "duration": 0.62,
+      "trim_prefix_peak_pcm16": 8,
+      "provenance": {
+        "Asset": "SFX_Catcher_Windup_02",
+        "Model": "eleven_text_to_sound_v3",
+        "Prompt": "A brief gruff male guard vocal huff of determination, slightly ridiculous and theatrical, a clear short attack anticipation sound. No intelligible speech, dry isolated vocal.",
+        "RequestedDuration": "0,65",
+        "ActualDuration": "0.640000",
+        "SHA256": "9C800DC572B006AF2410EF6CF2DA0586A0CC5BEB735F4FDFD866090EBAAFEAE1",
+        "Provider": "ElevenLabs"
+      }
+    }
+  ]
+}
