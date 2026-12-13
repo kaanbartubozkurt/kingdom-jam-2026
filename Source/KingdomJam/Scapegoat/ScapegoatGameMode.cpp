@@ -926,6 +926,10 @@ float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float
 
 void AScapegoatGameMode::FinishRound(EScapegoatRound Result)
 {
+	if (RoundState != EScapegoatRound::Playing)
+	{
+		return;
+	}
 	FinalTimeRemaining = GetTimeRemaining();
 	RoundState = Result;
 	if (IsValid(Goat))

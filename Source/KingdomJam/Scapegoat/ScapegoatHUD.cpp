@@ -427,14 +427,15 @@ void AScapegoatHUD::DrawFestivalStatus(const AScapegoatFullGame& Festival, float
 
 	const float Right = Canvas->ClipX - X - PanelWidth * S;
 	const int32 Day = Festival.GetFestivalDay();
-	const int32 Seconds = FMath::CeilToInt(Festival.GetTimeRemaining());
+	const float Celebration = Festival.GetCelebrationRemaining();
+	const int32 Seconds = FMath::CeilToInt(Celebration > 0.f ? Celebration : Festival.GetTimeRemaining());
 	const FString Timer = FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60);
 	float TimerWidth = 0.f, TextHeight = 0.f;
 	GetTextSize(Timer, TimerWidth, TextHeight, Font, 1.67f * S);
 	DrawPanel(Right, Gold);
 	DrawText(Festival.GetFestivalActLabel(), Gold,
 		Right + 12.f * S, Y + 13.f * S, Font, 1.03f * S);
-	DrawText(Timer, Seconds <= 10 ? FestivalDanger : Ivory,
+	DrawText(Timer, Celebration > 0.f ? Gold : Seconds <= 10 ? FestivalDanger : Ivory,
 		Right + (PanelWidth - 12.f) * S - TimerWidth, Y + 7.f * S, Font, 1.67f * S);
 	DrawText(Festival.GetFestivalEventTitle().ToString(), Ivory,
 		Right + 12.f * S, Y + 34.f * S, Font, 1.12f * S);

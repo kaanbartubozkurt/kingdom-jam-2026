@@ -278,11 +278,11 @@ protected:
 	static bool IsWoodenAudioProp(const AActor& Actor);
 	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift = 0.f, float KnockdownSeconds = 0.f);
 	void ClearVisualImpact(USceneComponent& Visual);
+	void FinishRound(EScapegoatRound Result);
 
 private:
 	void TravelFromRound(FName Map, const FString& Options);
 	float TransferKingDamage(const AScapegoatKing& Target, float Amount, const AController* EventInstigator, const AActor* Causer);
-	void FinishRound(EScapegoatRound Result);
 	void UpdateVisualImpacts(double Now);
 	bool FindFocusedHeadbutt(const FVector& Origin, const FVector& Start, const FVector& End,
 		const FVector& Forward, FHitResult& Focus) const;

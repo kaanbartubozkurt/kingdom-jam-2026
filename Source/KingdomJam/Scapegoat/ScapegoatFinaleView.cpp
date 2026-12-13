@@ -9,11 +9,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
-namespace
-{
-	constexpr double LandingHoldSeconds = 1.35;
-}
-
 UTextureRenderTarget2D* AScapegoatFullGame::GetFinaleView() const
 {
 	return IsValid(FinaleCamera) ? FinaleRenderTarget.Get() : nullptr;
@@ -56,7 +51,7 @@ void AScapegoatFullGame::UpdateFinaleView()
 	}
 	const bool bFlight = Stage == EScapegoatFinaleStage::Flight;
 	const bool bLanding = Stage == EScapegoatFinaleStage::Landed
-		&& GetWorld()->GetTimeSeconds() - CatapultBurstAt < LandingHoldSeconds;
+		&& GetWorld()->GetTimeSeconds() - CatapultBurstAt < LandingViewHoldSeconds;
 	if (GetRoundState() == EScapegoatRound::Restarting || (!bFlight && !bLanding))
 	{
 		FinaleCamera->Destroy();
@@ -66,7 +61,7 @@ void AScapegoatFullGame::UpdateFinaleView()
 	}
 
 	const float Progress = bFlight ? GetFlightProgress() : 1.f;
-	const FVector Forward = (FlightEnd - Seat).GetSafeNormal2D();
+	const FVector Forward = (FlightEnd - FlightStart).GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	const float Dolly = FMath::SmoothStep(.07f, .8f, Progress);
 	const FVector Subject = GetFlightPosition(Progress);

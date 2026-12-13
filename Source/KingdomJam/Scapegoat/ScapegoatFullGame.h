@@ -18,6 +18,7 @@ enum class EScapegoatFinaleStage : uint8
 	Approach,
 	Boarding,
 	Aiming,
+	Throwing,
 	Flight,
 	Landed,
 	Ending
@@ -79,6 +80,7 @@ public:
 	bool IsSafeLanding() const { return Aim == 1; }
 	bool HasFinalHeadbutt() const { return bFinalHeadbutt; }
 	float GetAimFraction() const;
+	float GetCelebrationRemaining() const;
 	FString GetFinaleStatus() const;
 	bool IsFinaleGuardPressuring() const;
 	const AActor* GetAimControl(int32 Index) const;
@@ -241,6 +243,14 @@ private:
 	bool bRoyalFartEnabled = false;
 	double NextRoyalFartAt = 0.0;
 
+	bool SpawnFinalCatapult();
+	void UpdateControls(double Now);
+	void StartThrow(double Now);
+	static constexpr double ThrowSeconds = 0.34;
+	FVector GetBoardingAccess() const;
+	FVector GetSeatedKingLocation(const FQuat& Facing, const FQuat& Tilt) const;
+	FQuat GetSeatFacing() const;
+	void UpdateThrow(float Progress);
 	void RefreshAim();
 	void BeginBoarding(double Now, bool bAssisted);
 	void BeginAim(double Now);
@@ -251,6 +261,7 @@ private:
 	void BeginFlight(double Now);
 	void ResolveLanding();
 	void BeginEnding();
+	static constexpr double LandingViewHoldSeconds = 1.35;
 	FVector LandingPosition() const;
 
 	UPROPERTY(Transient)
@@ -264,6 +275,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AStaticMeshActor> Arm;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AStaticMeshActor> FinalSeat;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AStaticMeshActor>> ControlVisuals;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AStaticMeshActor>> CeremonyProps;
@@ -290,7 +307,13 @@ private:
 	FVector Pivot = FVector::ZeroVector;
 	FVector Seat = FVector::ZeroVector;
 	FVector BoardFrom = FVector::ZeroVector;
+	FVector FlightStart = FVector::ZeroVector;
 	FVector FlightEnd = FVector::ZeroVector;
+	FQuat BoardFacing = FQuat::Identity;
+	FQuat FlightReleaseTilt = FQuat::Identity;
+	FQuat FlightFacing = FQuat::Identity;
+	FQuat FlightHeading = FQuat::Identity;
+	FQuat CatapultYaw = FQuat::Identity;
 	FQuat FlightVisualRest = FQuat::Identity;
 	double CatapultBurstAt = -1.0;
 	bool bLandingBurst = false;
@@ -298,8 +321,10 @@ private:
 	double BoardingDeadline = 0.0;
 	double StageStartedAt = 0.0;
 	double StageEndsAt = 0.0;
+	double CelebrationEndsAt = -1.0;
 	int32 Aim = 0;
 	bool bLongCatapult = false;
+	bool bLegacyFinaleTimer = false;
 	bool bReachedBoardingFlank = false;
 	bool bFinalHeadbutt = false;
 	bool bFinaleGuardDrivenOff = false;
