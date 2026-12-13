@@ -26,4 +26,5 @@ private:
 namespace ScapegoatCourtyardVisuals
 {
 	void BalanceLighting(UWorld& World);
+	void PopulateGrandstands(UWorld& World);
 }

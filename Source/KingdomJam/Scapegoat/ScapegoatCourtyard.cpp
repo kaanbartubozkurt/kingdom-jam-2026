@@ -109,6 +109,7 @@ void AScapegoatCourtyard::SpawnArena()
 	if (GetArenaMap() == FName(TEXT("/Game/Scapegoat/Maps/L_Courtyard")))
 	{
 		ScapegoatCourtyardVisuals::BalanceLighting(*GetWorld());
+		ScapegoatCourtyardVisuals::PopulateGrandstands(*GetWorld());
 	}
 
 	const auto PlaceProp = [&](const AActor& Anchor, const FVector& Scale, bool bTable)

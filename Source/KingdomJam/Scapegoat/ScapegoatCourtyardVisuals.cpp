@@ -2,6 +2,7 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PostProcessVolume.h"
@@ -11,6 +12,7 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
+#include "KingdomJam.h"
 
 namespace
 {
@@ -169,6 +171,112 @@ void FScapegoatBrazierVisuals::Update(bool bLit, bool bDoused, bool bWarning, do
 		const FRotator Lean(-8. + 10. * FMath::Sin(Beat), Index * 72., 10. * FMath::Cos(Beat * .71));
 		Flame->SetRelativeTransform(FTransform(Lean, Shape.Base + FVector(0, 0, Height * 50.), Scale));
 	}
+}
+
+void ScapegoatCourtyardVisuals::PopulateGrandstands(UWorld& World)
+{
+	TArray<UStaticMeshComponent*> Stands;
+	for (TActorIterator<AStaticMeshActor> Actor(&World); Actor; ++Actor)
+	{
+		UStaticMeshComponent* Stand = Actor->GetStaticMeshComponent();
+		if (Stand && Stand->GetStaticMesh() && Stand->GetStaticMesh()->GetFName() == TEXT("SM_SpectatorGrandstand"))
+		{
+			Stands.Add(Stand);
+		}
+	}
+	Stands.Sort([](const UStaticMeshComponent& A, const UStaticMeshComponent& B)
+	{
+		const FVector First = A.GetComponentLocation();
+		const FVector Second = B.GetComponentLocation();
+		return First.X == Second.X ? First.Y < Second.Y : First.X < Second.X;
+	});
+
+	struct FLook
+	{
+		UStaticMesh* Mesh;
+		UMaterialInterface* Material;
+	};
+	const struct FLookSet
+	{
+		const TCHAR* Role;
+		const TCHAR* Colors[3];
+	} LookSets[] = {
+		{TEXT("Male"), {TEXT("Blue"), TEXT("Mustard"), TEXT("Red")}},
+		{TEXT("Female"), {TEXT("Brown"), TEXT("Burgundy"), TEXT("Olive")}},
+	};
+	TArray<FLook, TInlineAllocator<8>> Looks;
+	for (const FLookSet& Set : LookSets)
+	{
+		const FString Folder = FString::Printf(TEXT("/Game/Scapegoat/Art/Characters/%sSpectator/"), Set.Role);
+		const FString Name = FString::Printf(TEXT("SM_%sSpectator"), Set.Role);
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Folder + Name + TEXT(".") + Name));
+		if (!Mesh)
+		{
+			continue;
+		}
+		Looks.Add({Mesh, Mesh->GetMaterial(0)});
+		for (const TCHAR* Color : Set.Colors)
+		{
+			const FString Variant = FString::Printf(TEXT("T_Spectator_%s_%s_Mat"), Set.Role, Color);
+			if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *(Folder + Variant + TEXT(".") + Variant)))
+			{
+				Looks.Add({Mesh, Material});
+			}
+		}
+	}
+	if (Looks.IsEmpty() || Stands.IsEmpty())
+	{
+		return;
+	}
+
+	AActor* Crowd = World.SpawnActor<AActor>();
+	if (!Crowd)
+	{
+		return;
+	}
+	Crowd->Tags.Add(TEXT("ScapegoatGrandstandCrowd"));
+	Crowd->SetActorEnableCollision(false);
+	USceneComponent* Root = NewObject<USceneComponent>(Crowd);
+	Crowd->AddInstanceComponent(Root);
+	Crowd->SetRootComponent(Root);
+	Root->SetMobility(EComponentMobility::Static);
+	Root->RegisterComponent();
+
+	// Stand-local tread positions measured on the imported mesh. Both assets face local +Y.
+	const FVector Treads[] = {{-128., 83., 72.7}, {111., -104., 162.2}, {148., 88., 72.7}};
+	FRandomStream Variation(5012);
+	int32 SpectatorCount = 0;
+	for (int32 StandIndex = 0; StandIndex < Stands.Num(); ++StandIndex)
+	{
+		const FTransform StandTransform = Stands[StandIndex]->GetComponentTransform();
+		const int32 Seats = StandIndex % 3 == 0 ? 3 : 2;
+		const float Side = StandIndex % 2 == 0 ? 1.f : -1.f;
+		for (int32 SeatIndex = 0; SeatIndex < Seats; ++SeatIndex)
+		{
+			const FLook& Look = Looks[(SpectatorCount * 5 + StandIndex / 3) % Looks.Num()];
+			const FVector Tread = Treads[SeatIndex];
+			const FVector Foot = StandTransform.TransformPosition(
+				FVector(Side * Tread.X + Variation.FRandRange(-10.f, 10.f), Tread.Y, Tread.Z));
+			const FQuat Facing = StandTransform.GetRotation()
+				* FRotator(0.f, Variation.FRandRange(-17.f, 17.f), 0.f).Quaternion();
+			const float Scale = Variation.FRandRange(.94f, 1.02f);
+			UStaticMeshComponent* Spectator = NewObject<UStaticMeshComponent>(Crowd);
+			Crowd->AddInstanceComponent(Spectator);
+			Spectator->SetupAttachment(Root);
+			Spectator->SetMobility(EComponentMobility::Static);
+			Spectator->SetStaticMesh(Look.Mesh);
+			Spectator->SetMaterial(0, Look.Material);
+			Spectator->SetCollisionProfileName(TEXT("NoCollision"));
+			Spectator->SetCanEverAffectNavigation(false);
+			Spectator->SetGenerateOverlapEvents(false);
+			Spectator->ComponentTags.Add(TEXT("ScapegoatGrandstandSpectator"));
+			Spectator->SetWorldTransform(FTransform(Facing, Foot, FVector(Scale)));
+			Spectator->RegisterComponent();
+			++SpectatorCount;
+		}
+	}
+	UE_LOG(LogKingdomJam, Display, TEXT("SG50B grandstands: %d stands, %d static spectators, %d appearances"),
+		Stands.Num(), SpectatorCount, Looks.Num());
 }
 
 void ScapegoatCourtyardVisuals::BalanceLighting(UWorld& World)

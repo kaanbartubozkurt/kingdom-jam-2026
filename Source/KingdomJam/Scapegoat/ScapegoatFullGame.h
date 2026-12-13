@@ -263,6 +263,7 @@ private:
 	void ResolveLanding();
 	void BeginEnding();
 	static constexpr double LandingViewHoldSeconds = 1.35;
+	FVector LandingSurface() const;
 	FVector LandingPosition() const;
 
 	UPROPERTY(Transient)
@@ -303,6 +304,7 @@ private:
 
 	TArray<FVector, TInlineAllocator<2>> ControlRest;
 	TArray<FVector, TInlineAllocator<3>> LandingAnchors;
+	TArray<float, TInlineAllocator<3>> LandingSurfaceHeights;
 	double ControlReturnAt[2] = {};
 	FVector BaseAnchor = FVector::ZeroVector;
 	FVector Pivot = FVector::ZeroVector;

@@ -2,6 +2,7 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -381,13 +382,30 @@ void AScapegoatFullGame::SpawnArena()
 		}
 	}
 
+	UStaticMesh* HayLanding = bLongCatapult ? LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Scapegoat/Art/Environment/HayLanding/SM_HayLanding.SM_HayLanding")) : nullptr;
+	UStaticMesh* StoneLanding = bLongCatapult ? LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Scapegoat/Art/Environment/StoneLanding/SM_StoneLanding.SM_StoneLanding")) : nullptr;
+
 	for (const FName Tag : { FName(TEXT("CatapultLeftLanding")), FName(TEXT("CatapultSafeLanding")), FName(TEXT("CatapultRightLanding")) })
 	{
 		const FVector Point = AtFloor(FindAnchor(Tag), 0.f);
 		const bool bHay = LandingAnchors.Num() == 1;
 		LandingAnchors.Add(Point);
 		LandingMarkers.Add(Piece(CylinderMesh, Point + FVector(0.f, 0.f, 3.f), FVector(3.2f, 3.2f, 0.06f), bHay ? FinaleMint : Red));
-		if (bHay)
+		float& SurfaceHeight = LandingSurfaceHeights.AddDefaulted_GetRef();
+		if (UStaticMesh* Mesh = bHay ? HayLanding : StoneLanding)
+		{
+			if (AStaticMeshActor* Visual = Piece(Mesh, Point, FVector::OneVector, Wood))
+			{
+				Visual->Tags.Add(TEXT("ScapegoatLandingVisual"));
+				Visual->GetStaticMeshComponent()->SetMaterial(0, Mesh->GetMaterial(0));
+				Visual->GetStaticMeshComponent()->SetCanEverAffectNavigation(false);
+				// Heights of the rendered surfaces at their floor-pivot center, measured on LOD 0.
+				SurfaceHeight = bHay ? 80.34f : 61.78f;
+			}
+		}
+		if (bHay && SurfaceHeight == 0.f)
 		{
 			for (const float X : { -91.f, 91.f })
 			{
@@ -405,6 +423,10 @@ void AScapegoatFullGame::SpawnArena()
 		const FLinearColor Slate(0.13f, 0.14f, 0.18f);
 		for (const int32 Index : { 0, 2 })
 		{
+			if (LandingSurfaceHeights[Index] > 0.f)
+			{
+				continue;
+			}
 			for (const float Side : { -1.f, 1.f })
 			{
 				Piece(CubeMesh, LandingAnchors[Index] + FVector(Side * 112.f, 5.f, 26.f),
@@ -764,9 +786,14 @@ FVector AScapegoatFullGame::CatapultForward() const
 	return (LandingAnchors[1] - BaseAnchor).GetSafeNormal2D();
 }
 
+FVector AScapegoatFullGame::LandingSurface() const
+{
+	return LandingAnchors[Aim] + FVector(0.f, 0.f, LandingSurfaceHeights[Aim]);
+}
+
 FVector AScapegoatFullGame::LandingPosition() const
 {
-	return LandingAnchors[Aim] + FVector(0.f, 0.f, KingHalfHeight + 2.f);
+	return LandingSurface() + FVector(0.f, 0.f, KingHalfHeight + 2.f);
 }
 
 float AScapegoatFullGame::GetFlightProgress() const
@@ -796,7 +823,7 @@ bool AScapegoatFullGame::GetCatapultBurst(FVector& Origin, float& Progress, FLin
 		return false;
 	}
 	Progress = static_cast<float>(Age / Duration);
-	Origin = bLandingBurst ? LandingAnchors[Aim] + FVector(0.f, 0.f, 12.f) : Pivot;
+	Origin = bLandingBurst ? LandingSurface() + FVector(0.f, 0.f, 12.f) : Pivot;
 	Color = bLandingBurst ? (IsSafeLanding() ? FinaleMint : Red) : Hay;
 	return true;
 }
@@ -857,10 +884,15 @@ void AScapegoatFullGame::ResolveLanding()
 	King->SetActorLocation(FlightEnd, false, nullptr, ETeleportType::TeleportPhysics);
 	King->GetPresentationRoot()->SetRelativeRotation(FlightVisualRest);
 	King->SetScriptedRide(false);
+	if (LandingSurfaceHeights[Aim] > 0.f)
+	{
+		// The decorative surface has no collider. Hold the King on it through the result beat.
+		King->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+	}
 	const bool bSafe = IsSafeLanding();
 	CatapultBurstAt = GetWorld()->GetTimeSeconds();
 	bLandingBurst = true;
-	PresentBurst(EScapegoatBurst::Fall, LandingAnchors[Aim] + FVector(0, 0, 9));
+	PresentBurst(EScapegoatBurst::Fall, LandingSurface() + FVector(0.f, 0.f, 9));
 	const FVector TowardLanding = (FlightEnd - FlightStart).GetSafeNormal2D();
 	PlayVisualImpact(*King, TowardLanding, bSafe ? (bFestivalSabotage ? 0.70f : 0.54f) : 1.f);
 	King->PresentRoyalAction(EScapegoatKingAction::CatapultLand);
@@ -868,7 +900,7 @@ void AScapegoatFullGame::ResolveLanding()
 		GetElapsed(), AimNames[Aim], bSafe ? TEXT("SAFE") : TEXT("UNSAFE"), bSafe ? 0.f : UnsafeLandingDamage);
 	if (bSafe)
 	{
-		PlayFestivalVfx(EScapegoatVfx::RoyalConfetti, LandingAnchors[Aim] + FVector(0, 0, 55));
+		PlayFestivalVfx(EScapegoatVfx::RoyalConfetti, LandingSurface() + FVector(0.f, 0.f, 55));
 		RoundAudio->PlayFestivalEffect(EScapegoatCue::HayLanding, 0.88f);
 		RoundAudio->PlayCrowdReaction(1.f);
 		ShowFeedback(bFestivalSabotage ? TEXT("ROYAL HAY DELIVERY") : TEXT("SAFE IN THE HAY"), FinaleMint);
@@ -877,7 +909,7 @@ void AScapegoatFullGame::ResolveLanding()
 	{
 		if (bLongCatapult)
 		{
-			PlayFestivalVfx(EScapegoatVfx::HeavyImpact, LandingAnchors[Aim] + FVector(0, 0, 14), 1.3f);
+			PlayFestivalVfx(EScapegoatVfx::HeavyImpact, LandingSurface() + FVector(0.f, 0.f, 14), 1.3f);
 		}
 		RoundAudio->PlayFestivalEffect(EScapegoatCue::KingFall);
 		UGameplayStatics::ApplyDamage(King, UnsafeLandingDamage, nullptr, LandingMarkers[Aim], nullptr);
