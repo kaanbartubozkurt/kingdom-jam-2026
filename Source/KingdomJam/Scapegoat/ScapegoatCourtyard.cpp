@@ -105,6 +105,11 @@ void AScapegoatCourtyard::SpawnArena()
 	const FVector FireStation = AtFloor(FindAnchor(TEXT("FireStation")), 0.f);
 	const FVector PadOffset(0.f, 0.f, 3.f);
 	Hazards.Add(SpawnShape(CylinderMesh, GuardStation + PadOffset, FVector(3.2f, 3.2f, 0.06f), FLinearColor(0.10f, 0.33f, 0.57f)));
+	// Keep the guard destination active without drawing its pad.
+	if (Hazards[0])
+	{
+		Hazards[0]->GetStaticMeshComponent()->SetHiddenInGame(true);
+	}
 	Hazards.Add(SpawnShape(CylinderMesh, FireStation + PadOffset,
 		FVector(FireRadius / 50.f, FireRadius / 50.f, 0.06f), FLinearColor(0.43f, 0.12f, 0.02f)));
 	if (FApp::CanEverRender() && Hazards[1] && ConeMesh && ShapeMaterial)
