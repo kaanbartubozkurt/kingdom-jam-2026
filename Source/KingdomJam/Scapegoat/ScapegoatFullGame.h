@@ -48,6 +48,7 @@ public:
 	const TCHAR* GetFestivalActLabel() const;
 	void SkipOpening();
 	double GetOpeningElapsed() const;
+	bool HasOpeningBondTransferred() const { return bOpeningImpact; }
 	bool GetOpeningBond(float& Progress, FLinearColor& Color) const;
 	bool IsEndingPresentationPending() const;
 	bool IsShowingEndingPresentation() const;
