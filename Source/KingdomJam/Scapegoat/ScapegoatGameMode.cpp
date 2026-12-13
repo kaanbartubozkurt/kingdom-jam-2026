@@ -484,7 +484,8 @@ bool AScapegoatGameMode::FindFocusedHeadbutt(const FVector& Origin, const FVecto
 
 const AActor* AScapegoatGameMode::GetHeadbuttFocus() const
 {
-	if (!bFocusedHeadbutt || !CanHeadbutt() || !Goat->GetController())
+	if (!bFocusedHeadbutt || !CanHeadbutt() || !Goat->GetController()
+		|| (bAirSlamEnabled && Goat->GetCharacterMovement()->IsFalling()))
 	{
 		return nullptr;
 	}
@@ -510,6 +511,10 @@ void AScapegoatGameMode::TryHeadbutt()
 		return;
 	}
 
+	if (TryHandleAirSlamInput())
+	{
+		return;
+	}
 	NextHeadbuttAt = GetWorld()->GetTimeSeconds() + HeadbuttCooldown;
 	const FRotator Aim(0.f, Goat->GetControlRotation().Yaw, 0.f);
 	const FVector ApproachVelocity = Goat->GetVelocity();
@@ -850,6 +855,21 @@ void AScapegoatGameMode::OnKingPhaseChanged()
 	{
 		RoundAudio->RequestVoice(EScapegoatCue::Guards);
 	}
+}
+
+float AScapegoatGameMode::RestoreGoatHealth(float Amount)
+{
+	if (RoundState != EScapegoatRound::Playing || !IsValid(Goat) || Amount <= 0.f)
+	{
+		return 0.f;
+	}
+	const float Restored = FMath::Min(Amount, FMath::Max(0.f, StartingHealth - Goat->ScapegoatHealth));
+	if (Restored > 0.f)
+	{
+		Goat->ScapegoatHealth += Restored;
+		OnGoatHealthChanged.Broadcast(GetHealthFraction(), GetGoatCondition());
+	}
+	return Restored;
 }
 
 float AScapegoatGameMode::TransferKingDamage(const AScapegoatKing& Target, float Amount,

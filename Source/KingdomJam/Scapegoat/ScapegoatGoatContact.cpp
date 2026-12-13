@@ -267,6 +267,60 @@ namespace
 	}
 }
 
+bool AScapegoatGameMode::TryHandleAirSlamInput()
+{
+	if (!bAirSlamEnabled)
+	{
+		return false;
+	}
+	UCharacterMovementComponent& Movement = *Goat->GetCharacterMovement();
+	if (!Movement.IsFalling())
+	{
+		return false;
+	}
+	if (!bUsedSlamThisFall && Movement.Velocity.Z < -30.0)
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		bUsedSlamThisFall = true;
+		AirSlamEndsAt = Now + .45;
+		NextHeadbuttAt = Now + HeadbuttCooldown;
+		// The movement component still sweeps the capsule and owns landing.
+		Movement.Velocity.X *= .62;
+		Movement.Velocity.Y *= .62;
+		Movement.Velocity.Z = FMath::Clamp(Movement.Velocity.Z, -1220.0, -980.0);
+		UScapegoatGoatAnimation::PlayFor(*Goat, EScapegoatGoatAction::Headbutt);
+		UE_LOG(LogKingdomJam, Display, TEXT("SG35 air slam start at %.2fs: velocity %s"),
+			RoundDuration - GetTimeRemaining(), *Movement.Velocity.ToCompactString());
+	}
+	return true;
+}
+
+void AScapegoatGameMode::NotifyGoatSlamContact(const AKingdomJamCharacter& Character, const FHitResult& Hit, bool bLanded)
+{
+	if (!bAirSlamEnabled || &Character != Goat)
+	{
+		return;
+	}
+	if (bLanded)
+	{
+		bUsedSlamThisFall = false;
+	}
+	if (AirSlamEndsAt < 0.0)
+	{
+		return;
+	}
+	if (GetRoundState() == EScapegoatRound::Playing && GetWorld()->GetTimeSeconds() <= AirSlamEndsAt
+		&& Hit.IsValidBlockingHit() && Hit.ImpactNormal.Z >= .45)
+	{
+		AirSlamEndsAt = -1.0;
+		OnAirSlamImpact(Hit);
+	}
+	else if (bLanded)
+	{
+		AirSlamEndsAt = -1.0;
+	}
+}
+
 bool AScapegoatGameMode::StartGoatHeadbutt(const FRotator& Aim, const FVector& ApproachVelocity)
 {
 	if (!bRequestedGoatPresentation || !Cast<UScapegoatGoatAnimation>(Goat->GetMesh()->GetAnimInstance()))

@@ -89,6 +89,8 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	void TryHeadbutt();
+	bool UsesAirSlam() const { return bAirSlamEnabled; }
+	void NotifyGoatSlamContact(const AKingdomJamCharacter& Character, const FHitResult& Hit, bool bLanded);
 	void PresentKingVoice(EScapegoatCue Cue);
 	void RestartRound();
 	void LeaveForMainMenu();
@@ -264,6 +266,7 @@ protected:
 	virtual bool TryHeadbuttInteraction(AActor& Target) { return false; }
 	virtual void ApplyPropHeadbuttImpulse(UPrimitiveComponent& Body, const FVector& Impulse, FName Bone);
 	virtual void OnKingHeadbutted(bool bLaunched) {}
+	virtual void OnAirSlamImpact(const FHitResult& Hit) {}
 	virtual FName GetArenaMap() const;
 	virtual FString GetArenaOptions() const { return TEXT("game=Scapegoat"); }
 	ACharacter* SpawnGuard(const FVector& Location, UStaticMeshComponent*& OutArmor);
@@ -271,6 +274,7 @@ protected:
 	AStaticMeshActor* SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& Scale,
 		const FLinearColor& Color, bool bPhysics = false, const FRotator& Rotation = FRotator::ZeroRotator);
 	void ShowFeedback(const FString& Message, const FLinearColor& Color);
+	float RestoreGoatHealth(float Amount);
 	static bool IsWoodenAudioProp(const AActor& Actor);
 	void PlayVisualImpact(AActor& Actor, const FVector& WorldDirection, float Strength, float LaunchLift = 0.f, float KnockdownSeconds = 0.f);
 	void ClearVisualImpact(USceneComponent& Visual);
@@ -286,6 +290,7 @@ private:
 		const FVector& ApproachVelocity, bool bPhysicalContact);
 	bool StartGoatHeadbutt(const FRotator& Aim, const FVector& ApproachVelocity);
 	void UpdateGoatHeadbutt();
+	bool TryHandleAirSlamInput();
 	const AActor* FindGoatHeadbuttFocus(const FRotator& Aim) const;
 	bool bRequestedGoatPresentation = false;
 	bool bRequestedKingPresentation = false;
@@ -304,6 +309,8 @@ private:
 		bool bCommitted = false;
 	};
 	FGoatHeadbutt GoatHeadbutt;
+	double AirSlamEndsAt = -1.0;
+	bool bUsedSlamThisFall = false;
 
 protected:
 	UPROPERTY(Transient)
@@ -338,6 +345,7 @@ protected:
 
 	int32 ActiveHazard = 0;
 	bool bFocusedHeadbutt = false;
+	bool bAirSlamEnabled = false;
 
 private:
 	struct FVisualImpact

@@ -14,6 +14,7 @@
 #include "KingdomJamCharacter.h"
 #include "ScapegoatAudio.h"
 #include "ScapegoatKing.h"
+#include "ScapegoatPropArt.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -120,6 +121,7 @@ void AScapegoatCourtyard::SpawnArena()
 			Body->SetLinearDamping(bTable ? 0.28f : 0.1f);
 			Body->SetAngularDamping(0.45f);
 			RegisterImpactProp(*Prop);
+			ScapegoatPropArt::Attach(*Prop, bTable ? EScapegoatPropArt::Table : EScapegoatPropArt::Crate);
 		}
 	};
 	TArray<AActor*> CrateAnchors;
@@ -431,7 +433,7 @@ void AScapegoatCourtyard::ReactToPropContact(FPropMotion& Motion, ACharacter& Ta
 	}
 	else
 	{
-		const bool bInterrupted = TryInterruptGuard(Target);
+		const bool bInterrupted = StopGuardWarning(Target, EScapegoatFestivalSave::Prop);
 		Target.LaunchCharacter(Shove, true, true);
 		if (bInterrupted)
 		{
@@ -474,14 +476,20 @@ bool AScapegoatCourtyard::IsGuardDistracted(const ACharacter& Attacker) const
 
 double AScapegoatCourtyard::GetTacticalBleatCooldownRemaining() const
 {
-	return bBleatDistraction && GetElapsed() < GetCombinedEndTime()
+	return bBleatDistraction && (GetElapsed() < GetCombinedEndTime()
+		|| (bFestivalDepth && IsValid(Guard) && CanDistractGuard(*Guard)))
 		? FMath::Max(0.0, NextTacticalBleatAt - GetWorld()->GetTimeSeconds()) : 0.0;
+}
+
+bool AScapegoatCourtyard::CanDistractGuard(const ACharacter& Attacker) const
+{
+	return GetElapsed() < GetCombinedEndTime();
 }
 
 bool AScapegoatCourtyard::OnManualBleat()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (!bBleatDistraction || Now < NextTacticalBleatAt || GetElapsed() >= GetCombinedEndTime())
+	if (!bBleatDistraction || Now < NextTacticalBleatAt)
 	{
 		return false;
 	}
@@ -493,7 +501,7 @@ bool AScapegoatCourtyard::OnManualBleat()
 	const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
 	for (ACharacter* Attacker : { Guard.Get(), PatrolGuard.Get() })
 	{
-		if (!IsValid(Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
+		if (!IsValid(Attacker) || !CanDistractGuard(*Attacker) || !Attacker->GetCharacterMovement()->IsMovingOnGround())
 		{
 			continue;
 		}
@@ -517,7 +525,8 @@ bool AScapegoatCourtyard::OnManualBleat()
 	DistractedGuard = Listener;
 	DistractionEndsAt = Now + GuardDistractionDuration;
 	NextTacticalBleatAt = Now + FMath::Max(TacticalBleatCooldown, GuardDistractionDuration);
-	const bool bStoppedWindup = TryInterruptGuard(*Listener);
+	const bool bStoppedWindup = StopGuardWarning(*Listener, EScapegoatFestivalSave::Bleat);
+	OnGuardDisrupted(*Listener);
 	Listener->GetCharacterMovement()->StopMovementImmediately();
 	const FVector Facing = (Origin - Listener->GetActorLocation()).GetSafeNormal2D();
 	if (!Facing.IsNearlyZero())
@@ -545,6 +554,65 @@ void AScapegoatCourtyard::NoteKingSetback(const TCHAR* Context)
 		bFrustrationVoicePending = true;
 		UE_LOG(LogKingdomJam, Display, TEXT("SG15 king frustrated at %.2fs: %s"), GetElapsed(), Context ? Context : GetHazardName());
 	}
+}
+
+double AScapegoatCourtyard::GetFestivalReprieveRemaining() const
+{
+	return FMath::Max(0.0, FestivalReprieveUntil - GetElapsed());
+}
+
+void AScapegoatCourtyard::DelayDuelForSpoiledToast()
+{
+	bToastDelayPending = true;
+}
+
+void AScapegoatCourtyard::TrackFestivalDisplacement(const AActor* Source)
+{
+	if (IsValid(Source) && King->GetDemonstrationState() == EScapegoatKingState::Telegraph)
+	{
+		bKingHitDuringWarning = true;
+		bKingHitByPropDuringWarning |= Source != Goat;
+	}
+}
+
+float AScapegoatCourtyard::RecordFestivalSave(EScapegoatFestivalSave Save, bool bWarningCleared, bool bPropDisplacement)
+{
+	if (!bFestivalDepth)
+	{
+		return 0.f;
+	}
+	const double Elapsed = GetElapsed();
+	const bool bChaos = IsChaosDemonstration();
+	if (bWarningCleared)
+	{
+		const double Window = Phase == ECourtyardPhase::Guard ? 6.5 : bChaos ? 7.0 : 5.0;
+		FestivalReprieveUntil = Elapsed + Window;
+		NextWarningAt = FMath::Max(NextWarningAt, FestivalReprieveUntil);
+		if (Phase == ECourtyardPhase::Guard)
+		{
+			bRegroupToFarSide = !bRegroupToFarSide;
+			RegroupGoal = Hazards[0]->GetActorLocation() + FVector(155.f, bRegroupToFarSide ? 225.f : -235.f, 0.f);
+			RegroupUntil = Elapsed + 3.2;
+			PursuitAvailableAt = FMath::Max(PursuitAvailableAt, RegroupUntil);
+		}
+	}
+	const bool bEnvironmental = Save == EScapegoatFestivalSave::Douse || Save == EScapegoatFestivalSave::Prop
+		|| Save == EScapegoatFestivalSave::Cover || bPropDisplacement;
+	float Restored = 0.f;
+	if (bChaos && bEnvironmental && !bChaosRecoveryAwarded)
+	{
+		bChaosRecoveryAwarded = true;
+		Restored = RestoreGoatHealth(10.f);
+	}
+	else if (Phase == ECourtyardPhase::Fire && Save == EScapegoatFestivalSave::Douse)
+	{
+		Restored = RestoreGoatHealth(12.f);
+	}
+	const TCHAR* Reasons[] = { TEXT("cover"), TEXT("bleat"), TEXT("headbutt"), TEXT("knockdown"),
+		TEXT("prop"), TEXT("displacement"), TEXT("douse") };
+	UE_LOG(LogKingdomJam, Display, TEXT("SG33 save %s at %.2fs: cleared=%d, respite %.2fs, health restored %.0f"),
+		Reasons[static_cast<uint8>(Save)], Elapsed, bWarningCleared, GetFestivalReprieveRemaining(), Restored);
+	return Restored;
 }
 
 const AActor* AScapegoatCourtyard::GetBrazier() const
@@ -575,6 +643,10 @@ bool AScapegoatCourtyard::IsClearingFire() const
 
 FVector AScapegoatCourtyard::GetKingApproachGoal() const
 {
+	if (bFestivalDepth && Phase == ECourtyardPhase::Guard && GetElapsed() < RegroupUntil)
+	{
+		return RegroupGoal;
+	}
 	if (bOrganicFestival)
 	{
 		if (IsClearingFire())
@@ -676,8 +748,20 @@ void AScapegoatCourtyard::UpdateGuards()
 		{
 			ActiveHazard = bFireDoused ? 0 : 1;
 		}
-		NextWarningAt = Elapsed;
+		const bool bSameChaosAct = bFestivalDepth && Phase == ECourtyardPhase::Finale;
+		NextWarningAt = bSameChaosAct ? FMath::Max(NextWarningAt, Elapsed) : Elapsed;
 		PursuitAvailableAt = Elapsed + GuardPursuitDelay;
+		if (bFestivalDepth && !bSameChaosAct)
+		{
+			FestivalReprieveUntil = 0.0;
+			RegroupUntil = 0.0;
+			if (Phase == ECourtyardPhase::Guard && bToastDelayPending)
+			{
+				bToastDelayPending = false;
+				FestivalReprieveUntil = Elapsed + 4.0;
+				NextWarningAt = FestivalReprieveUntil;
+			}
+		}
 		FireClearanceGoal.Reset();
 		WindingGuards.Reset();
 		bFireWindingUp = false;
@@ -894,6 +978,12 @@ void AScapegoatCourtyard::OnKingPhaseChanged()
 	{
 		bFireWindingUp = IsFireReadyToWarn();
 		bWarningIncludedFire = bFireWindingUp;
+		if (bFestivalDepth)
+		{
+			KingAtWarning = King->GetActorLocation();
+			bKingHitDuringWarning = false;
+			bKingHitByPropDuringWarning = false;
+		}
 		if (IsGuardDemonstration() || IsChaosDemonstration())
 		{
 			bGuardWarningAtStation = FVector::DistSquared2D(King->GetActorLocation(),
@@ -992,12 +1082,19 @@ void AScapegoatCourtyard::RefreshSignals()
 
 bool AScapegoatCourtyard::TryInterruptGuard(ACharacter& Attacker)
 {
+	return StopGuardWarning(Attacker, EScapegoatFestivalSave::Headbutt);
+}
+
+bool AScapegoatCourtyard::StopGuardWarning(ACharacter& Attacker, EScapegoatFestivalSave Save)
+{
 	if (!IsGuardWindingUp(Attacker) || WindingGuards.Remove(&Attacker) == 0)
 	{
 		return false;
 	}
 	UE_LOG(LogKingdomJam, Display, TEXT("SG06 guard interrupted at %.2fs; %d windups left"), GetElapsed(), WindingGuards.Num());
-	if (WindingGuards.IsEmpty() && !bFireWindingUp)
+	const bool bWarningCleared = WindingGuards.IsEmpty() && !bFireWindingUp;
+	RecordFestivalSave(Save, bWarningCleared);
+	if (bWarningCleared)
 	{
 		King->CancelWarning();
 		NoteKingSetback();
@@ -1015,9 +1112,9 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 	AActor* Causer = nullptr;
 	float Damage = 0.f;
 	const TCHAR* MissFeedback = nullptr;
+	bool bCovered = false;
 	if (IsGuardDemonstration() || !WindingGuards.IsEmpty())
 	{
-		bool bCovered = false;
 		for (ACharacter* Attacker : WindingGuards)
 		{
 			if (AScapegoatGuard* Skeletal = Cast<AScapegoatGuard>(Attacker);
@@ -1074,6 +1171,15 @@ void AScapegoatCourtyard::FireHazard(AScapegoatKing& Target)
 		{
 			ShowFeedback(MissFeedback, Cleared);
 		}
+		if (bFestivalDepth && bCovered)
+		{
+			RecordFestivalSave(EScapegoatFestivalSave::Cover, true);
+		}
+		else if (bFestivalDepth && MissFeedback && bKingHitDuringWarning
+			&& FVector::DistSquared2D(Target.GetActorLocation(), KingAtWarning) >= FMath::Square(90.f))
+		{
+			RecordFestivalSave(EScapegoatFestivalSave::Displacement, true, bKingHitByPropDuringWarning);
+		}
 		NoteKingSetback();
 	}
 	else
@@ -1101,7 +1207,8 @@ void AScapegoatCourtyard::AdvanceHazard()
 			ActiveHazard = 1 - ActiveHazard;
 		}
 		const float Rest = bOrganicFestival ? 2.45f : Phase == ECourtyardPhase::Finale && !bFestivalSabotage ? 0.15f : DemonstrationRest;
-		NextWarningAt = GetElapsed() + Rest;
+		const double Next = GetElapsed() + Rest + (bFestivalDepth && IsChaosDemonstration() ? 2.8 : 0.0);
+		NextWarningAt = bFestivalDepth ? FMath::Max(Next, FestivalReprieveUntil) : Next;
 		PursuitAvailableAt = NextWarningAt + GuardPursuitDelay;
 		if (bOrganicFestival && bWarningIncludedFire && !bFireDoused)
 		{

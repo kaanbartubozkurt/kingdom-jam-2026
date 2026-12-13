@@ -3,8 +3,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "KingdomJam.h"
 #include "ScapegoatAudio.h"
+#include "ScapegoatPropArt.h"
 
 namespace
 {
@@ -21,13 +23,13 @@ namespace
 
 void AScapegoatFullGame::SpawnSabotageProps()
 {
-	const auto Place = [this](UStaticMesh* Mesh, const FVector& Position, const FVector& Scale,
+	const auto Place = [this](EScapegoatPropArt Art, UStaticMesh* Mesh, const FVector& Position, const FVector& Scale,
 		const FLinearColor& Color, float Mass, const FRotator& Rotation = FRotator::ZeroRotator)
 	{
 		AStaticMeshActor* Prop = SpawnShape(Mesh, Position, Scale, Color, true, Rotation);
 		if (Prop)
 		{
-			if (Mesh == CubeMesh)
+			if (Art == EScapegoatPropArt::Table || Art == EScapegoatPropArt::Crate)
 			{
 				Prop->Tags.Add(TEXT("ScapegoatWoodenProp"));
 			}
@@ -36,31 +38,53 @@ void AScapegoatFullGame::SpawnSabotageProps()
 			Body->SetLinearDamping(0.19f);
 			Body->SetAngularDamping(0.52f);
 			RegisterImpactProp(*Prop);
+			ScapegoatPropArt::Attach(*Prop, Art);
 		}
 		return Prop;
 	};
 
-	const auto AddCeremonyProp = [&](UStaticMesh* Mesh, const FVector& Position, const FVector& Scale,
-		const FLinearColor& Color, float Mass)
+	const auto AddCeremonyProp = [&](EScapegoatPropArt Art, UStaticMesh* Mesh, const FVector& Position, const FVector& Scale,
+		const FLinearColor& Color, float Mass, const FRotator& Rotation = FRotator::ZeroRotator)
 	{
-		if (AStaticMeshActor* Prop = Place(Mesh, Position, Scale, Color, Mass))
+		AStaticMeshActor* Prop = Place(Art, Mesh, Position, Scale, Color, Mass, Rotation);
+		if (Prop)
 		{
 			CeremonyProps.Add(Prop);
 			CeremonyStarts.Add(Position);
 		}
+		return Prop;
 	};
 
 	const FVector Offering = AtFloor(FindAnchor(TEXT("GoatStart")) + FVector(125.f, 345.f, 0.f), 0.f);
-	AddCeremonyProp(CubeMesh, Offering + FVector(0.f, 0.f, 31.f), FVector(1.20f, 0.69f, 0.58f), BanquetRed, 22.f);
+	AStaticMeshActor* Table = AddCeremonyProp(EScapegoatPropArt::Table, CubeMesh, Offering + FVector(0.f, 0.f, 31.f),
+		FVector(1.20f, 0.69f, 0.58f), BanquetRed, 22.f);
 	for (const float X : { -34.f, 34.f })
 	{
-		AddCeremonyProp(CylinderMesh, Offering + FVector(X, 0.f, 78.f), FVector(0.29f, 0.29f, 0.33f), GobletGold, 6.f);
+		AddCeremonyProp(EScapegoatPropArt::Mug, CylinderMesh, Offering + FVector(X, 0.f, 78.f),
+			FVector(0.29f, 0.29f, 0.33f), GobletGold, 6.f);
+	}
+
+	if (Table)
+	{
+		// One chair and four loose items share the toast's existing displacement check.
+		// Keep the tabletop pieces separate so a resting arrangement doesn't spoil the toast.
+		AddCeremonyProp(EScapegoatPropArt::Chair, CubeMesh, AtFloor(Offering + FVector(-102.f, 2.f, 0.f), 43.f),
+			FVector(0.50f, 0.49f, 0.82f), BanquetRed, 9.f, FRotator(0.f, -90.f, 0.f));
+		for (const float X : { -42.f, 42.f })
+		{
+			AddCeremonyProp(EScapegoatPropArt::Plate, CylinderMesh, Offering + FVector(X, -24.f, 63.f),
+				FVector(0.23f, 0.17f, 0.04f), GobletGold, 1.25f);
+		}
+		AddCeremonyProp(EScapegoatPropArt::Bread, CubeMesh, Offering + FVector(0.f, 20.f, 67.f),
+			FVector(0.23f, 0.17f, 0.12f), GobletGold, 1.25f);
+		AddCeremonyProp(EScapegoatPropArt::Chicken, CubeMesh, Offering + FVector(0.f, -11.f, 71.f),
+			FVector(0.22f, 0.29f, 0.20f), BanquetRed, 2.f);
 	}
 
 	const FVector Duel = FindAnchor(TEXT("GuardStation"));
 	const FVector CoverOffset = bIntentionalPropLayout ? FVector(-87.f, -202.f, 0.f) : FVector(194.f, -222.f, 0.f);
 	const FRotator CoverRotation(0.f, bIntentionalPropLayout ? 90.f : 0.f, 0.f);
-	if (AStaticMeshActor* Cover = Place(CubeMesh, AtFloor(Duel + CoverOffset, 39.f),
+	if (AStaticMeshActor* Cover = Place(EScapegoatPropArt::Table, CubeMesh, AtFloor(Duel + CoverOffset, 39.f),
 		FVector(1.36f, 0.68f, 0.73f), CoverGreen, 28.f, CoverRotation))
 	{
 		Cover->Tags.Add(TEXT("ScapegoatTable"));
@@ -72,14 +96,14 @@ void AScapegoatFullGame::SpawnSabotageProps()
 	for (const FVector Offset : { PrimaryBarrel, FVector(255.f, -260.f, 0.f) })
 	{
 		const bool bSpare = !bOrganicFestival && !WaterBarrels.IsEmpty();
-		WaterBarrels.Add(Place(CylinderMesh, AtFloor(Fire + Offset, 43.f), FVector(0.66f, 0.66f, 0.80f),
+		WaterBarrels.Add(Place(EScapegoatPropArt::WaterBarrel, CylinderMesh, AtFloor(Fire + Offset, 43.f), FVector(0.66f, 0.66f, 0.80f),
 			bSpare ? ReserveBlue : WaterBlue, 18.f));
 	}
 	const FVector LeadCrate = bIntentionalPropLayout ? FVector(-520.f, 0.f, 0.f) : FVector(-415.f, 98.f, 0.f);
 	const FVector RelayCrate = bIntentionalPropLayout ? FVector(-355.f, 0.f, 0.f) : FVector(-318.f, 119.f, 0.f);
 	for (const FVector Offset : { LeadCrate, RelayCrate })
 	{
-		Place(CubeMesh, AtFloor(Fire + Offset, 35.f), FVector(0.64f), CoverGreen, 14.f);
+		Place(EScapegoatPropArt::Crate, CubeMesh, AtFloor(Fire + Offset, 35.f), FVector(0.64f), CoverGreen, 14.f);
 	}
 }
 
@@ -134,7 +158,15 @@ void AScapegoatFullGame::UpdateSabotage()
 				bCeremonySpoiled = true;
 				NoteKingSetback(TEXT("the royal toast"));
 				RoundAudio->PlayCrowdReaction(0.9f);
-				ShowFeedback(TEXT("THE ROYAL TOAST IS TOAST"), GobletGold);
+				if (bFestivalDepth)
+				{
+					DelayDuelForSpoiledToast();
+					ShowFeedback(TEXT("TOAST RUINED! DUEL DELAYED"), GobletGold);
+				}
+				else
+				{
+					ShowFeedback(TEXT("THE ROYAL TOAST IS TOAST"), GobletGold);
+				}
 				UE_LOG(LogKingdomJam, Display, TEXT("SG17 royal toast spoiled by a displaced prop at %.2fs"), GetElapsed());
 				break;
 			}
@@ -152,6 +184,10 @@ void AScapegoatFullGame::UpdateSabotage()
 		ShowFeedback(TEXT("THE BRAZIER IS LIT FOR ROYAL CHAOS"), GobletGold);
 	}
 
+	if (bFestivalDepth && (FestivalDay < 3 || FestivalDay > 4))
+	{
+		return;
+	}
 	const AActor* Brazier = GetBrazier();
 	if (IsFireDoused() || !IsValid(Brazier))
 	{
@@ -185,7 +221,19 @@ void AScapegoatFullGame::UpdateSabotage()
 		RoundAudio->PlayPhysicalEffect(EScapegoatCue::FireExtinguish, Brazier->GetActorLocation(), .56f);
 		RoundAudio->PlayCrowdReaction(0.85f);
 		NoteKingSetback(TEXT("a flooded brazier"));
-		ShowFeedback(TEXT("BRAZIER OUT!"), WaterBlue);
+		if (bFestivalDepth)
+		{
+			const bool bGuardWarning = (IsValid(Guard) && IsGuardWindingUp(*Guard))
+				|| (IsValid(PatrolGuard) && IsGuardWindingUp(*PatrolGuard));
+			const float Restored = RecordFestivalSave(EScapegoatFestivalSave::Douse, !bGuardWarning);
+			const FString Reward = Restored > 0.f ? FString::Printf(TEXT("BRAZIER OUT! +%.0f HP"), Restored)
+				: FestivalDay == 3 ? TEXT("BRAZIER OUT UNTIL ROYAL CHAOS") : TEXT("BRAZIER OUT FOR GOOD");
+			ShowFeedback(Reward, WaterBlue);
+		}
+		else
+		{
+			ShowFeedback(TEXT("BRAZIER OUT!"), WaterBlue);
+		}
 		UE_LOG(LogKingdomJam, Display, TEXT("SG17 water barrel doused the brazier at %.2fs on Day %d; guards remain independent"),
 			GetElapsed(), FestivalDay);
 		return;

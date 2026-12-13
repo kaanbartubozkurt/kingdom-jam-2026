@@ -96,7 +96,20 @@ bool AScapegoatCourtyard::ResolveDynamicHit(ACharacter& Target, const FVector& D
 	const bool bGuardRelay = Source == Guard.Get() || Source == PatrolGuard.Get();
 	const float TransferScale = bGuardRelay ? 0.64f : 1.f;
 	const bool bKnockdown = KnockdownSpeed >= KnockdownClosingSpeed;
-	bInterrupted = bGuard && bCanInterrupt && TryInterruptGuard(Target);
+	const EScapegoatFestivalSave Save = Source != Goat ? EScapegoatFestivalSave::Prop
+		: bKnockdown ? EScapegoatFestivalSave::Knockdown : EScapegoatFestivalSave::Headbutt;
+	bInterrupted = bGuard && bCanInterrupt && StopGuardWarning(Target, Save);
+	if (bFestivalDepth)
+	{
+		if (bGuard && (bCanInterrupt || bKnockdown))
+		{
+			OnGuardDisrupted(Target);
+		}
+		else if (&Target == King.Get() && bCanInterrupt)
+		{
+			TrackFestivalDisplacement(Source);
+		}
+	}
 	const bool bRoyalSetback = bOrganicFestival && &Target == King.Get() && !DrivesKingForSequence()
 		&& bCanInterrupt && Power >= 270.f && King->TryDelayApproach();
 	if (bRoyalSetback)

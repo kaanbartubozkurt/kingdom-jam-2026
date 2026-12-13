@@ -49,7 +49,8 @@ enum class EScapegoatCue : uint8
 	FestivalAmbience,
 	MenuMusic,
 	CeremonyMusic,
-	ChaosMusic
+	ChaosMusic,
+	RoyalPuff
 };
 
 UCLASS()
@@ -62,6 +63,7 @@ public:
 
 	void PlayEffect(EScapegoatCue Cue, float Gain = 1.f, float Pitch = 1.f);
 	bool PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Location, float Gain, float Pitch = 1.f);
+	void PlayRoyalPuff(const FVector& Location);
 	void EnableFestivalAudio(float CrowdGain);
 	bool IsFestivalAudioEnabled() const { return bFestivalAudio; }
 	void PlayFestivalDay(int32 Day, USoundBase* BellOverride, float BellGain);
@@ -179,6 +181,8 @@ private:
 
 	TArray<TWeakObjectPtr<UAudioComponent>> Effects;
 	TMap<EScapegoatCue, double> NextPhysicalEffectAt;
+	TWeakObjectPtr<UAudioComponent> RoyalPuffPlayer;
+	double RoyalPuffEndsAt = 0.0;
 	TWeakObjectPtr<UAudioComponent> PhysicalVoice;
 	double NextPhysicalVoiceAt = 0.0;
 	EScapegoatCue ActiveVoice = EScapegoatCue::None;

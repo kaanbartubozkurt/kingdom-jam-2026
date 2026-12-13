@@ -3,6 +3,17 @@
 #include "ScapegoatGameMode.h"
 #include "ScapegoatCourtyard.generated.h"
 
+enum class EScapegoatFestivalSave : uint8
+{
+	Cover,
+	Bleat,
+	Headbutt,
+	Knockdown,
+	Prop,
+	Displacement,
+	Douse
+};
+
 enum class ECourtyardPhase : uint8
 {
 	Practice,
@@ -43,6 +54,8 @@ public:
 	bool IsFestivalSabotageEnabled() const { return bFestivalSabotage; }
 	virtual bool UsesOrganicFestival() const override { return bOrganicFestival; }
 	bool UsesComedyPhysics() const { return bComedyPhysics; }
+	bool UsesFestivalDepth() const { return bFestivalDepth; }
+	double GetFestivalReprieveRemaining() const;
 	bool IsFireDoused() const { return bFireDoused; }
 	bool IsFireWindingUp() const;
 	bool IsGuardStrikeBlocked(const ACharacter& Attacker) const;
@@ -152,12 +165,19 @@ private:
 protected:
 	void SetFireDoused(bool bDoused);
 	void NoteKingSetback(const TCHAR* Context = nullptr);
+	float RecordFestivalSave(EScapegoatFestivalSave Save, bool bWarningCleared, bool bPropDisplacement = false);
+	void DelayDuelForSpoiledToast();
+	bool StopGuardWarning(ACharacter& Attacker, EScapegoatFestivalSave Save);
+	virtual bool CanDistractGuard(const ACharacter& Attacker) const;
+	virtual void OnGuardDisrupted(const ACharacter& Attacker) {}
+	void TrackFestivalDisplacement(const AActor* Source);
 
 	bool bBleatDistraction = false;
 	bool bPropChainReactions = false;
 	bool bShowPropRelay = false;
 	bool bKingFrustration = false;
 	bool bIntentionalPropLayout = false;
+	bool bFestivalDepth = false;
 	bool bFestivalSabotage = false;
 	bool bOrganicFestival = false;
 	bool bComedyPhysics = false;
@@ -241,6 +261,15 @@ private:
 	bool bGuardWarningAtStation = false;
 	bool bFireWindingUp = false;
 	bool bWarningIncludedFire = false;
+	double FestivalReprieveUntil = 0.0;
+	double RegroupUntil = 0.0;
+	FVector RegroupGoal = FVector::ZeroVector;
+	FVector KingAtWarning = FVector::ZeroVector;
+	bool bKingHitDuringWarning = false;
+	bool bKingHitByPropDuringWarning = false;
+	bool bRegroupToFarSide = false;
+	bool bChaosRecoveryAwarded = false;
+	bool bToastDelayPending = false;
 	bool bFireDoused = false;
 	ECourtyardPhase Phase = ECourtyardPhase::Practice;
 	ECourtyardPhase WarningPhase = ECourtyardPhase::Practice;

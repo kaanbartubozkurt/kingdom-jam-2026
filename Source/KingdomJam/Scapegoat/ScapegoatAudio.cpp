@@ -7,6 +7,7 @@
 #include "KingdomJam.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -152,6 +153,45 @@ bool UScapegoatAudio::PlayPhysicalEffect(EScapegoatCue Cue, const FVector& Locat
 	UE_LOG(LogKingdomJam, Verbose, TEXT("SG25B PHYSICAL SFX %s submitted=%d volume=%.2f pitch=%.2f at %s"),
 		*Wave->GetName(), Player != nullptr, Volume, Pitch, *Location.ToCompactString());
 	return true;
+}
+
+void UScapegoatAudio::PlayRoyalPuff(const FVector& Location)
+{
+	if (bStopped || UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
+	constexpr int32 SampleRate = 24000;
+	constexpr float Duration = .38f;
+	constexpr int32 SampleCount = static_cast<int32>(Duration * SampleRate);
+	TArray<int16> Samples;
+	Samples.SetNumUninitialized(SampleCount);
+	FRandomStream Noise(3518);
+	float Phase = 0.f;
+	float Breath = 0.f;
+	for (int32 Index = 0; Index < SampleCount; ++Index)
+	{
+		const float T = static_cast<float>(Index) / SampleRate;
+		const float Tail = 1.f - T / Duration;
+		Phase += (62.f + 46.f * Tail + 12.f * FMath::Sin(2.f * PI * 22.f * T)) * 2.f * PI / SampleRate;
+		Breath = FMath::Lerp(Breath, Noise.FRandRange(-1.f, 1.f), .095f);
+		const float Envelope = FMath::SmoothStep(0.f, .027f, T) * Tail * Tail;
+		const float Sample = (.51f * FMath::Sin(Phase) + .21f * FMath::Sin(Phase * 2.f) + .28f * Breath) * Envelope;
+		Samples[Index] = static_cast<int16>(Sample * 28000.f);
+	}
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	Wave->SetSampleRate(SampleRate);
+	Wave->NumChannels = 1;
+	Wave->Duration = Duration;
+	Wave->bLooping = false;
+	Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16));
+	const float Duck = ActiveVoice == EScapegoatCue::None ? 1.f : .65f;
+	RoyalPuffPlayer = PlaySound(*Wave, .52f * EffectsVolume * Duck, 1.f, &Location);
+	RoyalPuffEndsAt = GetWorld()->GetTimeSeconds() + Duration + .06;
+#if WITH_DEV_AUTOMATION_TESTS
+	++EffectCounts.FindOrAdd(EScapegoatCue::RoyalPuff);
+#endif
+	UE_LOG(LogKingdomJam, Verbose, TEXT("SG35 procedural puff submitted=%d"), RoyalPuffPlayer.IsValid());
 }
 
 UAudioComponent* UScapegoatAudio::PlaySound(USoundBase& Wave, float Volume, float Pitch, const FVector* Location, float FadeIn)
@@ -508,6 +548,11 @@ void UScapegoatAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
+	if (RoyalPuffPlayer.IsValid() && Now >= RoyalPuffEndsAt)
+	{
+		RoyalPuffPlayer->Stop();
+		RoyalPuffPlayer.Reset();
+	}
 	if (Now >= VoiceEndsAt)
 	{
 		ActiveVoice = EScapegoatCue::None;
@@ -620,6 +665,7 @@ void UScapegoatAudio::StopRound()
 	Music = {};
 	OutgoingMusic = {};
 	PhysicalVoice.Reset();
+	RoyalPuffPlayer.Reset();
 	NextPhysicalEffectAt.Reset();
 	if (VoicePlayer)
 	{
