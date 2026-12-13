@@ -25,6 +25,7 @@ namespace
 	constexpr TCHAR FestivalDepthOption[] = TEXT("SG33");
 	constexpr TCHAR AirSlamOption[] = TEXT("SG35AirSlam");
 	constexpr TCHAR RoyalFartOption[] = TEXT("SG35Fart");
+	constexpr TCHAR GoatcatcherOption[] = TEXT("SG38");
 	constexpr double FinalePressureSeconds = 4.0;
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
@@ -60,6 +61,8 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FName ArenaMap = GetArenaMap();
 	const bool bRealCourtyard = ArenaMap == DevBCourtyardMap && UGameplayStatics::HasOption(Options, DevBCourtyardOption);
+	bGoatcatcherEnabled = (ArenaMap == DevBCourtyardMap || ArenaMap == Super::GetArenaMap())
+		&& UGameplayStatics::HasOption(Options, GoatcatcherOption);
 	const bool bProductionCourtyard = ArenaMap == Super::GetArenaMap() || bRealCourtyard;
 	bFocusedHeadbutt = bProductionCourtyard && UGameplayStatics::HasOption(Options, TEXT("SG21C"));
 	bUseSkeletalGuards = bFocusedHeadbutt && UGameplayStatics::HasOption(Options, TEXT("SG22"));
@@ -180,7 +183,8 @@ FString AScapegoatFullGame::GetArenaOptions() const
 		Options.AppendChar(TEXT('?'));
 		Options.Append(FestivalDepthOption);
 	}
-	for (const TCHAR* EnabledOption : {bAirSlamEnabled ? AirSlamOption : nullptr, bRoyalFartEnabled ? RoyalFartOption : nullptr})
+	for (const TCHAR* EnabledOption : {bAirSlamEnabled ? AirSlamOption : nullptr, bRoyalFartEnabled ? RoyalFartOption : nullptr,
+		bGoatcatcherEnabled ? GoatcatcherOption : nullptr})
 	{
 		if (EnabledOption)
 		{
@@ -352,11 +356,16 @@ void AScapegoatFullGame::UpdateGuards()
 		{
 			UpdateSabotage();
 		}
+		if (bGoatcatcherEnabled && GetRoundState() == EScapegoatRound::Playing)
+		{
+			UpdateGoatcatcher();
+		}
 		return;
 	}
 
 	if (Stage == EScapegoatFinaleStage::Dormant)
 	{
+		RetireGoatcatcher();
 		Stage = EScapegoatFinaleStage::Approach;
 		King->CancelWarning();
 		for (AStaticMeshActor* Piece : SetPieces)

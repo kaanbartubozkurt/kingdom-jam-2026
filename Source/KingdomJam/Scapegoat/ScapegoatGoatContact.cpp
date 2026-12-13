@@ -387,10 +387,11 @@ void AScapegoatGameMode::UpdateGoatHeadbutt()
 	}
 	UCharacterMovementComponent& Movement = *Goat->GetCharacterMovement();
 	const double Age = GetWorld()->GetTimeSeconds() - GoatHeadbutt.StartedAt;
-	if (Age > GuardEnds || RoundState != EScapegoatRound::Playing)
+	if (Age > GuardEnds || RoundState != EScapegoatRound::Playing || Goat->IsGoatcatcherStunned())
 	{
 		Movement.bOrientRotationToMovement = GoatHeadbutt.bOrientToMovement;
-		if (!GoatHeadbutt.StruckCharacter.IsValid() || Age > FollowThroughEnds || RoundState != EScapegoatRound::Playing)
+		if (!GoatHeadbutt.StruckCharacter.IsValid() || Age > FollowThroughEnds
+			|| RoundState != EScapegoatRound::Playing || Goat->IsGoatcatcherStunned())
 		{
 			GoatHeadbutt.StartedAt = -1.0;
 			return;

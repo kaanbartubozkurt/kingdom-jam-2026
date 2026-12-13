@@ -8,6 +8,7 @@
 
 class SWidget;
 class SButton;
+class AKingdomJamCharacter;
 class AScapegoatGameMode;
 class UScapegoatAudio;
 class UTexture2D;
@@ -69,7 +70,8 @@ private:
 	void ResumeFestival();
 	void RemoveScreen();
 	void DrawFestivalStatus(const class AScapegoatFullGame& Festival, float Scale);
-	void DrawFestivalHint(const class AScapegoatFullGame& Festival, float Scale);
+	void DrawFestivalHint(const class AScapegoatFullGame& Festival, const AKingdomJamCharacter& Goat, float Scale);
+	void DrawRoyalFartStatus(const class AScapegoatFullGame& Festival, float Scale);
 	void DrawStoryFrame(const class AScapegoatFullGame& Festival, const AActor& Goat, float Scale);
 	void DrawBondTransfer(const AActor& King, const AActor& Goat, float Progress, float Damage, const FLinearColor& Color,
 		float Scale, bool bWorldEffect, bool bPreview = false);
@@ -82,6 +84,7 @@ private:
 
 	TSharedPtr<SWidget> ScreenWidget;
 	EScapegoatScreen ActiveScreen = EScapegoatScreen::None;
+	double AirSlamHintEndsAt = -1.0;
 };
 
 UCLASS()

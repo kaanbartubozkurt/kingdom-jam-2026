@@ -14,7 +14,7 @@ class AScapegoatGuard : public ACharacter
 
 public:
 	AScapegoatGuard();
-	bool EnableGuardPresentation();
+	bool EnableGuardPresentation(bool bArmed = true);
 	bool HasGuardPresentation() const;
 	void SetWindingUp(bool bWindingUp, float Duration);
 	void PresentAttack();
@@ -70,6 +70,7 @@ private:
 	float PatrolSide = 1.f;
 	FVector StandingAnchor = FVector::ZeroVector;
 	FVector RagdollOrigin = FVector::ZeroVector;
+	FVector LastRenderedRagdollPelvis = FVector::ZeroVector;
 	FVector RagdollDirection = FVector::ForwardVector;
 	float RagdollSpeedScale = 1.f;
 	float RagdollLiftScale = 1.f;

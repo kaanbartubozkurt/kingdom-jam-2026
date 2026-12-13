@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "KingdomJamCharacter.h"
 #include "ScapegoatFullGame.h"
@@ -153,11 +154,9 @@ void AScapegoatHUD::DrawStoryFrame(const AScapegoatFullGame& Festival, const AAc
 	const bool bOpening = Festival.GetRoundState() == EScapegoatRound::Opening;
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
-	const float FooterHeight = (bOpening ? 89.f : 39.f) * S;
+	const float FooterHeight = (bOpening ? 111.f : 39.f) * S;
 	const float Footer = H - FooterHeight;
 	DrawRect(Ink, 0.f, 0.f, W, 27.f * S);
-	DrawRect(Ink, 0.f, Footer, W, FooterHeight);
-	DrawRect(Rule, 0.f, Footer, W, S);
 	const auto Caption = [&](const TCHAR* Text, float Y, float Size, const FLinearColor& Tint)
 	{
 		UFont* Font = GEngine->GetMediumFont();
@@ -167,7 +166,6 @@ void AScapegoatHUD::DrawStoryFrame(const AScapegoatFullGame& Festival, const AAc
 	};
 	if (bOpening)
 	{
-		const double Age = Festival.GetOpeningElapsed();
 		float Progress = 0.f;
 		FLinearColor Color;
 		const AScapegoatKing* King = Festival.GetKing();
@@ -175,13 +173,25 @@ void AScapegoatHUD::DrawStoryFrame(const AScapegoatFullGame& Festival, const AAc
 		{
 			DrawBondTransfer(*King, Goat, Progress, 0.f, Color, S, Festival.HasWorldBondEffect(), true);
 		}
-		const TCHAR* Line = Age < 3.1 ? TEXT("The king is immortal.")
-			: Age < 6.7 ? TEXT("His wounds pass to you.")
-			: Age < 8.6 ? TEXT("He insists on doing his own stunts.")
-			: TEXT("Protect the King. Save yourself.");
-		Caption(Line, Footer + 13.f * S, 2.05f, Age >= 8.6 ? Gold : Ivory);
 	}
-	Caption(bOpening ? TEXT("ESC  Skip      R  Restart") : TEXT("R  Restart"), H - 31.f * S, .93f, Quiet);
+	DrawRect(Ink, 0.f, Footer, W, FooterHeight);
+	DrawRect(Rule, 0.f, Footer, W, S);
+	if (bOpening)
+	{
+		const bool bObjective = Festival.GetOpeningElapsed() >= 7.10;
+		const bool bBond = Festival.HasOpeningBondTransferred();
+		const TCHAR* Speaker = bObjective ? TEXT("YOUR OBJECTIVE") : bBond ? TEXT("THE BOND") : TEXT("THE KING");
+		const TCHAR* Line = bObjective ? TEXT("Sabotage the festival and survive.")
+			: bBond ? TEXT("The king's wounds pass to you, the goat.") : TEXT("Behold! I am immortal!");
+		Caption(Speaker, Footer + 12.f * S, 1.10f, Gold);
+		Caption(Line, Footer + 34.f * S, 1.94f, Ivory);
+		DrawRect(Rule, W * .5f - 121.f * S, H - 37.f * S, 242.f * S, S);
+		Caption(TEXT("ESC  Skip       R  Restart"), H - 29.f * S, 1.02f, Quiet);
+	}
+	else
+	{
+		Caption(TEXT("R  Restart"), H - 31.f * S, .93f, Quiet);
+	}
 }
 
 void AScapegoatHUD::DrawSoftParticle(const FVector& Position, float Radius, const FLinearColor& Tint)
@@ -401,53 +411,66 @@ void AScapegoatHUD::DrawFestivalStatus(const AScapegoatFullGame& Festival, float
 	}
 }
 
-void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S)
+void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, const AKingdomJamCharacter& Goat, float S)
 {
 	using namespace ScapegoatPalette;
+	const int32 Day = Festival.GetFestivalDay();
 	const double DayTime = Festival.GetDayElapsed();
+	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bOrganic = Festival.UsesOrganicFestival();
 	const bool bDepth = Festival.UsesFestivalDepth();
+	const bool bTeachDuelControls = Day == 2 && DayTime < 7.0;
 	const TCHAR* Key = nullptr;
 	const TCHAR* Hint = nullptr;
-	switch (Festival.GetFestivalDay())
+	if (Festival.UsesAirSlam() && AirSlamHintEndsAt < 0.0 && Goat.GetCharacterMovement()->IsFalling()
+		&& Goat.GetVelocity().Z < 0.f)
+	{
+		// Leave time to read the prompt even if the goat has already landed.
+		AirSlamHintEndsAt = Now + 3.5;
+	}
+	switch (Day)
 	{
 	case 1:
-		if (const AActor* Focus = bDepth ? Festival.GetHeadbuttFocus() : nullptr;
+		if (DayTime < 5.0)
+		{
+			Key = TEXT("WASD  /  L SHIFT");
+			Hint = TEXT("Move  /  Hold to sprint");
+		}
+		else if (DayTime < 11.0)
+		{
+			Key = TEXT("SPACE  /  LMB");
+			Hint = TEXT("Jump  /  Headbutt");
+		}
+		else if (const AActor* Focus = bDepth ? Festival.GetHeadbuttFocus() : nullptr;
 			Focus && Focus->ActorHasTag(TEXT("ScapegoatDominoLead")))
 		{
-			Key = TEXT("SHIFT / LEFT MOUSE");
+			Key = TEXT("L SHIFT");
 			Hint = TEXT("Line up both crates. Sprint into the lead crate.");
 		}
-		else if (DayTime < 5.0)
+		else if (DayTime < 17.0)
 		{
-			Key = TEXT("THE BOND");
-			Hint = TEXT("The king's wounds pass to you.");
-		}
-		else if (DayTime < 9.0)
-		{
-			Key = TEXT("WASD  /  SHIFT");
-			Hint = TEXT("Move and sprint");
-		}
-		else if (DayTime < 14.0)
-		{
-			Key = TEXT("LEFT MOUSE");
+			Key = TEXT("LMB");
 			Hint = Festival.WasCeremonySpoiled() ? (bDepth ? TEXT("Stage water, cover or crates for later acts.")
 				: TEXT("Sprint for a stronger headbutt."))
 				: bOrganic ? TEXT("Scatter the toast with a prop or a headbutt.") : TEXT("Sprint and headbutt to scatter the royal toast.");
 		}
 		break;
 	case 2:
-		if (DayTime < 5.0)
+		if (bTeachDuelControls)
 		{
-			Key = TEXT("LEFT MOUSE  /  Q");
-			Hint = (bOrganic || bDepth) ? TEXT("Interrupt the guard, or shove cover into the strike path.")
-				: TEXT("Headbutt or bleat to interrupt a guard.");
+			Key = TEXT("Q  /  LMB");
+			Hint = TEXT("Bleat to distract a guard, or headbutt to interrupt.");
+		}
+		else if ((bOrganic || bDepth) && DayTime < 12.0)
+		{
+			Key = TEXT("LMB");
+			Hint = TEXT("Shove cover into the guard's strike path.");
 		}
 		break;
 	case 3:
 		if (DayTime < 5.0 && !Festival.IsFireDoused())
 		{
-			Key = TEXT("LEFT MOUSE");
+			Key = TEXT("LMB");
 			Hint = bDepth ? TEXT("Send water into the fire, or shove the king clear.")
 				: bOrganic ? TEXT("Shove the king clear or send either barrel into the fire.")
 				: TEXT("Headbutt the blue water barrel into the brazier.");
@@ -461,8 +484,13 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 		}
 		break;
 	}
+	if (Now < AirSlamHintEndsAt)
+	{
+		Key = TEXT("LMB");
+		Hint = TEXT("Click while falling to Air Slam");
+	}
 	FString Reprieve;
-	if (bDepth && Festival.GetFestivalDay() >= 2 && Festival.GetFestivalDay() <= 4
+	if (bDepth && Day >= 2 && Day <= 4 && !bTeachDuelControls
 		&& !Festival.IsFireDoused() && Festival.GetFestivalReprieveRemaining() > 0.1)
 	{
 		Key = TEXT("BREATHING ROOM");
@@ -476,16 +504,36 @@ void AScapegoatHUD::DrawFestivalHint(const AScapegoatFullGame& Festival, float S
 	}
 
 	UFont* Font = GEngine->GetMediumFont();
+	const float HintScale = 1.30f * S;
+	const float KeyScale = 1.17f * S;
 	float TextWidth = 0.f, KeyWidth = 0.f, Height = 0.f;
-	GetTextSize(Hint, TextWidth, Height, Font, 0.98f * S);
-	GetTextSize(Key, KeyWidth, Height, Font, 0.84f * S);
-	const float Width = TextWidth + KeyWidth + 55.f * S;
+	GetTextSize(Hint, TextWidth, Height, Font, HintScale);
+	GetTextSize(Key, KeyWidth, Height, Font, KeyScale);
+	const float Width = TextWidth + KeyWidth + 58.f * S;
 	const float Left = (Canvas->ClipX - Width) * 0.5f;
-	const float Top = Canvas->ClipY - 59.f * S;
-	DrawRect(FestivalPanel, Left, Top, Width, 35.f * S);
-	DrawRect(Burgundy, Left + 8.f * S, Top + 6.f * S, KeyWidth + 18.f * S, 23.f * S);
-	DrawText(Key, Gold, Left + 17.f * S, Top + 8.f * S, Font, 0.84f * S);
-	DrawText(Hint, Ivory, Left + KeyWidth + 37.f * S, Top + 7.f * S, Font, 0.98f * S);
+	const float Top = Canvas->ClipY - 66.f * S;
+	DrawRect(Ink, Left, Top, Width, 42.f * S);
+	DrawRect(Rule, Left, Top, Width, S);
+	DrawRect(Burgundy, Left + 8.f * S, Top + 8.f * S, KeyWidth + 18.f * S, 26.f * S);
+	DrawText(Key, Gold, Left + 17.f * S, Top + 11.f * S, Font, KeyScale);
+	DrawText(Hint, Ivory, Left + KeyWidth + 38.f * S, Top + 10.f * S, Font, HintScale);
+}
+
+void AScapegoatHUD::DrawRoyalFartStatus(const AScapegoatFullGame& Festival, float S)
+{
+	using namespace ScapegoatPalette;
+	UFont* Font = GEngine->GetMediumFont();
+	const double Cooldown = Festival.GetRoyalFartCooldownRemaining();
+	const FString Status = Cooldown > 0.0
+		? FString::Printf(TEXT("Ready in %ds"), FMath::CeilToInt(Cooldown)) : TEXT("Ready");
+	const float Left = 24.f * S;
+	const float Top = Canvas->ClipY - 90.f * S;
+	DrawRect(Ink, Left, Top, 194.f * S, 66.f * S);
+	DrawRect(Rule, Left, Top, 194.f * S, S);
+	DrawRect(Burgundy, Left + 9.f * S, Top + 9.f * S, 26.f * S, 24.f * S);
+	DrawText(TEXT("F"), Gold, Left + 17.f * S, Top + 10.f * S, Font, 1.16f * S);
+	DrawText(TEXT("Royal Fart"), Ivory, Left + 44.f * S, Top + 9.f * S, Font, 1.25f * S);
+	DrawText(Status, Gold, Left + 44.f * S, Top + 36.f * S, Font, 1.26f * S);
 }
 
 void AScapegoatHUD::DrawHUD()
@@ -681,7 +729,7 @@ void AScapegoatHUD::DrawHUD()
 		}
 		if (bCandidate && !bShowingBond)
 		{
-			const TCHAR* TargetName = Focus == King ? TEXT("King")
+			const TCHAR* TargetName = Focus == Full->GetGoatcatcher() ? TEXT("Goatcatcher") : Focus == King ? TEXT("King")
 				: Fighter ? TEXT("Guard")
 				: Focus == Full->GetAimControl(0) ? TEXT("Aim left")
 				: Focus == Full->GetAimControl(1) ? TEXT("Aim right")
@@ -695,22 +743,6 @@ void AScapegoatHUD::DrawHUD()
 			GetTextSize(Label, Width, Height, Font, 0.9f * S);
 			DrawRect(Panel, CenterX - Width * 0.5f - 8.f * S, CenterY + 21.f * S, Width + 16.f * S, 21.f * S);
 			CenterText(Label, CenterX, CenterY + 23.f * S, Cream, 0.9f);
-		}
-	}
-	if (Full && (Full->UsesAirSlam() || Full->UsesRoyalFart()))
-	{
-		const float ControlY = H - (Full->UsesAirSlam() && Full->UsesRoyalFart() ? 77.f : 55.f) * S;
-		if (Full->UsesAirSlam())
-		{
-			DrawText(TEXT("LMB in descent  Air Slam"), Cream, Margin, ControlY, Font, .80f * S);
-		}
-		if (Full->UsesRoyalFart())
-		{
-			const double Cooldown = Full->GetRoyalFartCooldownRemaining();
-			const FString Control = Cooldown > 0.0
-				? FString::Printf(TEXT("F  Royal Fart  %ds"), FMath::CeilToInt(Cooldown)) : TEXT("F  Royal Fart");
-			DrawText(Control, Cooldown > 0.0 ? Muted : Cream, Margin, ControlY + (Full->UsesAirSlam() ? 20.f * S : 0.f),
-				Font, .80f * S);
 		}
 	}
 
@@ -731,14 +763,24 @@ void AScapegoatHUD::DrawHUD()
 		}
 	}
 
-	if (bCandidate)
+	const bool bWarning = IsValid(King) && King->GetDemonstrationState() == EScapegoatKingState::Telegraph;
+	const bool bRoyalDanger = bWarning || (Full && (Full->IsFireWindingUp() || Full->IsFinaleGuardPressuring()));
+	const ACharacter* Catcher = Full ? Full->GetGoatcatcher() : nullptr;
+	const bool bCatchWarning = IsValid(Catcher) && Full->GetCatchWindupRemaining() > 0.0;
+	const bool bCaught = Full && Full->UsesGoatcatcher() && Goat->IsGoatcatcherStunned();
+	const bool bShowCatchStatus = !bRoyalDanger && !bShowingBond;
+	if (bCandidate && bShowCatchStatus && !bCatchWarning && !bCaught)
 	{
-		if (!bShowingBond && (!IsValid(King) || King->GetDemonstrationState() != EScapegoatKingState::Telegraph))
+		if (Finale == EScapegoatFinaleStage::Dormant)
 		{
-			DrawFestivalHint(*Full, S);
+			DrawFestivalHint(*Full, *Goat, S);
+		}
+		if (Full->UsesRoyalFart())
+		{
+			DrawRoyalFartStatus(*Full, S);
 		}
 	}
-	else
+	if (!bCandidate)
 	{
 		const float HintHalfWidth = bSabotage ? 265.f : 224.f;
 		DrawRect(Panel, CenterX - HintHalfWidth * S, H - 91.f * S, HintHalfWidth * 2.f * S, 30.f * S);
@@ -778,7 +820,8 @@ void AScapegoatHUD::DrawHUD()
 		CenterText(Hint, CenterX, H - 86.f * S, Cream, 0.9f);
 	}
 	const FString& Feedback = Prototype->GetFeedback();
-	if (bCandidate && !Feedback.IsEmpty() && !bShowingBond && !Feedback.StartsWith(TEXT("BOND DAMAGE")))
+	const bool bCatchToast = bCaught && Feedback.StartsWith(TEXT("CAUGHT!"));
+	if (bCandidate && !Feedback.IsEmpty() && !bShowingBond && !bCatchToast && !Feedback.StartsWith(TEXT("BOND DAMAGE")))
 	{
 		constexpr double ToastDuration = 1.0;
 		const double Age = Prototype->GetFeedbackAge();
@@ -793,7 +836,8 @@ void AScapegoatHUD::DrawHUD()
 			CenterText(Feedback, CenterX, Top + 3.f * S, Cream.CopyWithNewOpacity(Opacity), .87f);
 		}
 	}
-	else if (!bCandidate && !Feedback.IsEmpty() && !(bShowingBond && Feedback.StartsWith(TEXT("BOND DAMAGE"))))
+	else if (!bCandidate && !Feedback.IsEmpty() && !bCatchToast
+		&& !(bShowingBond && Feedback.StartsWith(TEXT("BOND DAMAGE"))))
 	{
 		DrawRect(Panel, CenterX - 182.f * S, H - 135.f * S, 364.f * S, 34.f * S);
 		CenterText(Feedback, CenterX, H - 130.f * S, Prototype->GetFeedbackColor(), 1.1f);
@@ -972,9 +1016,24 @@ void AScapegoatHUD::DrawHUD()
 		return;
 	}
 
+	if (bShowCatchStatus && Full && Full->UsesGoatcatcher())
+	{
+		if (IsValid(Catcher) && (bCatchWarning || Focus != Catcher)
+			&& FVector::DistSquared2D(Catcher->GetActorLocation(), Goat->GetActorLocation()) < FMath::Square(850.f))
+		{
+			DrawWorldLabel(*Catcher, 125.f, bCatchWarning ? TEXT("! CATCH") : TEXT("GOATCATCHER"),
+				bCatchWarning ? Gold : Cream, bCatchWarning);
+		}
+		if (bCatchWarning || bCaught || Goat->IsGoatcatcherImmune())
+		{
+			DrawRect(bCatchWarning ? FestivalDangerPanel : Panel, CenterX - 123.f * S, H * .64f, 246.f * S, 28.f * S);
+			CenterText(bCaught ? TEXT("CAUGHT  /  STUNNED") : bCatchWarning ? TEXT("GOATCATCHER  /  DODGE")
+				: TEXT("CATCH IMMUNITY"), CenterX, H * .64f + 3.f * S, bCaught || bCatchWarning ? Gold : Mint, .91f);
+		}
+	}
+
 	const bool bGuardDemo = Prototype->IsGuardDemonstration();
 	const EScapegoatKingState Phase = King->GetDemonstrationState();
-	const bool bWarning = Phase == EScapegoatKingState::Telegraph;
 	const float WarningFraction = King->GetWarningFraction();
 	if (bCandidate)
 	{

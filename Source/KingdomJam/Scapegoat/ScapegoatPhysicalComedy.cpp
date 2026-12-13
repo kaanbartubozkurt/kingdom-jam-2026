@@ -27,7 +27,7 @@ double AScapegoatFullGame::GetRoyalFartCooldownRemaining() const
 void AScapegoatFullGame::TryRoyalFart()
 {
 	if (!bRoyalFartEnabled || !IsValid(Goat) || GetRoundState() != EScapegoatRound::Playing
-		|| GetTimeRemaining() <= 0.f || GetWorld()->IsPaused() || GetRoyalFartCooldownRemaining() > 0.0)
+		|| Goat->IsGoatcatcherStunned() || GetTimeRemaining() <= 0.f || GetWorld()->IsPaused() || GetRoyalFartCooldownRemaining() > 0.0)
 	{
 		return;
 	}
@@ -83,7 +83,7 @@ void AScapegoatFullGame::ApplyComedyPulse(const FVector& Origin, float Radius, f
 		if (!bProp)
 		{
 			if (!Character || Body != Character->GetCapsuleComponent()
-				|| (Character != King.Get() && Character != Guard.Get() && Character != PatrolGuard.Get())
+				|| (Character != King.Get() && Character != Guard.Get() && Character != PatrolGuard.Get() && Character != Goatcatcher.Get())
 				|| (Character == King.Get() && DrivesKingForSequence())
 				|| IsCharacterBraced(*Character) || !Character->GetCharacterMovement()->IsMovingOnGround())
 			{
@@ -123,6 +123,7 @@ void AScapegoatFullGame::ApplyComedyPulse(const FVector& Origin, float Radius, f
 			const float Speed = FMath::Clamp(270.f - FMath::Max(0.f, Existing), 0.f, 260.f * FMath::Sqrt(Weight));
 			if (Speed > 0.f)
 			{
+				InterruptGoatcatcher(*Character, TEXT("Royal Fart"));
 				Character->GetCharacterMovement()->AddImpulse(Direction * Speed, true);
 				if (Character != King.Get() || King->GetDemonstrationState() != EScapegoatKingState::Telegraph)
 				{

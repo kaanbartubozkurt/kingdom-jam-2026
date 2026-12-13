@@ -118,11 +118,13 @@ protected:
 	FVector AtFloor(const FVector& Point, float HalfHeight) const;
 	double GetElapsed() const;
 	virtual double GetCombinedEndTime() const { return RoundDuration; }
+	static const FName LooseTabletopTag;
 	void RegisterImpactProp(AStaticMeshActor& Prop, bool bConfigurePrototypeBody = true);
 	static void EnablePropContacts(ACharacter& Character);
 	void ResetImpactProp(const UPrimitiveComponent& Body);
 	void ConfigureDynamicImpacts();
 	void TrackGuardFlight(ACharacter& GuardTarget);
+	bool UpdateGuardReturn(ACharacter& Attacker, const FVector& Post);
 	virtual bool ResolveGuardRelay(ACharacter& Source, ACharacter& Receiver, const FVector& Direction);
 	virtual bool ResolveFocusedCharacterHit(ACharacter& Target, const FVector& Direction, float ClosingSpeed, float Alignment,
 		bool bFastApproach, bool& bGuardInterrupted) override;
@@ -140,6 +142,20 @@ protected:
 	float ObstacleProbe = 155.f;
 
 private:
+	struct FGuardReturn
+	{
+		TOptional<FVector> Waypoint;
+		double StartedAt = 0.;
+		double NextProbeAt = 0.;
+		double LastClearRouteAt = 0.;
+	};
+
+	TOptional<FVector> FindGuardReturnWaypoint(const ACharacter& Attacker) const;
+	bool TryReturnGuardToClearFloor(ACharacter& Attacker, const FVector& Post) const;
+
+	FBox2D GuardRingBounds{ForceInit};
+	TMap<TWeakObjectPtr<ACharacter>, FGuardReturn> ReturningGuards;
+
 	struct FGuardFlight
 	{
 		TWeakObjectPtr<ACharacter> Source;
@@ -169,6 +185,9 @@ protected:
 	void DelayDuelForSpoiledToast();
 	bool StopGuardWarning(ACharacter& Attacker, EScapegoatFestivalSave Save);
 	virtual bool CanDistractGuard(const ACharacter& Attacker) const;
+	virtual ACharacter* GetGoatcatcher() const { return nullptr; }
+	virtual double GetCatchWindupRemaining() const { return 0.0; }
+	void SteerGuard(ACharacter& Attacker, const FVector& Heading, float LookAhead, const AActor* GoalActor) const;
 	virtual void OnGuardDisrupted(const ACharacter& Attacker) {}
 	void TrackFestivalDisplacement(const AActor* Source);
 

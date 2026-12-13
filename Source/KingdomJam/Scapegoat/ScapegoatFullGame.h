@@ -35,6 +35,9 @@ public:
 	virtual const TCHAR* GetArenaPhaseName() const override;
 	virtual FVector GetKingApproachGoal() const override;
 	bool UsesPlayerExperience() const { return bPlayerExperience; }
+	bool UsesGoatcatcher() const { return bGoatcatcherEnabled; }
+	virtual ACharacter* GetGoatcatcher() const override { return Goatcatcher.Get(); }
+	virtual double GetCatchWindupRemaining() const override;
 	bool UsesRoyalFart() const { return bRoyalFartEnabled; }
 	double GetRoyalFartCooldownRemaining() const;
 	void TryRoyalFart();
@@ -48,6 +51,7 @@ public:
 	const TCHAR* GetFestivalActLabel() const;
 	void SkipOpening();
 	double GetOpeningElapsed() const;
+	bool HasOpeningBondTransferred() const { return bOpeningImpact; }
 	bool GetOpeningBond(float& Progress, FLinearColor& Color) const;
 	bool IsEndingPresentationPending() const;
 	bool IsShowingEndingPresentation() const;
@@ -93,6 +97,7 @@ protected:
 	virtual void UpdateGuards() override;
 	virtual bool TryHeadbuttInteraction(AActor& Target) override;
 	virtual bool CanDistractGuard(const ACharacter& Attacker) const override;
+	virtual void InterruptGoatcatcher(const ACharacter& Attacker, const TCHAR* Counter) override;
 	virtual void OnGuardDisrupted(const ACharacter& Attacker) override;
 	virtual void OnKingHeadbutted(bool bLaunched) override;
 	virtual void OnAirSlamImpact(const FHitResult& Hit) override;
@@ -210,6 +215,22 @@ private:
 	void SpawnSabotageProps();
 	void UpdateSabotage();
 	void ApplyComedyPulse(const FVector& Origin, float Radius, float PropSpeed, const FHitResult* SlamHit);
+	void UpdateGoatcatcher();
+	void RetireGoatcatcher();
+	void EndCatchAttempt(double Cooldown);
+	bool IsCatchPathClear(const ACharacter& Catcher) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ACharacter> Goatcatcher;
+	FVector CatcherPost = FVector::ZeroVector;
+	FVector CatcherFirePost = FVector::ZeroVector;
+	FVector CatchHeading = FVector::ZeroVector;
+	double CatchWindupEndsAt = 0.0;
+	double CatchPursuitEndsAt = 0.0;
+	double NextCatchAt = 0.0;
+	bool bGoatcatcherEnabled = false;
+	bool bCatcherDeployed = false;
+
 	bool bRoyalFartEnabled = false;
 	double NextRoyalFartAt = 0.0;
 

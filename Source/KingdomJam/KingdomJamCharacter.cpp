@@ -151,8 +151,44 @@ void AKingdomJamCharacter::StopSprint()
 
 void AKingdomJamCharacter::UnPossessed()
 {
+	CatchStunEndsAt = 0.0;
+	CatchImmunityEndsAt = 0.0;
 	StopSprint();
 	Super::UnPossessed();
+}
+
+bool AKingdomJamCharacter::TryApplyGoatcatcherStun()
+{
+	if (IsGoatcatcherImmune() || !GetCharacterMovement()->IsMovingOnGround())
+	{
+		return false;
+	}
+	CatchStunEndsAt = GetWorld()->GetTimeSeconds() + 1.0;
+	CatchImmunityEndsAt = CatchStunEndsAt + 3.0;
+	StopJumping();
+	ConsumeMovementInputVector();
+	GetCharacterMovement()->StopMovementImmediately();
+	return true;
+}
+
+bool AKingdomJamCharacter::IsGoatcatcherStunned() const
+{
+	return CatchStunEndsAt > 0.0 && GetWorld()->GetTimeSeconds() < CatchStunEndsAt;
+}
+
+bool AKingdomJamCharacter::IsGoatcatcherImmune() const
+{
+	return CatchImmunityEndsAt > 0.0 && GetWorld()->GetTimeSeconds() < CatchImmunityEndsAt;
+}
+
+bool AKingdomJamCharacter::IsMoveInputIgnored() const
+{
+	return IsGoatcatcherStunned() || Super::IsMoveInputIgnored();
+}
+
+bool AKingdomJamCharacter::CanJumpInternal_Implementation() const
+{
+	return !IsGoatcatcherStunned() && Super::CanJumpInternal_Implementation();
 }
 
 bool AKingdomJamCharacter::EnableGoatPresentation()

@@ -52,15 +52,15 @@ AScapegoatGuard::AScapegoatGuard()
 	SpearMesh->SetCanEverAffectNavigation(false);
 }
 
-bool AScapegoatGuard::EnableGuardPresentation()
+bool AScapegoatGuard::EnableGuardPresentation(bool bArmed)
 {
 	USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr,
 		TEXT("/Game/Scapegoat/Art/Characters/Guardian/Rig/SK_Guard.SK_Guard"));
 	UClass* Blueprint = LoadClass<UScapegoatGuardAnimation>(nullptr,
 		TEXT("/Game/Scapegoat/Art/Characters/Guardian/Animation/ABP_Guard.ABP_Guard_C"));
-	UStaticMesh* Spear = LoadObject<UStaticMesh>(nullptr,
-		TEXT("/Game/Scapegoat/Art/Characters/GuardSpear/Meshes/SM_GuardSpear.SM_GuardSpear"));
-	if (!Asset || !Blueprint || !Spear || !Asset->FindSocket(SpearSocket))
+	UStaticMesh* Spear = bArmed ? LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Scapegoat/Art/Characters/GuardSpear/Meshes/SM_GuardSpear.SM_GuardSpear")) : nullptr;
+	if (!Asset || !Blueprint || (bArmed && (!Spear || !Asset->FindSocket(SpearSocket))))
 	{
 		UE_LOG(LogKingdomJam, Error, TEXT("SG-23 missing guard mesh, animation Blueprint, spear, or grip socket."));
 		return false;
@@ -92,9 +92,12 @@ bool AScapegoatGuard::EnableGuardPresentation()
 		ChestBind *= Ref.GetRefBonePose()[Index];
 	}
 	ChestFront = ChestBind.InverseTransformVectorNoScale(FVector::RightVector);
-	SpearMesh->SetStaticMesh(Spear);
-	RestoreSpear();
-	UE_LOG(LogKingdomJam, Display, TEXT("SG-23 fitted skeletal guard %s with hand socket"), *GetName());
+	if (bArmed)
+	{
+		SpearMesh->SetStaticMesh(Spear);
+		RestoreSpear();
+		UE_LOG(LogKingdomJam, Display, TEXT("SG-23 fitted skeletal guard %s with hand socket"), *GetName());
+	}
 	return true;
 }
 
@@ -319,6 +322,7 @@ bool AScapegoatGuard::TryStartGuardRagdoll(const FVector& LaunchVelocity, const 
 	DropSpear(LaunchVelocity / SpeedScale);
 	RecoveryFloorOffset = 0.;
 	RagdollOrigin = Visual.GetSocketLocation(Pelvis);
+	LastRenderedRagdollPelvis = RagdollOrigin;
 	RagdollDirection = Direction;
 	TArray<FTransform, TInlineAllocator<4>> Poses;
 	for (const USkeletalBodySetup* Body : Physics->SkeletalBodySetups)
@@ -397,10 +401,26 @@ bool AScapegoatGuard::TryRecoverFromPhysics(double Now)
 	const EScapegoatGuardAction Action = bFaceDown ? EScapegoatGuardAction::RecoveryFront : EScapegoatGuardAction::RecoveryBack;
 	FVector Spot;
 	FRotator Yaw;
-	if (!ScapegoatRagdoll::FindGetUpSpot(*this, Animation ? Animation->Actions.FindRef(Action) : nullptr,
-		MeshRest, Pelvis, Head, bFaceDown, Now >= FallbackAt ? &StandingAnchor : nullptr, Spot, Yaw))
+	const bool bAllowFallback = Now >= FallbackAt;
+	bool bClear = ScapegoatRagdoll::FindGetUpSpot(*this, Animation ? Animation->Actions.FindRef(Action) : nullptr,
+		MeshRest, Pelvis, Head, bFaceDown, bAllowFallback ? &StandingAnchor : nullptr, Spot, Yaw);
+	if (!bClear && bAllowFallback)
 	{
-		if (Now >= FallbackAt && !bWaitingForClearance)
+		// The point where the guard fell may have been occupied by a newly moved prop.
+		for (const FVector& Offset : { FVector(115., 0., 0.), FVector(-115., 0., 0.),
+			FVector(0., 115., 0.), FVector(0., -115., 0.) })
+		{
+			if (ScapegoatRagdoll::FindStandingSpot(*this, StandingAnchor + Offset, Spot)
+				&& ScapegoatRagdoll::HasCourtyardFloor(*this, Spot))
+			{
+				bClear = true;
+				break;
+			}
+		}
+	}
+	if (!bClear)
+	{
+		if (bAllowFallback && !bWaitingForClearance)
 		{
 			bWaitingForClearance = true;
 			UE_LOG(LogKingdomJam, Display, TEXT("SG-23 %s waiting for standing clearance"), *GetName());
@@ -410,7 +430,10 @@ bool AScapegoatGuard::TryRecoverFromPhysics(double Now)
 	if (Animation)
 	{
 		const FTransform MeshWorld = MeshRest * FTransform(Yaw, Spot);
-		Animation->BeginRecovery(bFaceDown, bComedyKnockdown, &MeshWorld);
+		// Floor projection may move the simulated presentation during this tick.
+		// Start the blend at the pelvis position shown on the preceding frame.
+		const FVector WorldOffset = (LastRenderedRagdollPelvis - BodyPoint).GetClampedToMaxSize(48.);
+		Animation->BeginRecovery(bFaceDown, bComedyKnockdown, &MeshWorld, WorldOffset);
 	}
 	Visual.SetSimulatePhysics(false);
 	Visual.SetAllBodiesPhysicsBlendWeight(0.f);
@@ -586,6 +609,10 @@ void AScapegoatGuard::Tick(float DeltaSeconds)
 		if (Now >= SimEndsAt && !TryRecoverFromPhysics(Now))
 		{
 			SimEndsAt = Now + .10;
+		}
+		if (IsGuardRagdoll())
+		{
+			LastRenderedRagdollPelvis = Visual.GetSocketLocation(Pelvis);
 		}
 	}
 	if (!IsGuardRagdoll() && FallCueAt >= 0. && Now >= FallCueAt && GetCharacterMovement()->IsMovingOnGround())
