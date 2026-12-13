@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
@@ -145,6 +146,16 @@ namespace ScapegoatMenuFixture
 					Festival.UsesComedyPhysics() && Festival.UsesFestivalDepth() && Festival.GetWaterBarrel());
 				Test.TestTrue(TEXT("Air Slam and Royal Fart are active"), Festival.UsesAirSlam() && Festival.UsesRoyalFart());
 				Test.TestFalse(TEXT("Organic stays disabled"), Festival.UsesOrganicFestival());
+				int32 ActFourProps = 0;
+				for (TActorIterator<AActor> Actor(&World); Actor; ++Actor)
+				{
+					if (Actor->ActorHasTag(TEXT("SG44BChaosProp")))
+					{
+						++ActFourProps;
+						Test.TestFalse(TEXT("Act IV bodies remain dormant in Act I"), Festival.IsFestivalActorActive(*Actor));
+					}
+				}
+				Test.TestEqual(TEXT("Play and restarts include the five Act IV bodies"), ActFourProps, 5);
 				Test.TestEqual(TEXT("Goatcatcher follows its independent Play setting"), Festival.UsesGoatcatcher(),
 					FParse::Param(FCommandLine::Get(), TEXT("SG44AExpectGoatcatcher")));
 				Test.TestTrue(TEXT("Release Play uses the production guard"), Festival.GetGuard()->IsA<AScapegoatGuard>());

@@ -26,6 +26,7 @@ namespace
 	constexpr TCHAR AirSlamOption[] = TEXT("SG35AirSlam");
 	constexpr TCHAR RoyalFartOption[] = TEXT("SG35Fart");
 	constexpr TCHAR GoatcatcherOption[] = TEXT("SG38");
+	constexpr TCHAR ChaosCatcherOption[] = TEXT("SG44B");
 	constexpr double FinalePressureSeconds = 4.0;
 	constexpr float BoardSeconds = 1.15f;
 	constexpr float ArmLength = 226.f;
@@ -58,8 +59,8 @@ AScapegoatFullGame::AScapegoatFullGame()
 
 void AScapegoatFullGame::OpenReleaseCourtyard(const UObject* WorldContext, bool bEnableGoatcatcher)
 {
-	FString Options = FString::Printf(TEXT("game=ScapegoatFull?%s?SG21C?SG22?SG27Story?%s?SG28Comedy?%s?%s?%s"),
-		DevBCourtyardOption, IntentionalPropLayoutOption, FestivalDepthOption, AirSlamOption, RoyalFartOption);
+	FString Options = FString::Printf(TEXT("game=ScapegoatFull?%s?SG21C?SG22?SG27Story?%s?SG28Comedy?%s?%s?%s?%s"),
+		DevBCourtyardOption, IntentionalPropLayoutOption, FestivalDepthOption, AirSlamOption, RoyalFartOption, ChaosCatcherOption);
 	if (bEnableGoatcatcher)
 	{
 		Options.AppendChar(TEXT('?'));
@@ -88,6 +89,7 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 	bFestivalSabotage = bProductionCourtyard && !UGameplayStatics::HasOption(Options, TEXT("SG17ClassicFestival"));
 	bIntentionalPropLayout = bRealCourtyard && bFestivalSabotage
 		&& UGameplayStatics::HasOption(Options, IntentionalPropLayoutOption);
+	bChaosCatcherTuning = bIntentionalPropLayout && UGameplayStatics::HasOption(Options, ChaosCatcherOption);
 	bOrganicFestival = bFocusedHeadbutt && bFestivalSabotage && UGameplayStatics::HasOption(Options, TEXT("SG28Organic"));
 	bComedyPhysics = bUseSkeletalGuards && UGameplayStatics::HasOption(Options, TEXT("SG28Comedy"));
 	bFestivalDepth = bIntentionalPropLayout && bComedyPhysics
@@ -125,6 +127,11 @@ void AScapegoatFullGame::InitGame(const FString& MapName, const FString& Options
 
 void AScapegoatFullGame::StartPlay()
 {
+	if (bChaosCatcherTuning)
+	{
+		// Let the existing day groups snapshot the props before gameplay starts.
+		SpawnChaosProps();
+	}
 	const bool bHasAuthoredGroups = DiscoverFestivalSets();
 	RoundAudio->EnableFestivalAudio(FestivalCrowdGain);
 	Super::StartPlay();
@@ -196,7 +203,7 @@ FString AScapegoatFullGame::GetArenaOptions() const
 		Options.Append(FestivalDepthOption);
 	}
 	for (const TCHAR* EnabledOption : {bAirSlamEnabled ? AirSlamOption : nullptr, bRoyalFartEnabled ? RoyalFartOption : nullptr,
-		bGoatcatcherEnabled ? GoatcatcherOption : nullptr})
+		bGoatcatcherEnabled ? GoatcatcherOption : nullptr, bChaosCatcherTuning ? ChaosCatcherOption : nullptr})
 	{
 		if (EnabledOption)
 		{

@@ -112,6 +112,44 @@ void AScapegoatFullGame::SpawnSabotageProps()
 	}
 }
 
+void AScapegoatFullGame::SpawnChaosProps()
+{
+	struct FChaosPlacement
+	{
+		FVector Offset;
+		FName Role;
+		bool bBarrel;
+	};
+	const FChaosPlacement Placements[] = {
+		{ FVector(-740, 410, 0), TEXT("SG44BWestLead"), true },
+		{ FVector(-678, 258, 0), TEXT("SG44BWestRelay"), false },
+		{ FVector(-616, 106, 0), TEXT("SG44BWestEnd"), false },
+		{ FVector(210, 225, 0), TEXT("SG44BEastLead"), true },
+		{ FVector(210, 380, 0), TEXT("SG44BEastRelay"), false },
+	};
+	const FVector Fire = FindAnchor(TEXT("FireStation"));
+	const FLinearColor WoodFallback(0.39f, 0.20f, 0.08f);
+	for (const FChaosPlacement& Placement : Placements)
+	{
+		const bool bBarrel = Placement.bBarrel;
+		const FVector Size = bBarrel ? FVector(0.66f, 0.66f, 0.80f) : FVector(0.64f);
+		AStaticMeshActor* Prop = SpawnShape(bBarrel ? CylinderMesh : CubeMesh,
+			AtFloor(Fire + Placement.Offset, bBarrel ? 43.f : 35.f), Size, WoodFallback, true);
+		if (!Prop)
+		{
+			continue;
+		}
+		Prop->Tags.Append({TEXT("Day04"), TEXT("SG44BChaosProp"), TEXT("ScapegoatWoodenProp"), Placement.Role});
+		UStaticMeshComponent& Body = *Prop->GetStaticMeshComponent();
+		Body.SetMassOverrideInKg(NAME_None, bBarrel ? 18.f : 14.f, true);
+		Body.SetLinearDamping(0.19f);
+		Body.SetAngularDamping(0.52f);
+		Body.SetNotifyRigidBodyCollision(true);
+		Body.SetUseCCD(true);
+		ScapegoatPropArt::Attach(*Prop, bBarrel ? EScapegoatPropArt::Barrel : EScapegoatPropArt::Crate);
+	}
+}
+
 const AActor* AScapegoatFullGame::GetCeremonyTable() const
 {
 	return CeremonyProps.IsEmpty() ? nullptr : CeremonyProps[0].Get();
